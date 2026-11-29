@@ -83,6 +83,8 @@ async function buildClient({
 
   const client = new MCPClient({
     id: `user-mcp-${userId}`,
+    // See src/mastra/mcp/index.ts: exit-hook would cut the shutdown drain short.
+    registerProcessHooks: false,
     servers: Object.fromEntries(
       valid.flatMap((server) => {
         let url: URL;

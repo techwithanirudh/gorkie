@@ -25,21 +25,21 @@
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "^5.0.26",
-    "@chat-adapter/slack": "^4.44.0",
+    "@chat-adapter/slack": "^4.45.0",
     "@github-tools/sdk": "^1.11.1",
     "@json-render/chat": "0.22.0",
     "@langfuse/client": "^5.11.1",
-    "@mastra/core": "1.82.0",
-    "@mastra/deployer": "^1.82.0",
-    "@mastra/duckdb": "^1.18.0",
-    "@mastra/e2b": "^0.16.1",
-    "@mastra/langfuse": "^1.6.5",
-    "@mastra/loggers": "^1.3.10",
-    "@mastra/mcp": "1.18.0",
-    "@mastra/memory": "^1.41.0",
-    "@mastra/observability": "^1.23.1",
-    "@mastra/pg": "^1.35.0",
-    "@mastra/server": "^1.82.0",
+    "@mastra/core": "1.86.0",
+    "@mastra/deployer": "^1.86.0",
+    "@mastra/duckdb": "^1.19.2",
+    "@mastra/e2b": "^0.18.1",
+    "@mastra/langfuse": "^1.7.2",
+    "@mastra/loggers": "^1.3.12",
+    "@mastra/mcp": "2.11.0",
+    "@mastra/memory": "^1.41.3",
+    "@mastra/observability": "^1.24.3",
+    "@mastra/pg": "^1.38.0",
+    "@mastra/server": "^1.86.0",
     "@octokit/oauth-methods": "^6.0.4",
     "@octokit/request": "^10.0.15",
     "@openrouter/ai-sdk-provider": "^3.0.0",
@@ -48,7 +48,7 @@
     "@vercel/connect": "^2.0.4",
     "agentmail": "^0.5.53",
     "ai": "^7.0.99",
-    "chat": "^4.44.0",
+    "chat": "^4.45.0",
     "date-fns": "^4.4.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "1.0.0-rc.4",
@@ -72,7 +72,7 @@
     "cspell": "^10.0.1",
     "drizzle-kit": "1.0.0-rc.4",
     "lefthook": "^2.1.10",
-    "mastra": "^1.38.0",
+    "mastra": "^1.40.2",
     "typescript": "^6.0.3",
     "ultracite": "7.9.4"
   },
@@ -80,8 +80,7 @@
     "node": ">=24.0.0"
   },
   "patchedDependencies": {
-    "@mastra/core@1.82.0": "patches/@mastra+core@1.82.0.patch",
-    "@mastra/deployer@1.82.0": "patches/@mastra+deployer@1.82.0.patch",
-    "@mastra/mcp@1.18.0": "patches/@mastra+mcp@1.18.0.patch"
+    "@mastra/core@1.86.0": "patches/@mastra+core@1.86.0.patch",
+    "@mastra/deployer@1.86.0": "patches/@mastra+deployer@1.86.0.patch"
   }
 }

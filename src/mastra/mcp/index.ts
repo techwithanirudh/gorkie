@@ -3,6 +3,9 @@ import { logger } from '../lib/logger';
 
 const client = new MCPClient({
   id: 'mcp',
+  // Mastra's server owns SIGTERM and drains running turns. exit-hook would
+  // exit the process 1ms after the signal, so nothing drained.
+  registerProcessHooks: false,
   servers: {
     context7: {
       url: new URL('https://mcp.context7.com/mcp'),
