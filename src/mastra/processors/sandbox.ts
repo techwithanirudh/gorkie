@@ -3,7 +3,7 @@ import type {
   ProcessToolResultArgs,
 } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
-import { getMastra } from '../chat/mastra-instance';
+import { getMastra } from '../chat/instance';
 import { sandbox as sandboxConfig } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';

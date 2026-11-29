@@ -1,8 +1,7 @@
 import { agent as agentConfig } from '../../../config';
 import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
-import { chat } from '../../instance';
-import { getMastra } from '../../mastra-instance';
+import { chat, getMastra } from '../../instance';
 import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids } from './ids';

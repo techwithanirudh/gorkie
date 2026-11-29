@@ -4,7 +4,7 @@ import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
 import type { CommandHandler } from '../../types';
 import { killJobs } from '../../workspace/jobs';
-import { getMastra } from '../mastra-instance';
+import { getMastra } from '../instance';
 import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';

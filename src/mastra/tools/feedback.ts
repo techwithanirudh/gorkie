@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { getMastra } from '../chat/mastra-instance';
+import { getMastra } from '../chat/instance';
 import { channelContext } from '../lib/context';
 import { rawId } from '../lib/ids';
 import { logger } from '../lib/logger';

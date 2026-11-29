@@ -24,7 +24,7 @@ import { approvalCard } from './approval-card';
 import { answerStream } from './card';
 import { slack } from './client';
 import { footerBlocks, postFooter } from './feedback';
-import { getMastra } from './mastra-instance';
+import { getMastra } from './instance';
 import { addAction, toolLabel } from './status';
 
 const openAnswers = new Map<string, { footer?: TurnFooter }>();

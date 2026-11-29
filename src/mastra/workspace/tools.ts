@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import type { Processor } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import type { ToolExecutionContext } from '@mastra/core/tools';
 import { createWorkspaceTools } from '@mastra/core/workspace';
@@ -100,7 +101,7 @@ const wrapped = new WeakSet<object>();
 
 // Code mode and the agent's workspace each build their own command tool, so
 // both copies pass through here, and each is wrapped once.
-export function autoBackgroundCommands(tools: Record<string, unknown>): void {
+function autoBackgroundCommands(tools: Record<string, unknown>): void {
   const command = tools[EXECUTE_COMMAND];
   const execute = executableSchema.safeParse(command).data?.execute;
   const readOutput = executableSchema.safeParse(tools[GET_PROCESS_OUTPUT]).data
@@ -146,3 +147,15 @@ export function workspaceTools(
   byRequest.set(requestContext, created);
   return created;
 }
+
+export const autoBackground = {
+  id: 'auto-background',
+  name: 'Auto Background',
+  description:
+    'Moves a sandbox command that is still running after the wait into the background.',
+  processInputStep({ tools }) {
+    if (tools) {
+      autoBackgroundCommands(tools);
+    }
+  },
+} satisfies Processor<'auto-background'>;

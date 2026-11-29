@@ -1,8 +1,7 @@
 import { logger } from '../lib/logger';
 import { registerAppHome } from './app-home';
-import { slack } from './client';
+import { content, slack } from './client';
 import { onAgentSessionStopped } from './commands/stop';
-import { content } from './content';
 import {
   feedbackIds,
   onFeedbackClick,

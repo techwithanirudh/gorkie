@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { logger } from '../lib/logger';
 import type { TurnFooter } from '../types/thread';
 import { slack } from './client';
-import { getMastra } from './mastra-instance';
+import { getMastra } from './instance';
 
 export const feedbackIds = {
   action: 'message_feedback',

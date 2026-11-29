@@ -3,7 +3,7 @@ import { agent as agentConfig } from '../../config';
 import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
 import type { CommandHandler } from '../../types';
-import { getMastra } from '../mastra-instance';
+import { getMastra } from '../instance';
 import { notify } from '../notify';
 
 async function compactThread(slackThreadId: string): Promise<string> {

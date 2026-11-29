@@ -1,7 +1,7 @@
 import type { Thread } from 'chat';
 import { logger } from '../lib/logger';
 import { type ThreadState, threadStateSchema } from '../types/thread';
-import { getMastra } from './mastra-instance';
+import { getMastra } from './instance';
 
 const stateType = 'gorkie:chat';
 

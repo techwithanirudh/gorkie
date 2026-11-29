@@ -30,7 +30,6 @@ import { logger } from '../lib/logger';
 import { toolCall } from '../lib/tools';
 import { formatDuration } from '../lib/utils';
 import { userMCPTools } from '../mcp/user-servers';
-import { autoBackground } from '../processors/auto-background';
 import { delegatedTools } from '../processors/delegated-tools';
 import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
@@ -48,6 +47,7 @@ import { workspaceCodeModePrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
 import { deferredTools, orchestratorTools } from '../tools/toolsets';
 import { pauseSandbox, workspace } from '../workspace';
+import { autoBackground } from '../workspace/tools';
 import { exploreAgent } from './explore';
 import { researchAgent } from './research';
 

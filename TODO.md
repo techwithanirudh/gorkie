@@ -447,6 +447,19 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   count(*) FROM mcp_servers WHERE token IS NOT NULL AND token NOT LIKE
   'v1.%'` returns 0). That was not checked, since no database was touched.
 
+- [x] Single-caller files merged, no import cycle introduced (each moved file
+  had only type imports or none). `chat/mastra-instance.ts` folded into
+  `chat/instance.ts` (both leaf modules holding one late-bound instance;
+  `getMastra`/`setMastra` now import from `instance`, 14 files updated).
+  `chat/content.ts` folded into `chat/client.ts` above the adapter, which reads
+  the starters at construction; `chat/events.ts` imports `content` from
+  `client`. `prompts/gate.ts` had one consumer, so its text is now the inline
+  `system` literal in `chat/gate.ts` `shouldRespond`. `processors/
+  auto-background.ts` moved into `workspace/tools.ts`, so
+  `autoBackgroundCommands` is no longer exported; the orchestrator imports
+  `autoBackground` from there. No doc referenced the old paths. Not tested
+  live.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`

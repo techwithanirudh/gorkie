@@ -2,7 +2,7 @@ import { formatSlackDate } from '@chat-adapter/slack/format';
 import { agent as agentConfig } from '../../../config';
 import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
-import { getMastra } from '../../mastra-instance';
+import { getMastra } from '../../instance';
 import { heading, note, section } from '../blocks';
 import type { HomeSection } from '../limit';
 import { ids } from './ids';
