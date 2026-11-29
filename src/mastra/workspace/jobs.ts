@@ -1,8 +1,14 @@
+import { RequestContext } from '@mastra/core/request-context';
 import type { ProcessHandle } from '@mastra/core/workspace';
+import type { E2BSandbox } from '@mastra/e2b';
+import { Sandbox } from 'e2b';
+import { env } from '@/env';
 import { logger } from '../lib/logger';
 import type { Job } from '../types/jobs';
+import { getSandbox } from './index';
 
 const jobs = new Map<string, Map<string, Job>>();
+const restored = new Set<string>();
 
 export function trackJob({
   description,
@@ -34,6 +40,45 @@ export function trackJob({
   done.then(forget, forget);
 }
 
+// The map does not survive a restart, but the commands keep running in the
+// sandbox, so the first lookup for a thread re-attaches to them from the VM's
+// own process list. Commands from before the restart have no description.
+export async function restoreJobs({
+  sandbox,
+  threadId,
+}: {
+  sandbox: E2BSandbox;
+  threadId: string;
+}): Promise<void> {
+  if (restored.has(threadId)) {
+    return;
+  }
+  restored.add(threadId);
+  try {
+    const listed = (await sandbox.processes?.list()) ?? [];
+    for (const { command, pid, running } of listed) {
+      if (!running || jobs.get(threadId)?.has(pid)) {
+        continue;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: a handful of processes, attached one by one
+      const handle = await sandbox.processes?.get(pid);
+      if (handle) {
+        trackJob({
+          description: command ? `Running ${command}` : 'Running a command',
+          handle,
+          threadId,
+        });
+      }
+    }
+  } catch (error) {
+    restored.delete(threadId);
+    logger.warn('[sandbox] could not list running commands', {
+      error,
+      threadId,
+    });
+  }
+}
+
 export function threadJobs(threadId: string): Job[] {
   return [...(jobs.get(threadId)?.values() ?? [])];
 }
@@ -43,6 +88,23 @@ export function runningJobCount(threadId: string | undefined): number {
 }
 
 export async function killJobs(threadId: string): Promise<number> {
+  // Only a sandbox that is already running is attached to: listing processes
+  // would resume a paused one, or create one for a thread that never had it.
+  if (!restored.has(threadId)) {
+    const live = await Sandbox.list({
+      apiKey: env.E2B_API_KEY,
+      query: { metadata: { 'thread-id': threadId }, state: ['running'] },
+    })
+      .nextItems()
+      .catch(() => []);
+    const sandbox =
+      live.length > 0
+        ? await getSandbox(new RequestContext([['channel', { threadId }]]))
+        : undefined;
+    if (sandbox) {
+      await restoreJobs({ sandbox, threadId });
+    }
+  }
   const running = threadJobs(threadId);
   const killed = await Promise.allSettled(
     running.map((job) => job.handle.kill())

@@ -14,7 +14,7 @@ import {
   usedSandbox,
   workspaceToolNames,
 } from '../workspace';
-import { runningJobCount } from '../workspace/jobs';
+import { restoreJobs, runningJobCount } from '../workspace/jobs';
 
 async function hasRunningBackgroundTask(
   requestContext: RequestContext
@@ -68,9 +68,17 @@ export const sandbox = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { requestContext, messages } = args;
+    const { threadId } = channelContext(requestContext);
+    const live =
+      requestContext && threadId && usedSandbox(requestContext)
+        ? await getSandbox(requestContext).catch(() => undefined)
+        : undefined;
+    if (live && threadId) {
+      await restoreJobs({ sandbox: live, threadId });
+    }
     if (
       requestContext &&
-      runningJobCount(channelContext(requestContext).threadId) === 0 &&
+      runningJobCount(threadId) === 0 &&
       !(await hasRunningBackgroundTask(requestContext))
     ) {
       await pauseSandbox(requestContext);

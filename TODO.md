@@ -376,6 +376,31 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   ~47296). The footer already skips `finishReason === 'error'`, so there is
   no second notice. No AbortSignal of our own was needed. Not tested live.
 
+- [x] Sandbox jobs survive a restart. `workspace/jobs.ts` kept running
+  commands only in an in-memory map, so after a restart `!stop` killed
+  nothing, the plan stopped following them, and worst, the `sandbox` output
+  processor saw zero jobs and paused the box, freezing commands still running
+  in it (commands run up to 15 minutes, `config.ts` `executionTimeout`).
+  `kill_process` and `get_process_output` were never affected: Mastra's
+  `CommandsApiProcessManager` (`@mastra/e2b/dist/index.js` ~712-760) lists from
+  envd's `commands.list()` and attaches to an unknown pid with
+  `commands.connect`. New `restoreJobs({ sandbox, threadId })` uses those two
+  calls once per thread per process lifetime to re-track every running process
+  the VM reports and the map lacks, described as "Running <command>". Called
+  from the `execute_command` wrapper in `workspace/tools.ts` right after
+  `requireSandbox` (so the `maxJobs` check counts them; the check moved below
+  the sandbox lookup), from `processors/sandbox.ts` `processOutputResult`
+  before the pause decision (only when the turn already used the sandbox, so
+  it never resumes a paused one), and from `killJobs` for `!stop`. `killJobs`
+  first asks E2B `Sandbox.list` for a RUNNING sandbox with this thread's
+  `thread-id` metadata, because listing processes on a paused sandbox would
+  resume it and on a thread with none would create one. A failed listing is
+  logged and retried on the next lookup. Caveat: anything envd started for
+  the thread counts, so a git or code-mode command running in parallel at
+  that moment is tracked as a job until it exits. No schema change. Not
+  tested live: restart mid-command, then `!stop`, and check a turn end does
+  not pause a box with a command still running.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
