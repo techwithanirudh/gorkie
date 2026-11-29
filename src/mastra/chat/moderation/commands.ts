@@ -74,7 +74,7 @@ function moderationCommand(action: ModerationAction): SharedCommand {
       action,
       actorId,
       userId,
-      duration: parsed.data,
+      durationMs: parsed.data,
       reason: reason || undefined,
     });
     return `Banned <@${userId}> (${parsed.data ? first : 'permanent'}).`;

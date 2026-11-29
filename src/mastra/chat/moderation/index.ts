@@ -1,6 +1,5 @@
 import { formatSlackUser } from '@chat-adapter/slack/format';
 import type { ActionEvent } from 'chat';
-import { add, type Duration } from 'date-fns';
 import { z } from 'zod';
 import { env } from '@/env';
 import {
@@ -31,13 +30,13 @@ export async function recordModeration({
   action,
   actorId,
   userId,
-  duration,
+  durationMs,
   reason,
 }: {
   action: ModerationAction;
   actorId: string;
   userId: string;
-  duration?: Duration;
+  durationMs?: number;
   reason?: string;
 }): Promise<ModerationEvent> {
   const now = new Date();
@@ -47,9 +46,12 @@ export async function recordModeration({
     userId,
     reason,
     createdAt: now,
-    expiresAt: action === 'ban' && duration ? add(now, duration) : undefined,
+    expiresAt:
+      action === 'ban' && durationMs
+        ? new Date(now.getTime() + durationMs)
+        : undefined,
   });
-  logger.info(`[moderation] ${action}`, { actorId, duration, userId });
+  logger.info(`[moderation] ${action}`, { actorId, durationMs, userId });
   publishHome(userId).catch((error: unknown) =>
     logger.warn('[moderation] could not refresh App Home', { error, userId })
   );

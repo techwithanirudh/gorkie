@@ -364,6 +364,13 @@ Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where not
 - [ ] `package.json` and `bun.lock` (adding `pretty-ms` and `p-limit`) will be
   merged with the pending Mastra 1.86 bump branch afterwards.
 
+- [x] Ban lengths parse with `ms` 2.1.3 plus `@types/ms` (owner approved):
+  `types/moderation.ts` keeps the `^\d+(\.\d+)?[smhdw]$` check first, since
+  `ms('90')` reads a bare number as milliseconds, then returns milliseconds;
+  `recordModeration` takes `durationMs` and sets `expiresAt` to `now` plus it,
+  so the units table and date-fns `add` are gone. Checked: `90m`, `6.5d`,
+  `2w`, `1H` parse; `90`, `0m`, `abc`, `1y` are rejected as before.
+
 YSWS eval (2026-11-30):
 
 - [x] Eval of `workspace/skills/ysws/SKILL.md` against #ysws-finder: 462 top
