@@ -294,6 +294,160 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Tool discovery, Slack API, images and prompts (2026-11-29):
+
+- [x] Deferred tools were invisible until searched. `ToolSearchProcessor` in
+  `agents/orchestrator.ts` now sets `injectCatalog: true` (Mastra option: a
+  name and short description of each deferred tool in the system prompt;
+  `search_tools` stays as a fallback). About 17 deferred tools, so the cost
+  per turn is small.
+- [x] `call_slack_api` restored from before `b5c5a80e` (its removal in the
+  tool trim): eight read-only methods with strict params, including
+  `usergroups.list` (each group's default channels in `prefs.channels`) and
+  `usergroups.users.list`, which answers the 2026-11-19 request for user groups
+  and their channels. Deferred on the orchestrator (so it is in the catalog),
+  direct on `research` and in Slack code mode. `usergroups:read` is already in
+  the manifest. Not tested live.
+- [ ] `get_user` returns no avatar, and the email only for the requester (on
+  purpose). Not changed. The 2026-11-06 pronoun report predates `f9f47418`
+  (same day), which stopped the stub profiles.
+- [x] "Images stop loading late in long threads" (feedback 2026-11-17). The
+  generation behind the report (`9d3bd2fc6c5847f2`) carried four screenshots,
+  26 to 55 KB each, well under the 8 image and 60 MB budget in
+  `processors/tool-media.ts`; the only "Image omitted" text in that prompt was
+  gorkie's own memory of the complaint. The relocated images arrived in one
+  user message with no file names, so in a qemu session with `zb.png`,
+  `zc.png`, `zd.png` the model could not tell which picture was which. Each
+  relocated image now follows its tool result's label (`/path (image/png)`),
+  and the drop note says only the 8 most recent are kept and newer ones are
+  still attached. Not tested live. Possible follow-ups: downscale in the
+  sandbox before viewing, and check `vmc/gorkie`'s real image cap (the 8
+  image figure came from GLM).
+- [x] Prompt changes from comparing with another Slack agent's prompts:
+  `core.ts` finish the job instead of offering the rest, and a friendly line
+  for an empty mention; `slack.ts` ping only when told to or when someone in
+  the thread must act, never people found by search; buttons only for steps
+  beyond what was asked; `tools.ts` check programs, events, deadlines, prices
+  and releases before recommending them, and recheck when challenged;
+  `personality.ts` reply in the language of the latest message, and the short
+  version for someone who is confused. `prompts/context.ts` now states today's
+  date (date only, so the cached prompt changes once a day).
+- [ ] Unmerged `origin/feat/canvas-table-update` (2026-11-07, 752 lines, a
+  `tools/canvas/table.ts` update path) covers canvas tables properly; review
+  it against the section-id findings below before merging.
+
+Canvas, opt-in and prod feedback (2026-11-29):
+
+- [x] Canvas mentions broke on edits. `read_canvas` returned Slack's raw HTML,
+  where a mention is `<control ...><a>@U123</a></control>`; copied into an
+  edit as `@U123` it renders as plain text. Checked on dev with a throwaway
+  canvas (created, read back as HTML, deleted): `![](@U123)` and `![](#C123)`
+  render as real mentions, `<@U123>` renders literally. Prod edits already
+  write `![](@U...)`. `tools/canvas/read.ts` now rewrites mention controls to
+  `![](@U...)`/`![](#C...)`, drops the empty `class="line"` attributes, and
+  its readable check counts `ims` like `edit_canvas` does.
+- [x] Canvas tables. Markdown tables render correctly from both
+  `canvases.create` and an `insert_at_end` edit (all cells present in the
+  HTML). The damage on the prod "Free AI link reviews" canvas (`||||` rows
+  with no text) comes from section ids: `canvases.sections.lookup` on text in
+  a table returns one cell's id. Probed on dev: `replace` on it changes that
+  cell, `delete` empties the cell and leaves the row, `insert_after` returns
+  ok and changes nothing. Prod edits on 2026-11-26 and 27 also failed with
+  `canvas_editing_failed` and `invalid_arguments` on deletes and replaces.
+  `lookup_canvas_sections` and `edit_canvas` descriptions now say a cell id
+  can only be replaced, and rows are added or removed by replacing the whole
+  canvas.
+- [x] Opt-in loop in DMs (feedback 2026-11-18). `acceptOptIn` adds the user to
+  the allowlist, then invites them to `OPT_IN_CHANNEL`. The invite failed with
+  `missing_scope` (`channels:write.invites`) on dev, and the allowlist is
+  rebuilt from the channel's members every 10 minutes, so anyone the bot could
+  not invite was dropped and asked again. The manifest already lists
+  `channels:write.invites`, so each app needs reinstalling from it. The failure
+  notice now says to join the channel by hand instead of "try again in a
+  minute", which could never work.
+- [ ] Prod feedback still open (from Langfuse `bug` and `suggestion` scores,
+  2026-11-10 to 29; 17 thumbs up, 13 down): replies in Chinese to English
+  speakers although `prompts/personality.ts` says to reply in the writer's
+  language (`vmc/gorkie` is a Qwen model); a reply pinged a bounty author
+  nobody asked to ping; `!limits` typed without a mention in a thread got no
+  reply; view_image returns "Image omitted to stay within the model's image
+  limit" late in long threads; long derivations when a person says they are
+  confused; a curt "what do you need?" to an empty mention. Suggestions:
+  per-channel link checks, a user group tool, channel invites, a per-channel
+  allowlist for `post_message`, Figma via MCP.
+
+Mastra upgrade and comment pass (2026-11-29):
+
+- [ ] Bump `@mastra/*` from 1.82 to 1.86 (`@mastra/mcp` 1.18 to 2.11, a
+  major), `mastra` CLI to 1.40.2, `chat` and `@chat-adapter/slack` to 4.45.
+  Re-port the core, deployer and mcp patches, dropping hunks 1.86 covers.
+  Changelog notes read so far: `createChannelTools()` in
+  `@mastra/core/channels` (read and post tools scoped to the run's channel)
+  may replace parts of `tools/slack/*`; channel agents now mark mentions
+  `mentioned="true"` and always answer them; the memory id encoding change
+  (`slack:U123` to `slack%3AU123`) is Knowledge-only and gorkie does not use
+  Knowledge.
+- [ ] Swap hand-rolled code for what the new SDK provides, from the upgrade's
+  findings.
+- [x] Comment pass over the whole PR (every `.ts` hunk in `src/` and `scripts/`
+  against `origin/main`, about 140 comments): 24 deleted and 2 trimmed in 17
+  files; the rest explain Slack, Mastra, model-vendor, E2B, git or cron
+  behaviour that cannot be changed from here. No `@ts-ignore` in scope; the
+  `noAwaitInLoops` ignores are all genuinely sequential. Two flagged
+  workarounds fixed: the module-level `stoppedAt` Map in
+  `chat/commands/stop.ts` (a 60-second window shared by the stop command,
+  `onAbort` and the footer) is gone, and `stoppedByUser` now reads
+  `dropMessagesBefore` from saved thread state, which `!stop` and Slack's stop
+  button already write before aborting; `onAbort` compares it with the turn's
+  `messageId` time and the footer with the turn start. The inline unban action
+  is now `liftBanIfStillLive` in `chat/moderation/index.ts`.
+- [ ] Workarounds the comment pass flagged, not fixed: `onAbort` posts before
+  pausing the sandbox only to beat the restart drain deadline
+  (`agents/orchestrator.ts`, `chat/turn-drain.ts`); the footer rebuilds the
+  turn start from `messageId` or `state.startTime` (`processors/turn-footer.ts`);
+  `processors/progress.ts` slices the `agent-research_` prefix that
+  `delegated-tools.ts` adds instead of carrying the original tool name;
+  `schedule-hooks.ts` falls back to `resourceId` for the creator (the task row
+  should store it) and deletes a one-shot before firing; `checkoutAccess` in
+  `tools/github/checkout.ts` fails closed without saying so in its name or
+  return; `workspace/index.ts` hands out an `__unscoped__` sandbox that
+  `requireSandbox` then blocks; the broadcast-mention regex in
+  `chat/message.ts` skips `/@channel` in URLs with nothing saying why.
+- [ ] YSWS eval: collect questions, human answers and reactions from
+  #ysws-finder, run them through the model with and without the skill, and
+  revise the skill until the score stops improving.
+
+Relevance gate and YSWS answers (2026-11-29):
+
+- [x] The relevance gate was down. It called `google/gemini-3.5-flash-lite`
+  through the Hack Club AI proxy, which now answers every call with
+  "Insufficient credits" (checked three times from the dev key, about 800ms
+  each). `chat/gate.ts` caught the error and stayed quiet, so a followed
+  thread only got a reply when gorkie was mentioned. `gate` in `providers.ts`
+  is now a list tried in order: `vmc/gorkie` through `createGateway` on
+  `AI_GATEWAY_API_KEY`, then the Hack Club Gemini model. `vmc/gorkie` does not
+  follow `Output.choice` ("No output generated" at 64 tokens, "response did
+  not match schema" at 1024, with or without thinking off), so the gate reads
+  a plain `yes` or `no` from the text and moves to the next model on anything
+  else. With the AI SDK call setting `reasoning: 'none'` it answers in 2
+  output tokens in 500 to 700ms (`minimal` spent 40 to 55 reasoning tokens);
+  `gate.maxTokens.output` is 16. Three probe cases (direct question, side
+  chat, disputing gorkie) all came back right. Not tested in a live thread.
+- [ ] Other Hack Club proxy users fail the same way while it has no credits:
+  the `deepseek-v4.1-flash` agent fallback, the summarizer fallback, and image
+  generation (`images` in `providers.ts`). Not moved yet.
+- [x] YSWS answers named programs that had ended. `ysws.hackclub.com` now
+  redirects to `hackclub.com/programs`, and the old `hackclub/YSWS-Catalog`
+  repo stopped updating on 2026-10-26. The programs page reads
+  `https://hackclub.com/api/v1/events` (309 programs, each with `status`
+  ongoing, upcoming or ended, dates, description and Slack channel), which
+  takes `?status=ongoing`. New `workspace/skills/ysws/SKILL.md` makes the model
+  fetch that list in the sandbox with `curl` and `jq` each time, recommend only
+  ongoing or upcoming programs, check `endDate` against today, and only claim a
+  prize or grant that a page it read this turn states.
+- [ ] Top-level messages in a channel still need a mention; the gate only runs
+  in threads gorkie follows. Not changed.
+
 Stop and DM search bugs (2026-11-22):
 
 - [x] `!stop` posted both the orchestrator's abort notice ("that turn stopped

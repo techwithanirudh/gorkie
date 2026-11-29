@@ -11,7 +11,7 @@ import { canvasIdSchema } from './utils';
 export const readCanvasTool = createTool({
   id: 'read_canvas',
   description:
-    'Read one Slack canvas as HTML by its canvas id, such as F0123ABCD. Get the id from list_canvases or create_canvas. Use lookup_canvas_sections before a targeted edit.',
+    'Read one Slack canvas as HTML by its canvas id, such as F0123ABCD. Get the id from list_canvases or create_canvas. Use lookup_canvas_sections before a targeted edit. Mentions come back in canvas syntax, ![](@U123) and ![](#C123): copy them unchanged into edits.',
   inputSchema: input({
     canvasId: canvasIdSchema,
   }),
@@ -37,6 +37,7 @@ export const readCanvasTool = createTool({
       channelIds: [
         ...(info.file?.channels ?? []),
         ...(info.file?.groups ?? []),
+        ...(info.file?.ims ?? []),
       ],
       currentThreadId: ctx.threadId,
     });
@@ -53,7 +54,15 @@ export const readCanvasTool = createTool({
     if (!response.ok) {
       throw new Error(`Failed to read canvas ${canvasId}: ${response.status}`);
     }
-    const html = await response.text();
+    // Slack renders a mention as <control><a>@U123</a></control>. Copied into
+    // an edit as plain "@U123" it shows as text, so it comes back in the
+    // syntax edits take. The line class carries nothing and costs tokens.
+    const html = (await response.text())
+      .replace(
+        /<control\b[^>]*>\s*<a\b[^>]*>([@#][A-Z0-9]+)<\/a>\s*<\/control>/g,
+        '![]($1)'
+      )
+      .replaceAll(' class="line"', '');
     return {
       canvasId,
       title: info.file?.title,

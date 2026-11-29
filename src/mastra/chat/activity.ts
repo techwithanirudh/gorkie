@@ -472,7 +472,6 @@ async function showActivity({
     } else {
       await enqueue();
     }
-    // A turn that decided not to answer leaves nothing behind.
     if (messageId && (title === 'Skipped' || !hasDetails())) {
       await adapter
         .deleteMessage(thread.id, messageId)

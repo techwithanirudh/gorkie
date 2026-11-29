@@ -35,8 +35,6 @@ export function usedSandbox(requestContext: RequestContext): boolean {
 export async function requireSandbox(
   requestContext: RequestContext
 ): Promise<E2BSandbox> {
-  // Without a thread the `sandbox` resolver hands back the shared
-  // `__unscoped__` scratch sandbox, which a tool must never run commands in.
   if (!channelContext(requestContext).threadId) {
     throw new Error(
       'No Slack thread bound for this run, so a sandbox tool cannot run here.'

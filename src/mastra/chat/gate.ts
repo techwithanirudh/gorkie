@@ -1,9 +1,9 @@
-import { generateText, Output } from 'ai';
+import { generateText } from 'ai';
 import type { Message, Thread } from 'chat';
 import { gate as config } from '../config';
 import { logger } from '../lib/logger';
 import { gatePrompt } from '../prompts/gate';
-import { gate as gateModel } from '../providers';
+import { gate as gateModels } from '../providers';
 import { isComment, rawText } from './message';
 
 const connectorFooter = /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/;
@@ -52,29 +52,47 @@ ${newest.map(render).join('\n')}
 </newest_messages>
 
 Should gorkie respond to the newest messages?`;
-  try {
-    // Direct, because an Agent run costs several database round trips per step.
-    const { output } = await generateText({
-      model: gateModel,
-      system: gatePrompt,
-      prompt,
-      output: Output.choice({ options: ['yes', 'no'] }),
-      maxOutputTokens: config.maxTokens.output,
-      maxRetries: 1,
-      abortSignal: AbortSignal.timeout(config.timeoutMs),
-    });
-    const respond = output === 'yes';
-    logger.info('[chat] relevance check', {
-      respond,
-      threadId: thread.id,
-      messageId: message.id,
-    });
-    return respond;
-  } catch (error) {
-    logger.warn('[chat] relevance check failed, staying quiet', {
-      error,
-      threadId: thread.id,
-    });
-    return false;
+  // Direct, because an Agent run costs several database round trips per step.
+  // Plain text, since vmc/gorkie does not follow Output.choice's schema.
+  for (const model of gateModels) {
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: the next model is only a fallback
+      const { text } = await generateText({
+        model,
+        system: gatePrompt,
+        prompt,
+        maxOutputTokens: config.maxTokens.output,
+        reasoning: 'none',
+        maxRetries: 1,
+        abortSignal: AbortSignal.timeout(config.timeoutMs),
+      });
+      const answer = text
+        .trim()
+        .toLowerCase()
+        .match(/^\W*(yes|no)\b/)?.[1];
+      if (!answer) {
+        logger.warn('[chat] relevance check gave no yes or no', {
+          text: text.slice(0, 80),
+          threadId: thread.id,
+        });
+        continue;
+      }
+      const respond = answer === 'yes';
+      logger.info('[chat] relevance check', {
+        respond,
+        threadId: thread.id,
+        messageId: message.id,
+      });
+      return respond;
+    } catch (error) {
+      logger.warn('[chat] relevance check failed', {
+        error,
+        threadId: thread.id,
+      });
+    }
   }
+  logger.warn('[chat] every relevance model failed, staying quiet', {
+    threadId: thread.id,
+  });
+  return false;
 }

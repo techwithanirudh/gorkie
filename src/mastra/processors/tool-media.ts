@@ -68,7 +68,7 @@ export const moveToolImages: CompatRule = {
         next.push(message);
         continue;
       }
-      const relocated: MediaPart[] = [];
+      const relocated: Array<{ label: string; media: MediaPart }> = [];
       // The note lives on the tool result the image was stripped from, not as a
       // trailing message: appending one would make a synthetic user message the
       // most recent thing said, displacing the real request.
@@ -78,10 +78,15 @@ export const moveToolImages: CompatRule = {
         }
         let keptImage = false;
         let droppedImage = false;
+        // view_image puts "<path> (<type>)" first, so each attached image can
+        // be matched to the file it came from.
+        const label =
+          part.output.value.find((item) => item.type === 'text')?.text ??
+          part.toolName;
         const kept = part.output.value.filter((item) => {
           if (item.type === 'media' && item.mediaType.startsWith('image/')) {
             if (keep.has(item)) {
-              relocated.push(item);
+              relocated.push({ label, media: item });
               keptImage = true;
             } else {
               droppedImage = true;
@@ -102,7 +107,7 @@ export const moveToolImages: CompatRule = {
         if (droppedImage) {
           kept.push({
             type: 'text',
-            text: "Image omitted to stay within the model's image limit. Call view_image on the file again if you still need it.",
+            text: `This older image was dropped: only the ${imageLimits.maxContextImages} most recent images are kept. Newer images are still attached. Call view_image on the file again if you need this one.`,
           });
         }
         return { ...part, output: { ...part.output, value: kept } };
@@ -114,13 +119,14 @@ export const moveToolImages: CompatRule = {
           role: 'user',
           content: [
             { type: 'text', text: 'Attached media from tool result:' },
-            ...relocated.map(
-              (media): { type: 'file'; data: string; mediaType: string } => ({
-                type: 'file',
+            ...relocated.flatMap(({ label, media }) => [
+              { type: 'text' as const, text: label },
+              {
+                type: 'file' as const,
                 data: media.data,
                 mediaType: media.mediaType,
-              })
-            ),
+              },
+            ]),
           ],
         });
       }

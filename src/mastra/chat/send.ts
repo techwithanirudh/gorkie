@@ -116,8 +116,6 @@ export async function deliver({
       ],
     },
   ];
-  // A report goes to the logs channel, so without one the button can only
-  // fail.
   if (env.LOGS_CHANNEL) {
     blocks.push({
       type: 'actions',

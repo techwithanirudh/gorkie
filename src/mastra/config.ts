@@ -53,8 +53,7 @@ export const exa = {
 };
 
 export const gate = {
-  // Room for the JSON wrapper Output.choice asks for, not just the word.
-  maxTokens: { output: 64 },
+  maxTokens: { output: 16 },
   contextMessages: 8,
   maxMessageChars: 1200,
   timeoutMs: 10_000,

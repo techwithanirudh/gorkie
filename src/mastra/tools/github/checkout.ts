@@ -7,8 +7,6 @@ import { input } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
 import { clonePath, git, withCredential } from './git';
 
-// Anything not positively confirmed public, including a missing token or a
-// failed lookup, is treated as private so it stays gated and credentialed.
 async function checkoutAccess({
   repository,
   userId,
@@ -38,8 +36,6 @@ export const checkoutTool = ({
     },
     description:
       'Clone a repository into the sandbox and check out a branch, so you can build, test, and edit across many files. Required before github_push_branch: pushing needs the repo present in the sandbox first. Safe to run again.',
-    // Only a private clone opens the github.com credential window on the
-    // sandbox; a public repo clones anonymously.
     requireApproval: approval
       ? async ({ repository }) =>
           (await checkoutAccess({ repository, userId })).private

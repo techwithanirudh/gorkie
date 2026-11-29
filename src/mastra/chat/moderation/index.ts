@@ -82,7 +82,6 @@ async function onReport(event: ActionEvent): Promise<void> {
   const { channel } = slack.decodeThreadId(event.threadId);
   const key = `report:${event.user.userId}:${channel}:${event.messageId}`;
   const state = chat().getState();
-  // A day covers repeat clicks; the key expires so the store does not grow.
   if (!(await state.setIfNotExists(key, true, 24 * 60 * 60 * 1000))) {
     await tell('You already reported this one.');
     return;
@@ -116,46 +115,48 @@ async function onReport(event: ActionEvent): Promise<void> {
   await tell('Thanks, the gorkie moderators have it.');
 }
 
+// An older card keeps its Unban button, so a click lifts the ban only while it
+// is still the live one this card is about.
+async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
+  if (!isModerator(event.user.userId)) {
+    await notify({
+      messageId: event.messageId,
+      text: 'Only Gorkie moderators can do that.',
+      thread: event.thread,
+      user: event.user,
+    });
+    return;
+  }
+  const ban = event.value ? await getModerationEvent(event.value) : undefined;
+  if (!ban) {
+    return;
+  }
+  const active = await activeBan(ban.userId);
+  let closed = 'Already lifted or expired.';
+  if (active?.id === ban.id) {
+    await decide({
+      action: 'unban',
+      actorId: event.user.userId,
+      userId: ban.userId,
+    });
+    closed = `Lifted by ${formatSlackUser(event.user.userId)}.`;
+  } else if (active) {
+    closed =
+      'Replaced by a newer ban, so nothing was lifted. Use the newest card.';
+  }
+  await slack
+    .editMessage(
+      event.threadId,
+      event.messageId,
+      decisionCard({ closed, event: ban })
+    )
+    .catch((error: unknown) =>
+      logger.warn('[moderation] could not update the ban card', { error })
+    );
+}
+
 export function registerModeration(): void {
   chat().onAction(moderationIds.report, guarded(onReport));
 
-  // An older card keeps its Unban button, so a click checks the live ban
-  // first and only lifts the ban that card is about.
-  chat().onAction(moderationIds.unban, async (event) => {
-    if (!isModerator(event.user.userId)) {
-      await notify({
-        messageId: event.messageId,
-        text: 'Only Gorkie moderators can do that.',
-        thread: event.thread,
-        user: event.user,
-      });
-      return;
-    }
-    const ban = event.value ? await getModerationEvent(event.value) : undefined;
-    if (!ban) {
-      return;
-    }
-    const active = await activeBan(ban.userId);
-    let closed = 'Already lifted or expired.';
-    if (active?.id === ban.id) {
-      await decide({
-        action: 'unban',
-        actorId: event.user.userId,
-        userId: ban.userId,
-      });
-      closed = `Lifted by ${formatSlackUser(event.user.userId)}.`;
-    } else if (active) {
-      closed =
-        'Replaced by a newer ban, so nothing was lifted. Use the newest card.';
-    }
-    await slack
-      .editMessage(
-        event.threadId,
-        event.messageId,
-        decisionCard({ closed, event: ban })
-      )
-      .catch((error: unknown) =>
-        logger.warn('[moderation] could not update the ban card', { error })
-      );
-  });
+  chat().onAction(moderationIds.unban, liftBanIfStillLive);
 }

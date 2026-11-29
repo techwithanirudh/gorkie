@@ -25,8 +25,6 @@ export const turnFooter = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { messageId, threadId } = channelContext(args.requestContext);
-    // A message that joins a running turn becomes its messageId, so the run's
-    // own start is the floor; the message time counts setup before the run.
     const starts: number[] = [];
     if (messageId) {
       starts.push(Number(messageId) * 1000);
@@ -44,11 +42,12 @@ export const turnFooter = {
     }
     if (args.state.replySent !== true) {
       const { steps } = args.result;
-      // An aborted turn already got the orchestrator's onAbort notice, and a
-      // stop is not always reported as an aborted finish.
       const endedOnPurpose =
         args.result.finishReason === 'aborted' ||
-        stoppedByUser({ since: startTime ?? Date.now() - 60_000, threadId }) ||
+        (await stoppedByUser({
+          since: startTime ?? Date.now(),
+          threadId,
+        })) ||
         steps.some(
           (step) =>
             (step.pendingToolCalls?.length ?? 0) > 0 ||

@@ -106,13 +106,14 @@ const orchestrator = new Agent({
     maxSteps: config.maxSteps,
     stopWhen: [toolCall('skip'), toolCall('wait')],
     autoResumeSuspendedTools: true,
-    // The notice goes first: on a restart the drain deadline can pass while a
-    // busy sandbox is still pausing, and then the person hears nothing.
     onAbort: async () => {
-      const { threadId } = channelContext(requestContext);
+      const { messageId, threadId } = channelContext(requestContext);
       if (
         threadId &&
-        !stoppedByUser({ since: Date.now() - 60_000, threadId })
+        !(await stoppedByUser({
+          since: Number(messageId ?? Date.now() / 1000) * 1000,
+          threadId,
+        }))
       ) {
         await chat()
           .thread(threadId)
@@ -145,6 +146,8 @@ const orchestrator = new Agent({
     mcpStatus,
     new ToolSearchProcessor({
       tools: deferredTools,
+      // The model could not ask for a tool it did not know existed.
+      injectCatalog: true,
       storage: 'context',
       search: {
         topK: 2,

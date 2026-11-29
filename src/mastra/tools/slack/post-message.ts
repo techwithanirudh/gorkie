@@ -83,7 +83,6 @@ async function checkDestination({
       );
     }
   }
-  // Checked again here so someone at the limit is told before approving.
   const sent = (await readUsage(ctx.userId)).find(
     ({ kind }) => kind === 'send'
   );
@@ -126,7 +125,6 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       ctx: channelContext(ctx?.requestContext),
       target: input.target,
     }),
-  // Rejects a destination before a card is shown for it.
   beforeApproval: async ({ target }, ctx) => {
     try {
       await checkDestination({
@@ -160,7 +158,6 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       await dm.post({ markdown: text });
       return { status: 'sent' as const, destination: 'your DMs' };
     }
-    // The approval can sit for a while, so the checks run again here.
     const { destination, requesterId } = await checkDestination({
       ctx,
       target,
@@ -205,7 +202,6 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
           80
         ),
     }).catch(async (error: unknown) => {
-      // Slack refused it, so nothing went out to count.
       await refundUsage({ kind: 'send', userId: requesterId });
       throw error;
     });

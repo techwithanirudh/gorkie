@@ -265,7 +265,6 @@ async function toOutput({
       );
       return shared && rawId(channelId).startsWith('C') ? channelId : undefined;
     } catch (error) {
-      // A rate limit has to fail the search, not shrink it into "nothing found".
       if (slackError(error) === 'channel_not_found') {
         return;
       }

@@ -1,5 +1,6 @@
 import type { ModelWithRetries } from '@mastra/core/agent';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { createGateway } from 'ai';
 import { env } from '@/env';
 import { recallModel, slugOf } from './lib/working-model';
 
@@ -50,7 +51,12 @@ const agentModels: ModelWithRetries[] = [
 
 export const agentModel = () => preferLastWorking(agentModels);
 
-export const gate = hackclub('google/gemini-3.5-flash-lite');
+// The Hack Club proxy has run out of credits before, and a failed relevance
+// check leaves gorkie quiet in every followed thread.
+export const gate = [
+  createGateway({ apiKey: env.AI_GATEWAY_API_KEY })('vmc/gorkie'),
+  hackclub('google/gemini-3.5-flash-lite'),
+];
 
 export const summarizer: ModelWithRetries[] = [
   { model: 'vercel/vmc/gorkie', maxRetries: 3 },

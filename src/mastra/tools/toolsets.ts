@@ -43,6 +43,7 @@ export async function orchestratorTools() {
 
 export const deferredTools = {
   ...scheduledTaskTools,
+  call_slack_api: slackTools.call_slack_api,
   get_channel_info: slackTools.get_channel_info,
   list_threads: slackTools.list_threads,
   generate_image: generateImageTool,

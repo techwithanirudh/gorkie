@@ -48,7 +48,6 @@ export async function addUsage({
   return rows.length > 0;
 }
 
-// Hands back one unit of a counted action that did not happen.
 export async function refundUsage({
   kind,
   userId,

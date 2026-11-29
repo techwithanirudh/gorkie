@@ -52,7 +52,6 @@ export async function assertReadableResource({
     return;
   }
 
-  // A rate limit or timeout must not read as "this conversation is private".
   const failed = checks.find(
     (check) =>
       check.status === 'rejected' &&

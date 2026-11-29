@@ -51,14 +51,12 @@ const canvasChangeSchema = z.discriminatedUnion('operation', [
 export const editCanvasTool = createTool({
   id: 'edit_canvas',
   description:
-    'Edit a Slack canvas by applying ordered markdown changes: insert, replace, or delete sections. Use lookup_canvas_sections to find section ids first. Canvas mentions use ![](@USER_ID) and ![](#CHANNEL_ID), not <@U123>.',
+    'Edit a Slack canvas by applying ordered markdown changes: insert, replace, or delete sections. Use lookup_canvas_sections to find section ids first. Canvas mentions use ![](@USER_ID) and ![](#CHANNEL_ID), not <@U123>. Markdown tables work in inserts. A table cell id can only be replaced (one cell); to add or remove table rows, read the canvas and replace the whole canvas (replace with no section_id) with the new table.',
   inputSchema: input({
     canvasId: canvasIdSchema,
     changes: z.tuple([canvasChangeSchema]).rest(canvasChangeSchema),
   }),
   outputSchema: output({ canvasId: z.string() }),
-  // Editing a canvas that lives in another channel changes something people
-  // there rely on, so the person asking confirms it first.
   requireApproval: async ({ canvasId }, ctx) => {
     const { channelId } = channelContext(ctx?.requestContext);
     const info = await slack.webClient.files

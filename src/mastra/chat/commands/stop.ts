@@ -6,23 +6,20 @@ import type { CommandHandler } from '../../types';
 import { killJobs } from '../../workspace/jobs';
 import { getMastra } from '../mastra-instance';
 import { notify } from '../notify';
-import { setThreadState } from '../state';
+import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';
 
-// A stop someone asked for is confirmed by the command or by Slack itself, so
-// the orchestrator's abort notice and the turn footer both skip it. Kept
-// briefly, because an abort that lands in an input processor never reaches
-// onAbort.
-const stoppedAt = new Map<string, number>();
-
-export function stoppedByUser({
+// A stop writes dropMessagesBefore before it aborts, so the abort notice and
+// the turn footer can tell a stop someone asked for from a failure.
+export async function stoppedByUser({
   since,
   threadId,
 }: {
   since: number;
   threadId: string;
-}): boolean {
-  return (stoppedAt.get(threadId) ?? 0) >= since;
+}): Promise<boolean> {
+  const state = await threadState({ id: threadId });
+  return (state?.dropMessagesBefore ?? 0) >= since;
 }
 
 async function cancelBackgroundTasks(threadId: string): Promise<number> {
@@ -71,21 +68,13 @@ async function stopThread(
     }
   );
   const active = Boolean(orchestrator.getActiveThreadRunId(scope));
-  // Marked before the abort, since onAbort reads it. getActiveThreadRunId can
-  // miss a run that abortThreadStream still stops, so its answer counts too.
-  const at = Date.now();
-  stoppedAt.set(threadId, at);
   // Also between turns: the open untilIdle stream starts a follow-up turn when a
   // task ends, even a cancelled one, unless it is closed too.
   const aborted = orchestrator.abortThreadStream({
     ...scope,
     clearPendingSignals: true,
   });
-  setTimeout(() => {
-    if (stoppedAt.get(threadId) === at) {
-      stoppedAt.delete(threadId);
-    }
-  }, 60_000).unref();
+  // getActiveThreadRunId can miss a run that abortThreadStream still stops.
   if (active || aborted) {
     const context = runContexts.get(threadId);
     runContexts.delete(threadId);

@@ -38,8 +38,6 @@ export async function prepareScheduledFire({
       ? current.ifIdle?.streamOptions?.requestContext
       : undefined
   ).data?.channel;
-  // The person who set the task up, which the resource is not when it was
-  // made in someone else's thread.
   const creator =
     context?.userId ??
     slackUserIdSchema.safeParse(
@@ -68,8 +66,6 @@ export async function prepareScheduledFire({
     });
     return null;
   }
-  // A task in a private channel reads it on every fire, so it stops once the
-  // person who set it up is no longer in there.
   const channel = context?.channelId && rawId(context.channelId);
   if (!channel || channel.startsWith('D')) {
     return;
@@ -81,7 +77,6 @@ export async function prepareScheduledFire({
         !info?.is_private || isChannelMember({ channel, userId: creator })
     )
     .catch((error: unknown) => {
-      // A one-shot was already deleted above, so skipping it would lose it.
       logger.warn(
         oneShot
           ? '[schedules] could not check the channel, fired the one-shot anyway'

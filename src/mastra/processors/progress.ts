@@ -160,7 +160,6 @@ export const progress = {
         turn.tools ??= Promise.resolve(agent?.listTools({ requestContext }))
           .catch(() => undefined)
           .then((tools) => ({ ...deferredTools, ...tools }));
-        // delegatedTools renames a subagent's calls to `agent-research_<tool>`.
         const ownName = delegation
           ? toolName.slice(delegation.toolName.length + 1)
           : toolName;
