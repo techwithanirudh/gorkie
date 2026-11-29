@@ -511,6 +511,34 @@ Not tested live.
   it differs from the stored value, instead of one UPDATE per server per
   turn.
 
+Group E, token accounting. Typecheck, biome and `verify-mastra-patch` pass.
+Not tested live.
+
+- [x] A turn ending in a model error was charged 0. `accumulateUsage`
+  (`@mastra/core` `dist/stream-DVy0Z-m0.js:6832`) marks a key missing for good
+  once one step lacks it and sets the total to `undefined`, so `result.usage`
+  dropped every earlier step. `processors/token-usage.ts` now sums
+  `result.steps[].usage` (undefined counts skipped), and skips `addUsage` when
+  the amount is 0, since `addUsage` opens a limit window.
+- [x] Observational Memory tokens were never charged. `@mastra/memory`
+  1.41 has config-level `hooks.onObservationEnd`/`onReflectionEnd` with
+  `usage` and the memory `threadId`
+  (`processors/observational-memory/types.d.ts:964-982`, `:1199-1226`).
+  `chargeMemoryUsage` (`token-usage.ts`) charges input plus output tokens to
+  the thread's latest requester, recorded per memory thread
+  (`parseMemoryRequestContext(...).thread.id`, LRU of 5,000) when a run ends;
+  wired in `agents/orchestrator.ts` next to `beforeObservation`. Known gap:
+  an observation inside a thread's very first turn runs before any run has
+  ended there, so it has no requester yet and is not charged; a later
+  requester of a shared thread is charged for what the thread observes after
+  their turn. There is no cached-token figure in the hook usage, so all input
+  counts.
+- [x] `post-message.ts` duplicated the send-limit check by hand (its own
+  `readUsage` and message). `limitRefusal` (`lib/limits.ts:19`) takes
+  `charge: false` to check without incrementing, and `post-message.ts` uses
+  it; the real charge still happens in `assertWithinLimit` right before
+  delivery, with the refund on failure.
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could

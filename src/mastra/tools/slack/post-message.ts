@@ -4,11 +4,10 @@ import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
-import { limits, limitWindowHours } from '../../config';
-import { readUsage, refundUsage } from '../../db/queries/usage';
+import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
-import { assertWithinLimit } from '../../lib/limits';
+import { assertWithinLimit, limitRefusal } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
 import { type Target, targetSchema } from '../../types/target';
@@ -68,13 +67,13 @@ async function checkDestination({
       );
     }
   }
-  const sent = (await readUsage(ctx.userId)).find(
-    ({ kind }) => kind === 'send'
-  );
-  if (sent && sent.used >= limits.send.max) {
-    throw new Error(
-      `This person has sent ${limits.send.max} messages through gorkie in the last ${limitWindowHours} hours, the most allowed. Tell them to try again later.`
-    );
+  const refused = await limitRefusal({
+    charge: false,
+    kind: 'send',
+    userId: ctx.userId,
+  });
+  if (refused) {
+    throw new Error(refused);
   }
   if (destination.channel) {
     await assertCanSendTo({

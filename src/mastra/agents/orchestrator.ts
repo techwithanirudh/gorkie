@@ -35,7 +35,7 @@ import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
 import { progress } from '../processors/progress';
 import { sandbox } from '../processors/sandbox';
-import { tokenUsage } from '../processors/token-usage';
+import { chargeMemoryUsage, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
 import { instructions } from '../prompts';
@@ -222,7 +222,11 @@ const orchestrator = new Agent({
         },
         temporalMarkers: true,
         scope: 'thread',
-        hooks: { beforeObservation: skillResultRedactor() },
+        hooks: {
+          beforeObservation: skillResultRedactor(),
+          onObservationEnd: chargeMemoryUsage,
+          onReflectionEnd: chargeMemoryUsage,
+        },
       },
     },
   }),

@@ -16,15 +16,19 @@ function resetsIn(windowStart: Date): string {
   return formatDuration(minutes * 60_000);
 }
 
+// `charge: false` only checks, for a pre-check whose real charge comes later.
 export async function limitRefusal({
+  charge = true,
   kind,
   userId,
 }: {
+  charge?: boolean;
   kind: LimitKind;
   userId: string;
 }): Promise<string | null> {
   const { max, noun } = limits[kind];
   if (
+    charge &&
     kind !== 'tokens' &&
     (await addUsage({ amount: 1, ceiling: max, kind, userId }))
   ) {
