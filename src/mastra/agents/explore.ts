@@ -11,7 +11,6 @@ import { lowQuota } from '../processors/low-quota';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
-import { workingModel } from '../processors/working-model';
 import { wrapUp } from '../processors/wrap-up';
 import * as explore from '../prompts/agents/explore';
 import { agentModel } from '../providers';
@@ -45,9 +44,6 @@ export const exploreAgent = new Agent({
   defaultOptions: {
     activeTools: [
       'read_file',
-      'write_file',
-      'edit_file',
-      'delete_file',
       'list_files',
       'grep',
       'file_stat',
@@ -63,5 +59,5 @@ export const exploreAgent = new Agent({
     maxSteps: subagent.maxSteps,
     autoResumeSuspendedTools: true,
   },
-  outputProcessors: [tokenUsage, sandbox, workingModel('explore')],
+  outputProcessors: [tokenUsage, sandbox],
 });

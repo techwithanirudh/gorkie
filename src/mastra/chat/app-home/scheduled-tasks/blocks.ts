@@ -38,7 +38,9 @@ export async function scheduledTasksBlocks(
       return [
         section(`*${title}*`),
         note(
-          `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''} \u00b7 next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
+          task.runAt === undefined
+            ? `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''} \u00b7 next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
+            : `Once, ${formatSlackDate(new Date(task.runAt), '{date_short_pretty} at {time}', 'soon')}`
         ),
         {
           type: 'actions',

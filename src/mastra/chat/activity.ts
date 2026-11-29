@@ -425,12 +425,7 @@ async function showActivity({
         continue;
       }
       const parsed = activityTaskSchema.safeParse(piece);
-      if (
-        !(
-          parsed.success &&
-          /^(phase|subagent|job|working-model)-/.test(parsed.data.id)
-        )
-      ) {
+      if (!(parsed.success && /^(phase|subagent|job)-/.test(parsed.data.id))) {
         continue;
       }
       const task = parsed.data;

@@ -7,28 +7,13 @@ import { assertCanSendTo, deliver } from '../../chat/send';
 import { limits, limitWindowHours } from '../../config';
 import { readUsage, refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
-import { parseSlackId, rawId } from '../../lib/ids';
+import { rawId } from '../../lib/ids';
 import { assertWithinLimit } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
 import { type Target, targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
-
-function destinationOf(target: Target) {
-  if (target.type === 'user') {
-    const userId = rawId(target.id);
-    return { userId, label: `a DM to <@${userId}>` };
-  }
-  if (target.type === 'channel') {
-    const channel = rawId(target.id);
-    return { channel, label: `<#${channel}>` };
-  }
-  const { channel, ts } = parseSlackId(target.id);
-  if (!(channel && ts)) {
-    throw new Error(`${target.id} is not a Slack thread id.`);
-  }
-  return { channel, threadTs: ts, label: `a thread in <#${channel}>` };
-}
+import { slackDestination } from './utils';
 
 function isDmToRequester({
   ctx,
@@ -54,7 +39,7 @@ async function checkDestination({
   if (!(ctx.userId && ctx.channelId)) {
     throw new Error('Sending on behalf needs a person here to approve it.');
   }
-  const destination = destinationOf(target);
+  const destination = slackDestination(target);
   if (destination.userId) {
     const { user } = await slack.webClient.users
       .info({ user: destination.userId })

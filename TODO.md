@@ -295,6 +295,84 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Round 2 cleanup (2026-11-30):
+
+Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could
+not run here (local Node 22.17, cspell needs 22.18). Not tested live.
+
+- [x] App Home scheduled task rows printed `undefined` for one-off schedules,
+  because `task.cron` is absent when `runAt` is set
+  (`@mastra/core/dist/schedules/schedules.d.ts:21-25`).
+  `chat/app-home/scheduled-tasks/blocks.ts:41` now shows "Once, <date>" with
+  the Slack date token for `runAt` and keeps the cron line otherwise.
+- [x] `lastSeenMessage` advanced after failed runs. Channels catches every run
+  error itself (`run-registry-Bx06ZIN_.js` ~50560 posts `formatError` and
+  returns), so `defaultHandler` never throws and the old "only a turn that
+  finished" comment was false. New `answeredTurns` map in `chat/state.ts:22`,
+  keyed `${threadId}:${messageId}` (channels sets the request-context
+  `messageId` to the handled message's id, ~50590). `runTurn`
+  (`chat/handlers.ts:75-96`) registers the key before the run and reads and
+  deletes it after; `turn-footer.ts:48-66` marks it answered when the run's
+  finishReason is neither `aborted` nor `error` and it either streamed text
+  (`replySent`) or ended silently on purpose (`skip`/`wait`/`react`/pending
+  approval). Only registered keys are marked, so scheduled fires and wakes,
+  which have no handler, add nothing. A run that never reaches
+  `processOutputResult` stays unanswered, which is the safe default.
+- [x] Deleted the working-model trio: `lib/working-model.ts`,
+  `processors/working-model.ts`, `preferLastWorking`/`modelSlug` in
+  `providers.ts` (now a fixed `agentModel` array, `vercel/vmc/gorkie` first),
+  `workingModel` in `config.ts`, the processor in all three agents, and the
+  `working-model-` alternative in the `chat/activity.ts:428` task-id regex.
+  The shared 30-minute key put the fallback first for everyone once it had
+  answered once, and kept it there while traffic refreshed the TTL.
+- [x] Forced first `status_update` ran on silent turns. The `first-status`
+  processor (`agents/orchestrator.ts:141-151`) now sets step 0 to
+  `toolChoice: 'required'` with `activeTools` limited to `status_update`,
+  `skip`, `react` and `search_emojis`, so a silent turn can skip or react
+  straight away and every other turn still opens with its status.
+  `activeTools` from `processInputStep` is per step (`currentActiveTools`
+  re-read from `execOptions` each step, `run-registry-Bx06ZIN_.js` ~75749) and
+  `ToolSearchProcessor` returns only `tools`, so later steps are unaffected.
+  `prompts/core.ts:55` now says only silent skip or reaction-only turns skip
+  the status; the old "answers needing no tools need no status" clause
+  contradicted the forced call and was removed.
+- [x] Wrap-up prompts (`prompts/processors.ts:1-5`) told research/explore to
+  write "your final answer to the person". They now say a final report for
+  the agent that delegated, not for the user.
+- [x] Explore is read-only: `write_file`, `edit_file`, `delete_file` dropped
+  from its `activeTools` (`agents/explore.ts:46`); `prompts/tools.ts:11` no
+  longer says it can modify files in code mode (it has no code mode).
+- [x] DM-only canvases failed `lookup_canvas_sections`: `canvas/sections.ts`
+  ignored `file.ims`. New `readableSlackFile` in `tools/slack/utils.ts:74`
+  (files.info, channels + groups + ims, `assertReadableResource`, returns the
+  file) used by `get-slack-file.ts:63`, `canvas/utils.ts:67`,
+  `canvas/sections.ts:39` and `canvas/edit.ts:77`. Not done: `edit_canvas`
+  still calls files.info twice per call, once in `requireApproval`
+  (`canvasWriteNeedsApproval`) and once in `execute`; they run in separate
+  phases with no shared state, and caching between them is not worth it.
+- [x] `upload_file` could call `completeUploadExternal` with `channel_id: ''`
+  (failed DM open or a thread id with no channel) and report success. One
+  `slackDestination` resolver in `tools/slack/utils.ts:93` (moved from
+  `post-message.ts`'s local one, which already threw on a bad thread id) is
+  shared; `upload-file.ts:77-88` opens the DM for a user target and throws
+  before any bytes are sent when there is no channel.
+- [ ] `tools/github/checkout.ts:73` runs `git checkout -B "$target"
+  FETCH_HEAD`, which resets an existing local branch of that name and drops
+  its unpushed commits. Left alone on purpose: the GitHub tools are under a
+  separate redesign review. Fix there (refuse, or checkout without `-B` when
+  the local branch is ahead).
+- [x] Context7 tools were cached forever even when the server failed, because
+  `listTools()` resolves to `{}` on a server error. `mcp/index.ts` now uses
+  `listToolsWithErrors()` and clears the cached promise when `errors` is
+  non-empty or the call rejects, so the next turn retries.
+- [x] Token limiter limit equalled the full 1M window. `TokenLimiterProcessor`
+  (`run-registry-Bx06ZIN_.js:27455`) counts only system and conversation
+  messages, with the heuristic `estimateTokenCount`
+  (`workspace-DY2Nxiyi.js:201`), not tool schemas or the reply. Lowered
+  `agent.maxTokens.input` to 800,000 (`config.ts:46`): 64k output, a few tens
+  of thousands for tool definitions with GitHub and MCP loaded, and about 10%
+  for the estimator's error against the real tokenizers.
+
 Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
 
 - [x] Canvas table rows. Ported the table path from the unmerged

@@ -2,7 +2,6 @@ import { fetchSlackFile } from '@chat-adapter/slack/api';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { env } from '@/env';
-import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { formatBytes } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
@@ -10,7 +9,7 @@ import { sh } from '../../lib/utils';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { downloadEmoji } from './emoji';
-import { assertReadableResource, assertSlackFileHost } from './utils';
+import { assertSlackFileHost, readableSlackFile } from './utils';
 
 export const getSlackFileTool = createTool({
   id: 'get_slack_file',
@@ -61,14 +60,9 @@ export const getSlackFileTool = createTool({
 
     spendSlackCall(context.requestContext);
 
-    const fileInfo = (await slack.webClient.files.info({ file: fileId })).file;
-    await assertReadableResource({
-      channelIds: [
-        ...(fileInfo?.channels ?? []),
-        ...(fileInfo?.groups ?? []),
-        ...(fileInfo?.ims ?? []),
-      ],
+    const fileInfo = await readableSlackFile({
       currentThreadId: channelContext(context.requestContext).threadId,
+      fileId,
     });
     const url = fileInfo?.url_private_download ?? fileInfo?.url_private;
     if (!url) {

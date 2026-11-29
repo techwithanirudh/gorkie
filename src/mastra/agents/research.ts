@@ -11,7 +11,6 @@ import { lowQuota } from '../processors/low-quota';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
-import { workingModel } from '../processors/working-model';
 import { wrapUp } from '../processors/wrap-up';
 import * as research from '../prompts/agents/research';
 import { slackToolPrompt } from '../prompts/slack';
@@ -64,5 +63,5 @@ export const researchAgent = new Agent({
     maxSteps: subagent.maxSteps,
     autoResumeSuspendedTools: true,
   },
-  outputProcessors: [tokenUsage, sandbox, workingModel('research')],
+  outputProcessors: [tokenUsage, sandbox],
 });

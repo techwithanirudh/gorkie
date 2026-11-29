@@ -4,7 +4,7 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
-import { assertReadableResource } from '../slack/utils';
+import { readableSlackFile } from '../slack/utils';
 import { canvasIdSchema } from './utils';
 
 export const lookupCanvasSectionsTool = createTool({
@@ -36,14 +36,9 @@ export const lookupCanvasSectionsTool = createTool({
   execute: async ({ canvasId, sectionTypes, containsText }, context) => {
     spendSlackCall(context.requestContext);
 
-    const info = await slack.webClient.files.info({ file: canvasId });
-    const ctx = channelContext(context.requestContext);
-    await assertReadableResource({
-      channelIds: [
-        ...(info.file?.channels ?? []),
-        ...(info.file?.groups ?? []),
-      ],
-      currentThreadId: ctx.threadId,
+    await readableSlackFile({
+      currentThreadId: channelContext(context.requestContext).threadId,
+      fileId: canvasId,
     });
 
     // The refine guarantees one of the two, but Slack's Criteria type needs it

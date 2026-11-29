@@ -20,7 +20,7 @@ import { banStatus } from './moderation/gate';
 import { notify } from './notify';
 import { offerOptIn } from './onboarding';
 import { postAsPerson } from './send';
-import { setThreadState, threadState } from './state';
+import { answeredTurns, setThreadState, threadState } from './state';
 import { liveStatus } from './status';
 
 type DefaultHandler = (thread: Thread, message: Message) => Promise<void>;
@@ -72,12 +72,17 @@ async function runTurn({
       logger.debug('[chat] could not set the first status', { error });
     });
   }
+  const turnKey = `${thread.id}:${message.id}`;
+  answeredTurns.set(turnKey, false);
+  let answered = false;
   try {
     await defaultHandler(
       thread,
       await withHistory({ message: attachments(message), skipped, thread })
     );
   } finally {
+    answered = answeredTurns.get(turnKey) === true;
+    answeredTurns.delete(turnKey);
     const left = (runningTurns.get(thread.id) ?? 1) - 1;
     if (left > 0) {
       runningTurns.set(thread.id, left);
@@ -85,8 +90,9 @@ async function runTurn({
       runningTurns.delete(thread.id);
     }
   }
-  // Only a turn that finished has seen the backfill; a failed one retries it.
-  if (!thread.isDM) {
+  // defaultHandler resolves even when the run failed, so a failed or stopped
+  // run keeps the cursor and the next turn sees the same backfill again.
+  if (answered && !thread.isDM) {
     await setThreadState({ thread, patch: { lastSeenMessage: message.id } });
   }
 }

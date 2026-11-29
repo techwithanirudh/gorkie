@@ -7,6 +7,7 @@ import { attachFooter } from '../chat/activity';
 import { slack } from '../chat/client';
 import { wasStoppedByUser } from '../chat/commands/stop';
 import { postFooter } from '../chat/feedback';
+import { answeredTurns } from '../chat/state';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
@@ -44,23 +45,34 @@ export const turnFooter = {
     if (args.result.finishReason === 'aborted') {
       await closeActivity(args.requestContext);
     }
+    const { steps } = args.result;
+    const failed =
+      args.result.finishReason === 'aborted' ||
+      args.result.finishReason === 'error';
+    const endedSilently = steps.some(
+      (step) =>
+        (step.pendingToolCalls?.length ?? 0) > 0 ||
+        step.toolCalls.some(({ payload }) =>
+          ['skip', 'wait', 'react'].includes(payload.toolName)
+        )
+    );
+    const turnKey = `${threadId}:${messageId}`;
+    if (
+      !failed &&
+      (args.state.replySent === true || endedSilently) &&
+      answeredTurns.has(turnKey)
+    ) {
+      answeredTurns.set(turnKey, true);
+    }
     if (args.state.replySent !== true) {
-      const { steps } = args.result;
       // An errored turn already got channels' formatError message.
       const endedOnPurpose =
-        args.result.finishReason === 'aborted' ||
-        args.result.finishReason === 'error' ||
+        failed ||
+        endedSilently ||
         (await wasStoppedByUser({
           since: startTime ?? Date.now(),
           threadId,
-        })) ||
-        steps.some(
-          (step) =>
-            (step.pendingToolCalls?.length ?? 0) > 0 ||
-            step.toolCalls.some(({ payload }) =>
-              ['skip', 'wait', 'react'].includes(payload.toolName)
-            )
-        );
+        }));
       if (!endedOnPurpose) {
         logger.warn('[turn-footer] turn ended without a reply', {
           threadId,

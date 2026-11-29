@@ -3,7 +3,7 @@ import { env } from '@/env';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
-import { assertReadableResource, assertSlackFileHost } from '../slack/utils';
+import { assertSlackFileHost, readableSlackFile } from '../slack/utils';
 
 export const canvasIdSchema = z
   .string()
@@ -64,17 +64,8 @@ export async function readCanvasHtml({
   canvasId: string;
   currentThreadId?: string;
 }): Promise<{ html: string; title?: string }> {
-  const info = await slack.webClient.files.info({ file: canvasId });
-  // A canvas shared only in a DM is listed under `ims`.
-  await assertReadableResource({
-    channelIds: [
-      ...(info.file?.channels ?? []),
-      ...(info.file?.groups ?? []),
-      ...(info.file?.ims ?? []),
-    ],
-    currentThreadId,
-  });
-  const url = info.file?.url_private_download ?? info.file?.url_private;
+  const file = await readableSlackFile({ currentThreadId, fileId: canvasId });
+  const url = file?.url_private_download ?? file?.url_private;
   if (!url) {
     throw new Error(
       `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`
@@ -96,5 +87,5 @@ export async function readCanvasHtml({
       '![]($1)'
     )
     .replaceAll(' class="line"', '');
-  return { html, ...(info.file?.title ? { title: info.file.title } : {}) };
+  return { html, ...(file?.title ? { title: file.title } : {}) };
 }

@@ -16,6 +16,11 @@ async function stateStore() {
   return store;
 }
 
+// Keyed by `${threadId}:${messageId}`. A turn adds itself before the run and
+// turn-footer flips it once the run answered, because channels catches every
+// run failure itself and the handler cannot tell a failed run from a good one.
+export const answeredTurns = new Map<string, boolean>();
+
 const cache = new Map<string, ThreadState>();
 const pendingWrites = new Map<string, Promise<void>>();
 

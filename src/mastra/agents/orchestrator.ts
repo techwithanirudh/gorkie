@@ -38,7 +38,6 @@ import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
-import { workingModel } from '../processors/working-model';
 import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
@@ -138,12 +137,17 @@ const orchestrator = new Agent({
   workspace,
   inputProcessors: [
     autoBackground,
+    // Step 0 must call a tool, and only these: a silent turn skips or reacts
+    // straight away, every other turn opens with its status.
     {
       id: 'first-status',
       processInputStep: ({ steps }) =>
         steps.length > 0
           ? undefined
-          : { toolChoice: { type: 'tool', toolName: 'status_update' } },
+          : {
+              toolChoice: 'required',
+              activeTools: ['status_update', 'skip', 'react', 'search_emojis'],
+            },
     },
     lowQuota,
     mcpStatus,
@@ -163,14 +167,7 @@ const orchestrator = new Agent({
     }),
     new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
   ],
-  outputProcessors: [
-    delegatedTools,
-    progress,
-    sandbox,
-    tokenUsage,
-    turnFooter,
-    workingModel(config.id),
-  ],
+  outputProcessors: [delegatedTools, progress, sandbox, tokenUsage, turnFooter],
   tools: async ({ requestContext }) => {
     const { channelId, isDM, threadId, userId } =
       channelContext(requestContext);

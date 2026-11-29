@@ -40,7 +40,10 @@ export const agentmail = {
 
 export const agent = {
   id: 'orchestrator',
-  maxTokens: { input: 1_000_000, output: 64_000 },
+  // TokenLimiterProcessor counts system and conversation messages with a
+  // heuristic estimate, not tool schemas or the reply, so the 1M window also
+  // has to hold the tool definitions, the 64k output and the estimate's error.
+  maxTokens: { input: 800_000, output: 64_000 },
   maxProcessorRetries: 2,
   batchWindowMs: 500,
   maxSteps: 1000,
@@ -67,10 +70,6 @@ export const summarizer = {
 
 export const scheduledTasks = {
   minInterval: env.NODE_ENV === 'production' ? 30 * 60 * 1000 : 60 * 1000,
-};
-
-export const workingModel = {
-  ttl: 30 * 60 * 1000,
 };
 
 export const limitWindowHours = 5;

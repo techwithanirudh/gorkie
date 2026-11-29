@@ -70,6 +70,47 @@ export async function assertReadableResource({
   );
 }
 
+// A file shared only in a DM is listed under `ims`.
+export async function readableSlackFile({
+  currentThreadId,
+  fileId,
+}: {
+  currentThreadId?: string;
+  fileId: string;
+}) {
+  const { file } = await slack.webClient.files.info({ file: fileId });
+  await assertReadableResource({
+    channelIds: [
+      ...(file?.channels ?? []),
+      ...(file?.groups ?? []),
+      ...(file?.ims ?? []),
+    ],
+    currentThreadId,
+  });
+  return file;
+}
+
+export function slackDestination(target: Target): {
+  channel?: string;
+  label: string;
+  threadTs?: string;
+  userId?: string;
+} {
+  if (target.type === 'user') {
+    const userId = rawId(target.id);
+    return { userId, label: `a DM to <@${userId}>` };
+  }
+  if (target.type === 'channel') {
+    const channel = rawId(target.id);
+    return { channel, label: `<#${channel}>` };
+  }
+  const { channel, ts } = parseSlackId(target.id);
+  if (!(channel && ts)) {
+    throw new Error(`${target.id} is not a Slack thread id.`);
+  }
+  return { channel, threadTs: ts, label: `a thread in <#${channel}>` };
+}
+
 export function assertCanPostTo({
   target,
   ctx,

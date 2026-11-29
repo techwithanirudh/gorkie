@@ -4,7 +4,7 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { slackError } from '../../lib/slack-error';
 import { input, output } from '../../types/tools/index';
-import { assertReadableResource } from '../slack/utils';
+import { readableSlackFile } from '../slack/utils';
 import {
   canvasIdSchema,
   canvasReadOnlyMessage,
@@ -74,17 +74,9 @@ export const editCanvasTool = createTool({
     },
   },
   execute: async ({ canvasId, changes }, context) => {
-    const info = await slack.webClient.files.info({ file: canvasId });
-    const ctx = channelContext(context.requestContext);
-    // A canvas shared only in this DM is listed under `ims`, and the approval
-    // check above counts it too.
-    await assertReadableResource({
-      channelIds: [
-        ...(info.file?.channels ?? []),
-        ...(info.file?.groups ?? []),
-        ...(info.file?.ims ?? []),
-      ],
-      currentThreadId: ctx.threadId,
+    await readableSlackFile({
+      currentThreadId: channelContext(context.requestContext).threadId,
+      fileId: canvasId,
     });
     // Slack takes one change per call, so a failure part way says how many
     // already landed and a retry does not repeat them.

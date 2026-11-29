@@ -16,7 +16,21 @@ client.__setLogger(logger);
 
 let listed: ReturnType<MCPClient['listTools']> | undefined;
 
+// listTools() resolves to {} when a server is down, so only a result with no
+// server errors is kept and a failed one is retried on the next call.
 export function mcpTools(): ReturnType<MCPClient['listTools']> {
-  listed ??= client.listTools();
+  listed ??= client
+    .listToolsWithErrors()
+    .then(({ errors, tools }) => {
+      if (Object.keys(errors).length > 0) {
+        logger.warn('[mcp] some servers failed to list tools', { errors });
+        listed = undefined;
+      }
+      return tools;
+    })
+    .catch((error: unknown) => {
+      listed = undefined;
+      throw error;
+    });
   return listed;
 }
