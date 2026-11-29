@@ -401,6 +401,29 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   tested live: restart mid-command, then `!stop`, and check a turn end does
   not pause a box with a command still running.
 
+- [x] `workspace/filesystem.ts` from 519 lines to 140. `E2BFilesystem` now
+  extends `E2BSandboxFilesystem` from `@mastra/e2b` (its `FilesApiFilesystem`
+  base, `@mastra/e2b/dist/index.js` ~314-500) and only adds what upstream
+  lacks: every path resolves against `config.sandbox.workdir` (`/home/user`)
+  and must stay under it, else `PermissionError` (upstream resolves against
+  `/` and confines nothing); `readFile` stats first and refuses files over
+  `file.maxReadBytes` (10 MB, the host OOM guard); `writeFile` checks
+  `expectedMtime` and throws `StaleFileError` (upstream ignores it, and
+  `edit_file` relies on it); `realpath` and `getInstructions` keep the work
+  directory wording. Kept without code: `stat().mimeType` (upstream sets it
+  with core's `getMimeType`), dead-sandbox retries (`runFiles` wraps
+  `retryOnDead`). Dropped: the `readOnly` flag, which no caller ever set, and
+  the `init()` that created `/home/user`, which the E2B template already has.
+  Behaviour changes: `writeFile` with `overwrite: false` and `appendFile` are
+  now atomic in the VM; error messages and `stat().path` carry the absolute
+  path rather than the path as typed; a recursive `readdir` walks one level
+  deeper for the same `maxDepth` (upstream adds 1). `tools/generate-image/
+  request.ts` still uses `new E2BFilesystem({ sandbox })` unchanged.
+  Removed `mime-types` and `@types/mime-types` from `package.json`, now
+  unused (`bun remove`; the lockfile keeps `mime-types` as a transitive
+  dependency of express). Not tested live: read, write, edit, list and a
+  10 MB+ read through the tools.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
