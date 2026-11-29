@@ -95,14 +95,14 @@ async function runTurn({
 // lock until this handler returns. Waiting would queue !stop behind the very run
 // it should stop.
 function startTurn(args: Parameters<typeof runTurn>[0]): void {
-  runTurn(args).catch(async (error: unknown) => {
-    logger.error('[chat] turn failed', { error, threadId: args.thread.id });
-    await args.thread
-      .post(
+  runTurn(args)
+    .catch((error: unknown) => {
+      logger.error('[chat] turn failed', { error, threadId: args.thread.id });
+      return args.thread.post(
         'Something went wrong and I stopped before answering. Mention me again to retry.'
-      )
-      .catch(() => undefined);
-  });
+      );
+    })
+    .catch(() => undefined);
 }
 
 async function refusedByLimit({

@@ -295,6 +295,40 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
+
+- [x] Canvas table rows. Ported the table path from the unmerged
+  `feat/canvas-table-update` branch (`8e8ccaa1`), corrected for what was
+  measured on dev on 2026-11-29: the branch assumed `canvases.sections.lookup`
+  only returns headings, but text in a table returns one cell's id, and
+  `replace` on it changes that cell, so single-cell edits already worked
+  through `edit_canvas`. What did not work is adding or dropping a row
+  (`delete` empties the cell and keeps the row, `insert_after` is a no-op). New
+  `update_canvas_table` (`tools/canvas/table.ts`): reads the canvas, parses it
+  with `tools/canvas/html.ts` (the branch's parser, now importing its block
+  types from `types/tools/canvas.ts`), swaps one table matched by heading,
+  first cell or index, writes the whole canvas back with one `replace`, then
+  re-reads and checks the table count and the new header and row count.
+  Changes from the branch: mentions are not refused, because the shared
+  `readCanvasHtml` in `tools/canvas/utils.ts` rewrites mention controls to
+  `![](@U...)` / `![](#C...)` before parsing (the same rewrite `read_canvas`
+  already did, now in one place, still counting `ims` and checking the Slack
+  file host); checklists are refused, since the branch flattened them to plain
+  lists and lost the ticked state; the tool has the same `requireApproval` as
+  `edit_canvas` (`canvasWriteNeedsApproval` in `utils.ts`, now used by both);
+  it is NOT added to the Slack code-mode tool list as the branch did, because
+  code mode only carries read tools and would bypass that approval; the
+  branch's `canvasEditError` and status-table entry were dropped
+  (`slackError` and `transform.display` already cover them), and its
+  read-only message is shared as `canvasReadOnlyMessage`. Descriptions in
+  `edit.ts`, `sections.ts` and `read.ts` now point row changes at
+  `update_canvas_table` and keep single-cell edits on `edit_canvas`. Cost: the
+  whole-canvas replace gives every block a new id, so canvas comments do not
+  survive, which the description says. `html.test.ts` gains mention and
+  checklist cases (5 pass). Also fixed the pre-existing Biome
+  `noNestedPromises` error in `chat/handlers.ts` `startTurn` by chaining the
+  two catches; same behaviour. Not tested live.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`

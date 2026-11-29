@@ -10,7 +10,7 @@ import { canvasIdSchema } from './utils';
 export const lookupCanvasSectionsTool = createTool({
   id: 'lookup_canvas_sections',
   description:
-    'Find section ids in one Slack canvas by header type, contained text, or both. Use this before edit_canvas when changing a specific section rather than replacing the whole canvas. Text inside a table matches one cell: that id can only be replaced, which changes that cell. Deleting it empties the cell and leaves the row, and inserting next to it does nothing.',
+    'Find section ids in one Slack canvas by header type, contained text, or both. Use this before edit_canvas when changing a specific section rather than replacing the whole canvas. Text inside a table matches one cell: that id can only be replaced, which changes that cell. Deleting it empties the cell and leaves the row, and inserting next to it does nothing, so change rows with update_canvas_table.',
   inputSchema: input({
     canvasId: canvasIdSchema,
     sectionTypes: z
