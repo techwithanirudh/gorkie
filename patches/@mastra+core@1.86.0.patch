@@ -10,7 +10,7 @@
  	try {
  		return await (await engine.mastra?.getStorage()?.getStore("workflows"))?.loadWorkflowRunStatus({
  			workflowName: workflowId,
-@@ -47730,16 +47733,37 @@
+@@ -47730,8 +47733,16 @@
  */
  async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, toolDisplayFn, streamingOptions, channelToolNames, logger, onApprovalPosted, getPendingApproval, takePendingApproval, typingGate, formatError, textFormat }) {
  	const platform = adapter.name;
@@ -19,9 +19,6 @@
 +	let groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
 +	let rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
 +	let transientActivity = false;
-+	let activityTimer;
-+	let activityIntervalMs = 0;
-+	let lastActivitySentAt = 0;
 +	let activityTitle;
 +	let activityStartedAt;
 +	let sentActivityTitle;
@@ -32,25 +29,15 @@
  	const tracker = new ToolTracker();
  	const sessionRef = { current: null };
  	const pendingInitialText = [];
- 	const pendingOmTasks = /* @__PURE__ */ new Map();
- 	const aggregatedRecallRef = { current: null };
+@@ -47740,6 +47751,7 @@
  	const planTitleRef = { current: false };
-+	// Slack caps a plan block at 50 tasks and an over-cap append kills the
-+	// stream, so a full plan rolls over into a new message instead.
-+	const sessionTaskIds = /* @__PURE__ */ new Set();
-+	const openTaskPieces = /* @__PURE__ */ new Map();
-+	const retiredSessions = [];
-+	let currentPlanTitle;
-+	// A plan that rolls over hands its title to the next one, so every split
-+	// opens titled; a later status update can still replace it.
-+	let carriedPlanTitle;
  	const toolTasksRef = { current: false };
  	const openSession = () => {
 +		let finalText = "";
  		let buffer = [];
  		let closed = false;
  		let resolveNext;
-@@ -47762,6 +47786,7 @@
+@@ -47762,6 +47774,7 @@
  		return {
  			push: (piece) => {
  				if (closed) return;
@@ -58,7 +45,7 @@
  				buffer.push(piece);
  				if (resolveNext) {
  					const r = resolveNext;
-@@ -47780,12 +47805,17 @@
+@@ -47780,12 +47793,17 @@
  			},
  			done: (async () => {
  				try {
@@ -78,7 +65,7 @@
  						buffer = [];
  						if (closed) break;
  						await waitForNext();
-@@ -47798,11 +47828,19 @@
+@@ -47798,11 +47816,18 @@
  					}
  				} finally {
  					typingGate.active = false;
@@ -95,81 +82,14 @@
 +		activityOutcome = void 0;
 +		activityTasks.clear();
 +		activityReplied = false;
-+		await Promise.all(retiredSessions.splice(0));
  		const s = sessionRef.current;
  		if (!s) {
  			pendingInitialText.length = 0;
-@@ -47817,6 +47855,9 @@
- 		pendingOmTasks.clear();
- 		aggregatedRecallRef.current = null;
- 		planTitleRef.current = false;
-+		sessionTaskIds.clear();
-+		openTaskPieces.clear();
-+		currentPlanTitle = void 0;
- 		toolTasksRef.current = false;
- 		sessionRef.current = null;
- 		s.close();
-@@ -47830,12 +47871,79 @@
- 	* `if (!session) session = openSession(); session.push(...)` pattern out
- 	* of the handlers.
- 	*/
-+	// Tasks still running when a plan fills move into the next plan, so their
-+	// updates land somewhere visible; the old plan shows them finished. The old
-+	// stream finishes posting in the background and is awaited on close.
-+	const rolloverPlan = () => {
-+		const s = sessionRef.current;
-+		if (!s) return;
-+		for (const piece of openTaskPieces.values()) s.push({
-+			...piece,
-+			status: "complete"
-+		});
-+		s.push({
-+			type: "task_update",
-+			id: "continued",
-+			title: "Continued in the next message",
-+			status: "complete"
-+		});
-+		s.close();
-+		retiredSessions.push(s.done);
-+		sessionTaskIds.clear();
-+		sessionRef.current = openSession();
-+		sessionRef.current.push({
-+			type: "plan_update",
-+			title: currentPlanTitle ?? "Continued"
-+		});
-+		for (const piece of openTaskPieces.values()) {
-+			sessionTaskIds.add(piece.id);
-+			sessionRef.current.push(piece);
-+		}
-+	};
- 	const pushToSession = (piece) => {
--		if (!sessionRef.current) sessionRef.current = openSession();
-+		if (rendersToolsInPlan && piece.type === "task_update") {
-+			if (!sessionTaskIds.has(piece.id) && sessionTaskIds.size >= 49) rolloverPlan();
-+			sessionTaskIds.add(piece.id);
-+			if (piece.status === "in_progress") openTaskPieces.set(piece.id, piece);
-+			else openTaskPieces.delete(piece.id);
-+		}
-+		if (rendersToolsInPlan && piece.type === "plan_update") currentPlanTitle = piece.title;
-+		if (!sessionRef.current) {
-+			sessionRef.current = openSession();
-+			if (carriedPlanTitle) {
-+				sessionRef.current.push({
-+					type: "plan_update",
-+					title: carriedPlanTitle
-+				});
-+				currentPlanTitle = carriedPlanTitle;
-+				planTitleRef.current = true;
-+				carriedPlanTitle = void 0;
-+			}
-+		}
- 		for (const pendingPiece of pendingInitialText) sessionRef.current.push(pendingPiece);
+@@ -47836,6 +47861,23 @@
  		pendingInitialText.length = 0;
  		sessionRef.current.push(piece);
  	};
 +	const flushActivity = () => {
-+		if (activityTimer) clearTimeout(activityTimer);
-+		activityTimer = void 0;
 +		if (!pendingActivity.size) return;
 +		for (const piece of pendingActivity.values()) pushToSession(piece);
 +		pendingActivity.clear();
@@ -177,7 +97,6 @@
 +			pushToSession({ type: "plan_update", title: activityTitle, startedAt: activityStartedAt });
 +			sentActivityTitle = activityTitle;
 +		}
-+		lastActivitySentAt = Date.now();
 +	};
 +	const completeActivity = () => {
 +		if (!(activityReplied && sessionRef.current)) return;
@@ -190,7 +109,7 @@
  	const pushToolDisplayResult = (result) => {
  		if (result.openIfEmpty === false && !sessionRef.current) return;
  		pushToSession(result.chunk);
-@@ -47929,6 +48037,29 @@
+@@ -47929,6 +47971,25 @@
  		});
  	};
  	for await (const chunk of stream) {
@@ -201,7 +120,6 @@
 +			toolDisplay = "grouped";
 +			rendersToolsInPlan = true;
 +			typingGate.transientActivity = true;
-+			activityIntervalMs = activity.intervalMs ?? activityIntervalMs;
 +			activityTitle = activity.status;
 +			activityStartedAt = activity.startedAt;
 +			activityReplied = activity.replied;
@@ -211,16 +129,13 @@
 +				pendingActivity.set(piece.id, piece);
 +			}
 +			if (chunk.type === "finish" && !sessionRef.current) pendingActivity.clear();
-+			if (pendingActivity.size) {
-+				const delay = Math.max(0, lastActivitySentAt + activityIntervalMs - Date.now());
-+				if (!sessionRef.current || delay === 0 || ["text-delta", "error", "abort", "finish", "tool-call-approval", "data-user-message"].includes(chunk.type)) flushActivity();
-+				else if (!activityTimer) activityTimer = setTimeout(flushActivity, delay);
-+			}
++			// gorkie's activity display throttles and dedupes its own edits.
++			flushActivity();
 +		}
  		if (aggregatedRecallRef.current) {
  			const probe = asOmChunk(chunk);
  			if (!(probe?.type === "data-om-activation" && probe.data.operationType === "observation")) aggregatedRecallRef.current = null;
-@@ -47941,7 +48072,8 @@
+@@ -47941,7 +48002,8 @@
  			}
  			const om = asOmChunk(chunk);
  			if (om) {
@@ -230,7 +145,7 @@
  				if (om.data.cycleId) {
  					if (!planTitleRef.current) {
  						pushToSession({
-@@ -47993,7 +48125,24 @@
+@@ -47993,7 +48055,10 @@
  			continue;
  		}
  		if (chunk.type === "step-finish") {
@@ -238,25 +153,11 @@
 +			// A continued step (retry, in-place or fallback-model escalation) means the
 +			// run is still alive: closing here would finalize the message early.
 +			const stepIsContinued = chunk.payload?.stepResult?.isContinued === true;
-+			// A grouped plan stays open across steps, so it rolls over only after a
-+			// tool-call step that filled it, before Slack's 50-task cap.
-+			if (toolDisplay === "grouped") {
-+				if (chunk.payload?.stepResult?.reason === "tool-calls" && sessionTaskIds.size >= 45 && sessionRef.current) {
-+					sessionRef.current.push({
-+						type: "task_update",
-+						id: "continued",
-+						title: "Continued in the next message",
-+						status: "complete"
-+					});
-+					const title = currentPlanTitle ?? "Continued";
-+					await closeSession();
-+					carriedPlanTitle = title;
-+				}
-+			} else if (!stepIsContinued) await closeSession();
++			if (toolDisplay !== "grouped" && !stepIsContinued) await closeSession();
  			continue;
  		}
  		if (chunk.type === "file") {
-@@ -48006,11 +48155,12 @@
+@@ -48006,11 +48071,12 @@
  			continue;
  		}
  		if (chunk.type === "finish") {
@@ -270,7 +171,7 @@
  			await postStreamError({
  				chunk,
  				chatThread,
-@@ -48022,7 +48172,7 @@
+@@ -48022,7 +48088,7 @@
  			continue;
  		}
  		if (chunk.type === "abort") {
@@ -279,7 +180,7 @@
  			tracker.reset();
  			continue;
  		}
-@@ -48253,7 +48403,7 @@
+@@ -48253,7 +48319,7 @@
  		}
  		if (chunk.type === "tripwire") {
  			if (chunk.payload.retry) continue;
@@ -288,21 +189,16 @@
  			await postTripwire({
  				chunk,
  				chatThread,
-@@ -48262,7 +48412,12 @@
+@@ -48262,7 +48328,7 @@
  			continue;
  		}
  	}
 -	await closeSession();
-+	// The turn finished, so the last plan stops showing the latest status.
-+	if (toolDisplay === "grouped" && sessionRef.current && sessionTaskIds.size > 0) sessionRef.current.push({
-+		type: "plan_update",
-+		title: "Completed"
-+	});
 +	await closeSession({ completed: true });
  }
  // src/channels/output-processor.ts
  /** Chunks that carry reply text, kept out of the channel by `textDisplay: 'hidden'`. */
-@@ -48382,8 +48537,13 @@
+@@ -48382,8 +48448,13 @@
  			session = this.#openSession(render, requestContext);
  			state.session = session;
  		}
@@ -317,7 +213,7 @@
  			session.queue.close();
  			try {
  				await session.driverPromise;
-@@ -48413,7 +48573,7 @@
+@@ -48413,7 +48484,7 @@
  		}
  		const threadId = parseMemoryRequestContext(requestContext)?.thread?.id;
  		if (this.#agentChannels && threadId) {
@@ -326,7 +222,7 @@
  			state.render = rebuilt ?? null;
  			return rebuilt ?? void 0;
  		}
-@@ -49874,7 +50034,7 @@
+@@ -49874,7 +49945,7 @@
  							return;
  						}
  						const actorId = event.user?.userId;
@@ -335,7 +231,7 @@
  							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
  								...actionEventContext,
  								requesterId
-@@ -50970,8 +51130,8 @@
+@@ -50970,8 +51041,8 @@
  	* `Thread` handle, which the Chat SDK materializes from the stored external id
  	* via `chat.thread(externalThreadId)`.
  	*/
@@ -346,7 +242,7 @@
  	}
  	/**
  	* The channel context and render context for a run on a channel-backed
-@@ -50996,7 +51156,7 @@
+@@ -50996,7 +51067,7 @@
  			render
  		};
  	}
@@ -355,7 +251,7 @@
  		const storage = this.getMastra()?.getStorage();
  		if (!storage) return null;
  		const memoryStore = await storage.getStore("memory");
-@@ -51015,7 +51175,7 @@
+@@ -51015,7 +51086,7 @@
  		const storedIsDM = thread.metadata?.[IS_DM_KEY];
  		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
  		if (!sender && isDM === chatThread.isDM) return {
@@ -364,7 +260,7 @@
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51045,7 +51205,7 @@
+@@ -51045,7 +51116,7 @@
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -373,7 +269,7 @@
  			sender
  		};
  	}
-@@ -51111,7 +51271,7 @@
+@@ -51111,7 +51182,7 @@
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -382,7 +278,7 @@
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -51144,7 +51304,7 @@
+@@ -51144,7 +51215,7 @@
  				yield chunk;
  			}
  		} finally {
@@ -391,7 +287,7 @@
  				this.log("debug", "Typing clear failed (best-effort)", {
  					platform,
  					threadId: chatThread.id,
-@@ -83387,7 +83547,13 @@
+@@ -83387,7 +83458,13 @@
  					});
  					await options.onError?.({ error });
  				},
@@ -406,7 +302,7 @@
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -88150,7 +88316,7 @@
+@@ -88150,7 +88227,7 @@
  								if (context?.writer) {
  									if (chunk.type.startsWith("data-")) {
  										const { index: _childIndex, ...parentChunk } = chunk;
@@ -415,7 +311,7 @@
  									} else await context.writer.write(chunk);
  								}
  								if (chunk.type === "data-tool-call-approval") {
-@@ -88244,7 +88410,7 @@
+@@ -88244,7 +88321,7 @@
  								if (context?.writer) {
  									if (chunk.type.startsWith("data-")) {
  										const { index: _childIndex, ...parentChunk } = chunk;
@@ -424,7 +320,7 @@
  									} else await context.writer.write(chunk);
  								}
  								if (chunk.type === "text-delta") fullText += chunk.textDelta;
-@@ -100436,6 +100602,16 @@
+@@ -100436,6 +100513,16 @@
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -441,7 +337,7 @@
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100492,7 +100668,11 @@
+@@ -100492,7 +100579,11 @@
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -454,7 +350,7 @@
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100521,7 +100701,7 @@
+@@ -100521,7 +100612,7 @@
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,
@@ -475,7 +371,7 @@
  	try {
  		return await (await engine.mastra?.getStorage()?.getStore("workflows"))?.loadWorkflowRunStatus({
  			workflowName: workflowId,
-@@ -47736,16 +47739,37 @@
+@@ -47736,8 +47739,16 @@
  */
  async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, toolDisplayFn, streamingOptions, channelToolNames, logger, onApprovalPosted, getPendingApproval, takePendingApproval, typingGate, formatError, textFormat }) {
  	const platform = adapter.name;
@@ -484,9 +380,6 @@
 +	let groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
 +	let rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
 +	let transientActivity = false;
-+	let activityTimer;
-+	let activityIntervalMs = 0;
-+	let lastActivitySentAt = 0;
 +	let activityTitle;
 +	let activityStartedAt;
 +	let sentActivityTitle;
@@ -497,25 +390,15 @@
  	const tracker = new ToolTracker();
  	const sessionRef = { current: null };
  	const pendingInitialText = [];
- 	const pendingOmTasks = /* @__PURE__ */ new Map();
- 	const aggregatedRecallRef = { current: null };
+@@ -47746,6 +47757,7 @@
  	const planTitleRef = { current: false };
-+	// Slack caps a plan block at 50 tasks and an over-cap append kills the
-+	// stream, so a full plan rolls over into a new message instead.
-+	const sessionTaskIds = /* @__PURE__ */ new Set();
-+	const openTaskPieces = /* @__PURE__ */ new Map();
-+	const retiredSessions = [];
-+	let currentPlanTitle;
-+	// A plan that rolls over hands its title to the next one, so every split
-+	// opens titled; a later status update can still replace it.
-+	let carriedPlanTitle;
  	const toolTasksRef = { current: false };
  	const openSession = () => {
 +		let finalText = "";
  		let buffer = [];
  		let closed = false;
  		let resolveNext;
-@@ -47768,6 +47792,7 @@
+@@ -47768,6 +47780,7 @@
  		return {
  			push: (piece) => {
  				if (closed) return;
@@ -523,7 +406,7 @@
  				buffer.push(piece);
  				if (resolveNext) {
  					const r = resolveNext;
-@@ -47786,12 +47811,17 @@
+@@ -47786,12 +47799,17 @@
  			},
  			done: (async () => {
  				try {
@@ -543,7 +426,7 @@
  						buffer = [];
  						if (closed) break;
  						await waitForNext();
-@@ -47804,11 +47834,19 @@
+@@ -47804,11 +47822,18 @@
  					}
  				} finally {
  					typingGate.active = false;
@@ -560,81 +443,14 @@
 +		activityOutcome = void 0;
 +		activityTasks.clear();
 +		activityReplied = false;
-+		await Promise.all(retiredSessions.splice(0));
  		const s = sessionRef.current;
  		if (!s) {
  			pendingInitialText.length = 0;
-@@ -47823,6 +47861,9 @@
- 		pendingOmTasks.clear();
- 		aggregatedRecallRef.current = null;
- 		planTitleRef.current = false;
-+		sessionTaskIds.clear();
-+		openTaskPieces.clear();
-+		currentPlanTitle = void 0;
- 		toolTasksRef.current = false;
- 		sessionRef.current = null;
- 		s.close();
-@@ -47836,12 +47877,79 @@
- 	* `if (!session) session = openSession(); session.push(...)` pattern out
- 	* of the handlers.
- 	*/
-+	// Tasks still running when a plan fills move into the next plan, so their
-+	// updates land somewhere visible; the old plan shows them finished. The old
-+	// stream finishes posting in the background and is awaited on close.
-+	const rolloverPlan = () => {
-+		const s = sessionRef.current;
-+		if (!s) return;
-+		for (const piece of openTaskPieces.values()) s.push({
-+			...piece,
-+			status: "complete"
-+		});
-+		s.push({
-+			type: "task_update",
-+			id: "continued",
-+			title: "Continued in the next message",
-+			status: "complete"
-+		});
-+		s.close();
-+		retiredSessions.push(s.done);
-+		sessionTaskIds.clear();
-+		sessionRef.current = openSession();
-+		sessionRef.current.push({
-+			type: "plan_update",
-+			title: currentPlanTitle ?? "Continued"
-+		});
-+		for (const piece of openTaskPieces.values()) {
-+			sessionTaskIds.add(piece.id);
-+			sessionRef.current.push(piece);
-+		}
-+	};
- 	const pushToSession = (piece) => {
--		if (!sessionRef.current) sessionRef.current = openSession();
-+		if (rendersToolsInPlan && piece.type === "task_update") {
-+			if (!sessionTaskIds.has(piece.id) && sessionTaskIds.size >= 49) rolloverPlan();
-+			sessionTaskIds.add(piece.id);
-+			if (piece.status === "in_progress") openTaskPieces.set(piece.id, piece);
-+			else openTaskPieces.delete(piece.id);
-+		}
-+		if (rendersToolsInPlan && piece.type === "plan_update") currentPlanTitle = piece.title;
-+		if (!sessionRef.current) {
-+			sessionRef.current = openSession();
-+			if (carriedPlanTitle) {
-+				sessionRef.current.push({
-+					type: "plan_update",
-+					title: carriedPlanTitle
-+				});
-+				currentPlanTitle = carriedPlanTitle;
-+				planTitleRef.current = true;
-+				carriedPlanTitle = void 0;
-+			}
-+		}
- 		for (const pendingPiece of pendingInitialText) sessionRef.current.push(pendingPiece);
+@@ -47842,6 +47867,23 @@
  		pendingInitialText.length = 0;
  		sessionRef.current.push(piece);
  	};
 +	const flushActivity = () => {
-+		if (activityTimer) clearTimeout(activityTimer);
-+		activityTimer = void 0;
 +		if (!pendingActivity.size) return;
 +		for (const piece of pendingActivity.values()) pushToSession(piece);
 +		pendingActivity.clear();
@@ -642,7 +458,6 @@
 +			pushToSession({ type: "plan_update", title: activityTitle, startedAt: activityStartedAt });
 +			sentActivityTitle = activityTitle;
 +		}
-+		lastActivitySentAt = Date.now();
 +	};
 +	const completeActivity = () => {
 +		if (!(activityReplied && sessionRef.current)) return;
@@ -655,7 +470,7 @@
  	const pushToolDisplayResult = (result) => {
  		if (result.openIfEmpty === false && !sessionRef.current) return;
  		pushToSession(result.chunk);
-@@ -47935,6 +48043,29 @@
+@@ -47935,6 +47977,25 @@
  		});
  	};
  	for await (const chunk of stream) {
@@ -666,7 +481,6 @@
 +			toolDisplay = "grouped";
 +			rendersToolsInPlan = true;
 +			typingGate.transientActivity = true;
-+			activityIntervalMs = activity.intervalMs ?? activityIntervalMs;
 +			activityTitle = activity.status;
 +			activityStartedAt = activity.startedAt;
 +			activityReplied = activity.replied;
@@ -676,16 +490,13 @@
 +				pendingActivity.set(piece.id, piece);
 +			}
 +			if (chunk.type === "finish" && !sessionRef.current) pendingActivity.clear();
-+			if (pendingActivity.size) {
-+				const delay = Math.max(0, lastActivitySentAt + activityIntervalMs - Date.now());
-+				if (!sessionRef.current || delay === 0 || ["text-delta", "error", "abort", "finish", "tool-call-approval", "data-user-message"].includes(chunk.type)) flushActivity();
-+				else if (!activityTimer) activityTimer = setTimeout(flushActivity, delay);
-+			}
++			// gorkie's activity display throttles and dedupes its own edits.
++			flushActivity();
 +		}
  		if (aggregatedRecallRef.current) {
  			const probe = asOmChunk(chunk);
  			if (!(probe?.type === "data-om-activation" && probe.data.operationType === "observation")) aggregatedRecallRef.current = null;
-@@ -47947,7 +48078,8 @@
+@@ -47947,7 +48008,8 @@
  			}
  			const om = asOmChunk(chunk);
  			if (om) {
@@ -695,7 +506,7 @@
  				if (om.data.cycleId) {
  					if (!planTitleRef.current) {
  						pushToSession({
-@@ -47999,7 +48131,24 @@
+@@ -47999,7 +48061,10 @@
  			continue;
  		}
  		if (chunk.type === "step-finish") {
@@ -703,25 +514,11 @@
 +			// A continued step (retry, in-place or fallback-model escalation) means the
 +			// run is still alive: closing here would finalize the message early.
 +			const stepIsContinued = chunk.payload?.stepResult?.isContinued === true;
-+			// A grouped plan stays open across steps, so it rolls over only after a
-+			// tool-call step that filled it, before Slack's 50-task cap.
-+			if (toolDisplay === "grouped") {
-+				if (chunk.payload?.stepResult?.reason === "tool-calls" && sessionTaskIds.size >= 45 && sessionRef.current) {
-+					sessionRef.current.push({
-+						type: "task_update",
-+						id: "continued",
-+						title: "Continued in the next message",
-+						status: "complete"
-+					});
-+					const title = currentPlanTitle ?? "Continued";
-+					await closeSession();
-+					carriedPlanTitle = title;
-+				}
-+			} else if (!stepIsContinued) await closeSession();
++			if (toolDisplay !== "grouped" && !stepIsContinued) await closeSession();
  			continue;
  		}
  		if (chunk.type === "file") {
-@@ -48012,11 +48161,12 @@
+@@ -48012,11 +48077,12 @@
  			continue;
  		}
  		if (chunk.type === "finish") {
@@ -735,7 +532,7 @@
  			await postStreamError({
  				chunk,
  				chatThread,
-@@ -48028,7 +48178,7 @@
+@@ -48028,7 +48094,7 @@
  			continue;
  		}
  		if (chunk.type === "abort") {
@@ -744,7 +541,7 @@
  			tracker.reset();
  			continue;
  		}
-@@ -48259,7 +48409,7 @@
+@@ -48259,7 +48325,7 @@
  		}
  		if (chunk.type === "tripwire") {
  			if (chunk.payload.retry) continue;
@@ -753,21 +550,16 @@
  			await postTripwire({
  				chunk,
  				chatThread,
-@@ -48268,7 +48418,12 @@
+@@ -48268,7 +48334,7 @@
  			continue;
  		}
  	}
 -	await closeSession();
-+	// The turn finished, so the last plan stops showing the latest status.
-+	if (toolDisplay === "grouped" && sessionRef.current && sessionTaskIds.size > 0) sessionRef.current.push({
-+		type: "plan_update",
-+		title: "Completed"
-+	});
 +	await closeSession({ completed: true });
  }
  // src/channels/output-processor.ts
  /** Chunks that carry reply text, kept out of the channel by `textDisplay: 'hidden'`. */
-@@ -48388,8 +48543,13 @@
+@@ -48388,8 +48454,13 @@
  			session = this.#openSession(render, requestContext);
  			state.session = session;
  		}
@@ -782,7 +574,7 @@
  			session.queue.close();
  			try {
  				await session.driverPromise;
-@@ -48419,7 +48579,7 @@
+@@ -48419,7 +48490,7 @@
  		}
  		const threadId = require_stream.parseMemoryRequestContext(requestContext)?.thread?.id;
  		if (this.#agentChannels && threadId) {
@@ -791,7 +583,7 @@
  			state.render = rebuilt ?? null;
  			return rebuilt ?? void 0;
  		}
-@@ -49880,7 +50040,7 @@
+@@ -49880,7 +49951,7 @@
  							return;
  						}
  						const actorId = event.user?.userId;
@@ -800,7 +592,7 @@
  							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
  								...actionEventContext,
  								requesterId
-@@ -50976,8 +51136,8 @@
+@@ -50976,8 +51047,8 @@
  	* `Thread` handle, which the Chat SDK materializes from the stored external id
  	* via `chat.thread(externalThreadId)`.
  	*/
@@ -811,7 +603,7 @@
  	}
  	/**
  	* The channel context and render context for a run on a channel-backed
-@@ -51002,7 +51162,7 @@
+@@ -51002,7 +51073,7 @@
  			render
  		};
  	}
@@ -820,7 +612,7 @@
  		const storage = this.getMastra()?.getStorage();
  		if (!storage) return null;
  		const memoryStore = await storage.getStore("memory");
-@@ -51021,7 +51181,7 @@
+@@ -51021,7 +51092,7 @@
  		const storedIsDM = thread.metadata?.[IS_DM_KEY];
  		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
  		if (!sender && isDM === chatThread.isDM) return {
@@ -829,7 +621,7 @@
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51051,7 +51211,7 @@
+@@ -51051,7 +51122,7 @@
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -838,7 +630,7 @@
  			sender
  		};
  	}
-@@ -51117,7 +51277,7 @@
+@@ -51117,7 +51188,7 @@
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -847,7 +639,7 @@
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -51150,7 +51310,7 @@
+@@ -51150,7 +51221,7 @@
  				yield chunk;
  			}
  		} finally {
@@ -856,7 +648,7 @@
  				this.log("debug", "Typing clear failed (best-effort)", {
  					platform,
  					threadId: chatThread.id,
-@@ -83393,7 +83553,13 @@
+@@ -83393,7 +83464,13 @@
  					});
  					await options.onError?.({ error });
  				},
@@ -871,7 +663,7 @@
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -88156,7 +88322,7 @@
+@@ -88156,7 +88233,7 @@
  								if (context?.writer) {
  									if (chunk.type.startsWith("data-")) {
  										const { index: _childIndex, ...parentChunk } = chunk;
@@ -880,7 +672,7 @@
  									} else await context.writer.write(chunk);
  								}
  								if (chunk.type === "data-tool-call-approval") {
-@@ -88250,7 +88416,7 @@
+@@ -88250,7 +88327,7 @@
  								if (context?.writer) {
  									if (chunk.type.startsWith("data-")) {
  										const { index: _childIndex, ...parentChunk } = chunk;
@@ -889,7 +681,7 @@
  									} else await context.writer.write(chunk);
  								}
  								if (chunk.type === "text-delta") fullText += chunk.textDelta;
-@@ -100442,6 +100608,16 @@
+@@ -100442,6 +100519,16 @@
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -906,7 +698,7 @@
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100498,7 +100674,11 @@
+@@ -100498,7 +100585,11 @@
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -919,7 +711,7 @@
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100527,7 +100707,7 @@
+@@ -100527,7 +100618,7 @@
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,

@@ -1,18 +1,11 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDisplayFn } from '@mastra/core/channels';
-import type {
-  Adapter,
-  PlanModel,
-  PlanModelTask,
-  SentMessage,
-  Thread,
-} from 'chat';
-import { z } from 'zod';
-import { backgroundTasks, activity as config } from '../config';
+import type { Adapter, PlanModel, PlanModelTask, Thread } from 'chat';
+import { activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
 import {
   type ActivityOutcome,
+  type ActivityStep,
   activityEndSchema,
   activityPlanSchema,
   activityTaskSchema,
@@ -20,12 +13,11 @@ import {
 } from '../types/progress';
 import type { TurnFooter } from '../types/thread';
 import { threadJobs } from '../workspace/jobs';
+import { answerStream } from './answer';
 import { approvalCard } from './approval-card';
-import { answerStream } from './card';
 import { slack } from './client';
 import { footerBlocks, postFooter } from './feedback';
-import { getMastra } from './instance';
-import { addAction, toolLabel } from './status';
+import { followTask } from './follow-task';
 
 const openAnswers = new Map<string, { footer?: TurnFooter }>();
 
@@ -44,111 +36,6 @@ export function attachFooter({
   return true;
 }
 
-interface Step extends PlanModelTask {
-  completedAt?: number;
-  startedAt: number;
-}
-
-const taskChunkSchema = z.looseObject({
-  type: z.string(),
-  payload: z
-    .looseObject({
-      payload: z
-        .looseObject({
-          output: z
-            .looseObject({
-              type: z.string(),
-              metadata: z.record(z.string(), z.unknown()).optional(),
-              payload: z
-                .looseObject({
-                  args: z.unknown(),
-                  title: z.string().optional(),
-                  toolName: z.string(),
-                })
-                .optional(),
-            })
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
-
-type TaskEnd = 'completed' | 'failed' | 'cancelled';
-
-const isTaskEnd = (status: string): status is TaskEnd =>
-  ['completed', 'failed', 'cancelled'].includes(status);
-
-// Status is read directly too, because the stream can miss a cancel.
-async function followTask({
-  onChange,
-  step,
-}: {
-  onChange: () => void;
-  step: Step;
-}): Promise<TaskEnd> {
-  const manager = getMastra().backgroundTaskManager;
-  const toolCallId = step.id.slice(subagentStepPrefix.length);
-  const { tasks } = (await manager?.listTasks({ toolCallId })) ?? { tasks: [] };
-  const [task] = tasks;
-  if (!(manager && task)) {
-    step.status = 'complete';
-    return 'completed';
-  }
-  const controller = new AbortController();
-  const signal = AbortSignal.any([
-    controller.signal,
-    AbortSignal.timeout(backgroundTasks.untilIdleMaxIdleMs),
-  ]);
-  let subagentTools: Promise<Record<string, unknown> | undefined> | undefined;
-  const watchActions = async () => {
-    for await (const value of manager.stream({
-      abortSignal: signal,
-      includeExisting: true,
-      taskId: task.id,
-    })) {
-      const nested =
-        taskChunkSchema.safeParse(value).data?.payload?.payload?.output;
-      if (nested?.type === 'tool-call' && nested.payload) {
-        subagentTools ??= Promise.resolve(
-          getMastra()
-            .getAgentById(task.toolName.replace(/^agent-/, ''))
-            ?.listTools()
-        ).catch(() => undefined);
-        const action = await toolLabel({
-          args: nested.payload.args,
-          title: nested.payload.title,
-          tool: (await subagentTools)?.[nested.payload.toolName],
-          toolName: nested.payload.toolName,
-        });
-        if (action) {
-          const details = typeof step.details === 'string' ? step.details : '';
-          step.details = addAction({
-            actions: details.split('\n').filter(Boolean),
-            label: action,
-          }).join('\n');
-          onChange();
-        }
-      }
-    }
-  };
-  watchActions().catch((error: unknown) => {
-    logger.debug('[activity] task stream ended', { error, taskId: task.id });
-  });
-  let status: string = task.status;
-  while (!(isTaskEnd(status) || signal.aborted)) {
-    // biome-ignore lint/performance/noAwaitInLoops: this polls until the task ends
-    await sleep(config.taskPollMs);
-    status = (await manager.getTask(task.id))?.status ?? 'failed';
-  }
-  controller.abort();
-  const end: TaskEnd = isTaskEnd(status) ? status : 'failed';
-  step.status = end === 'failed' ? 'error' : 'complete';
-  step.completedAt = Date.now();
-  onChange();
-  return end;
-}
-
 async function showActivity({
   adapter,
   stream,
@@ -163,7 +50,7 @@ async function showActivity({
   }
   const postObject = adapter.postObject.bind(adapter);
   const editObject = adapter.editObject.bind(adapter);
-  const steps = new Map<string, Step>();
+  const steps = new Map<string, ActivityStep>();
   let title = 'Working';
   let startedAt = Date.now();
   let completedAt: number | undefined;
@@ -173,89 +60,8 @@ async function showActivity({
   let lastSentAt = 0;
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let writes = Promise.resolve();
-  interface Segment {
-    done: boolean;
-    queue: string[];
-    sent: string;
-    wake?: () => void;
-  }
   const answer: { footer?: TurnFooter } = {};
   openAnswers.set(thread.id, answer);
-  const posts: { segment: Segment; message: Promise<SentMessage> }[] = [];
-  let segment: Segment | undefined;
-  let segmentChars = 0;
-  // A split inside a code block closes it here and reopens it in the next
-  // message, or both halves render wrong.
-  let openFence: string | undefined;
-  async function* segmentText(open: Segment) {
-    while (!open.done || open.queue.length > 0) {
-      const next = open.queue.shift();
-      if (next !== undefined) {
-        open.sent += next;
-        yield next;
-        continue;
-      }
-      // biome-ignore lint/performance/noAwaitInLoops: text arrives in order and is yielded as it comes
-      await new Promise<void>((resolve) => {
-        open.wake = resolve;
-      });
-    }
-  }
-  const endSegment = () => {
-    if (!segment) {
-      return;
-    }
-    if (openFence) {
-      segment.queue.push('\n```\n');
-    }
-    segment.done = true;
-    segment.wake?.();
-    segment = undefined;
-    segmentChars = 0;
-  };
-  let heldOpener = '';
-  const write = (text: string) => {
-    if (!text) {
-      return;
-    }
-    // Slack refuses a message that is only an empty code block (`no_text`),
-    // so an opening fence waits for its first line.
-    if (!openFence && /^\s*```[^`]*$/.test(text)) {
-      heldOpener += text;
-      return;
-    }
-    const chunk = heldOpener + text;
-    heldOpener = '';
-    if (segment) {
-      segment.queue.push(chunk);
-    } else {
-      segment = { done: false, queue: [], sent: '' };
-      posts.push({ segment, message: thread.post(segmentText(segment)) });
-      segment.queue.push(openFence ? `${openFence}\n${chunk}` : chunk);
-    }
-    for (const line of chunk.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('```')) {
-        openFence = openFence ? undefined : trimmed;
-      }
-    }
-    segmentChars += chunk.length;
-    segment.wake?.();
-    segment.wake = undefined;
-  };
-  const pushAnswer = (text: string) => {
-    const lineEnd = text.indexOf('\n');
-    if (segmentChars >= config.answerSplitChars && lineEnd !== -1) {
-      write(text.slice(0, lineEnd + 1));
-      endSegment();
-      write(text.slice(lineEnd + 1));
-      return;
-    }
-    if (segmentChars + text.length > config.maxMessageChars) {
-      endSegment();
-    }
-    write(text);
-  };
   let reply: ReturnType<typeof answerStream> | undefined;
   const hasDetails = () =>
     [...steps.values()].some(
@@ -271,7 +77,8 @@ async function showActivity({
   const render = async () => {
     const model: PlanModel & { gorkieActivity: true } = {
       title: withTime(title, startedAt, completedAt),
-      tasks: [...steps.values()].map((step) => {
+      // Slack caps a plan block at 50 tasks; the oldest drop off.
+      tasks: [...steps.values()].slice(-50).map((step) => {
         const details = typeof step.details === 'string' ? step.details : '';
         const lines = details
           ? details
@@ -377,29 +184,38 @@ async function showActivity({
       step.completedAt = undefined;
     }
     enqueue();
-    Promise.all(
+    // Settled, not all: one follower that throws must not end the plan while
+    // the others are still polling and editing it.
+    Promise.allSettled(
       delegated.map((step) => followTask({ step, onChange: schedule }))
-    )
-      .then((ends) => {
-        if (ends.includes('failed')) {
-          title = 'Failed';
-        } else {
-          title = ends.includes('cancelled') ? 'Stopped' : 'Subagents finished';
+    ).then((results) => {
+      const ends = results.map((result, index) => {
+        if (result.status === 'fulfilled') {
+          return result.value;
         }
-      })
-      .catch((error: unknown) => {
-        title = 'Failed';
         logger.warn('[activity] lost track of a background task', {
-          error,
+          error: result.reason,
           threadId: thread.id,
         });
-      })
-      .finally(finish);
+        const step = delegated[index];
+        if (step) {
+          step.status = 'error';
+          step.completedAt = Date.now();
+        }
+        return 'failed';
+      });
+      if (ends.includes('failed')) {
+        title = 'Failed';
+      } else {
+        title = ends.includes('cancelled') ? 'Stopped' : 'Subagents finished';
+      }
+      return finish();
+    });
   };
   try {
     for await (const piece of stream) {
       if (typeof piece === 'string') {
-        reply ??= answerStream({ onText: pushAnswer, thread });
+        reply ??= answerStream({ thread });
         reply.push(piece);
         continue;
       }
@@ -418,9 +234,6 @@ async function showActivity({
       if (plan.success) {
         ({ title } = plan.data);
         startedAt = plan.data.startedAt ?? startedAt;
-        if (title === 'Completed') {
-          completedAt ??= Date.now();
-        }
         schedule();
         continue;
       }
@@ -444,31 +257,12 @@ async function showActivity({
       });
       schedule();
     }
-  } catch (error) {
-    outcome = 'Failed';
-    throw error;
   } finally {
-    await reply?.end();
-    endSegment();
-    const sent = await Promise.all(
-      posts.map(({ message, segment: posted }) =>
-        message.then(
-          ({ id }) => ({ id, markdown: posted.sent }),
-          (error: unknown) => {
-            logger.warn('[activity] answer post failed', {
-              error,
-              threadId: thread.id,
-            });
-          }
-        )
-      )
-    );
+    const last = await reply?.end();
     if (openAnswers.get(thread.id) === answer) {
       openAnswers.delete(thread.id);
     }
     const { footer } = answer;
-    // A card posts after the text, so the footer goes under it instead.
-    const last = reply?.hasCard() ? undefined : sent.at(-1);
     if (footer && last) {
       await slack
         .appendBlocks({

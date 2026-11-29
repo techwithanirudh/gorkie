@@ -395,6 +395,71 @@ Not tested live.
   (`workspace/filesystem.ts:114`) now accepts the work directory or `/tmp`;
   `getInstructions` says so.
 
+Group C, activity and answer path. Typecheck, biome, `verify-mastra-patch`
+and `bun run build` (postbuild reinstalls with the new patch and verifies the
+output bundle) pass. Not tested live.
+
+- [x] Footer duplicated text after a stream rotation. The Slack adapter
+  continues a native stream in a new message after
+  `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` (240 s, `@chat-adapter/slack`
+  `dist/index.js:1444`, rotation at `:5436`) and returns `messageIds`, but
+  `chat`'s `handleStream` (`chunk-CULOS6HN.js:1610-1620`) keeps only `raw.id`,
+  so the id is the last message while the segment text is all of it. There is
+  no way to learn the split, so `answer.ts:282` gives no footer target when a
+  segment lived at least `activity.streamSegmentMaxAgeMs` (240 s, `config.ts`)
+  and the footer is posted separately. Conservative: the end time is taken
+  when the turn ends, not when the post resolved.
+- [x] Followers. `followDelegations` (`activity.ts:189`) uses
+  `Promise.allSettled`; a rejected follower marks its own row failed, is
+  logged, and the title is decided once every follower settled. Not done:
+  a separate "stop all followers at finish" signal. With `allSettled`, `finish`
+  only runs after every follower has settled, so there is nothing left to
+  stop; each follower is still bounded by `untilIdleMaxIdleMs`.
+  `followTask` (`chat/follow-task.ts`) now aborts its action stream in a
+  `finally`, so a throwing `getTask` no longer leaves it open until the
+  timeout. `followJobs` keeps `Promise.all`: `job.done` never rejects
+  (`workspace/jobs.ts:23`).
+- [x] Lost answer text. Text reaches the segmenter a line at a time, so a
+  single line over `maxMessageChars` went out whole past Slack's 12k limit;
+  `pushText` (`answer.ts:144`) now hard-splits it by code point into
+  `answerSplitChars` pieces. A segment whose stream post rejected is posted
+  again whole with `thread.post({ markdown })` (`settle`, `answer.ts:231`);
+  before it was only logged. If the stream had shown part of it, that part
+  now appears twice, which beats losing it.
+- [x] Segment queue replaced. `Segment`/`segmentText`/`wake` are gone; each
+  segment is a `ReadableStream<string>` whose controller is captured in
+  `start`, as the card stream does (`answer.ts:87`). Fence closing/reopening
+  and the held empty opener are unchanged.
+- [x] Shared Slack edit limiter. `p-throttle` 8.1.1 (exact; published
+  2026-09-12, ships `index.d.ts`) in `chat/adapter.ts:13`, 2 calls per 3 s
+  (40 a minute, `activity.slackEdits`). It wraps `editMessage` (card edits and
+  the adapter's post-and-edit fallback go through it, `SentMessage.edit` calls
+  `adapter.editMessage`), plan `editObject` (non-plan objects already go
+  through `editMessage`), and `appendBlocks`. Moderation's `editMessage` is in
+  the same queue too, since it counts against the same limit.
+- [x] Core patch trimmed (`patches/@mastra+core@1.86.0.patch`, regenerated
+  with `diff -u` against originals recovered by `patch -R`; the two
+  `stream-*.js` hunks are carried over unchanged). Deleted: the plan rollover
+  (`rolloverPlan`, `sessionTaskIds`, `openTaskPieces`, `retiredSessions`,
+  `currentPlanTitle`, `carriedPlanTitle` and the step-finish rollover branch;
+  it needed about 40 delegations in one turn), the second throttle
+  (`activityTimer`, `activityIntervalMs`, `lastActivitySentAt`; activity
+  pieces are pushed as they arrive and `showActivity`'s `schedule` throttles
+  and dedupes), and the end-of-loop `plan_update` "Completed" (the
+  `activity_end` outcome already sets the title). `progress.ts` no longer
+  sends `intervalMs`, and `activity.ts` no longer special-cases a "Completed"
+  plan title. `render()` caps the plan at the last 50 tasks
+  (`activity.ts:81`). The unreachable catch/rethrow around the stream loop is
+  gone (the iterable is the patch's own buffer, which never throws).
+  `verify-mastra-patch.ts` drops the four rollover markers and checks the new
+  comment instead. `node_modules` (shared with another worktree through a
+  symlink) was updated in place to the new patched bundles.
+- [x] Split by owner: `chat/answer.ts` (the old `card.ts` answer stream with
+  the segmenter merged in; `card.ts` deleted, `followUpActionPrefix` moved and
+  `handlers.ts` updated), `chat/follow-task.ts`, and a smaller
+  `chat/activity.ts`. `ActivityStep`, `taskChunkSchema` and `TaskEnd` live in
+  `types/progress.ts`.
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could

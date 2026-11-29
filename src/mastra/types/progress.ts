@@ -1,3 +1,4 @@
+import type { PlanModelTask } from 'chat';
 import { z } from 'zod';
 
 export const activitySchema = z.object({ status: z.string() });
@@ -57,3 +58,35 @@ export type ActivityTask = z.infer<typeof activityTaskSchema>;
 export const subagentToolNames = ['agent-research', 'agent-explore'];
 
 export const subagentStepPrefix = 'subagent-';
+
+export interface ActivityStep extends PlanModelTask {
+  completedAt?: number;
+  startedAt: number;
+}
+
+export const taskChunkSchema = z.looseObject({
+  type: z.string(),
+  payload: z
+    .looseObject({
+      payload: z
+        .looseObject({
+          output: z
+            .looseObject({
+              type: z.string(),
+              metadata: z.record(z.string(), z.unknown()).optional(),
+              payload: z
+                .looseObject({
+                  args: z.unknown(),
+                  title: z.string().optional(),
+                  toolName: z.string(),
+                })
+                .optional(),
+            })
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+export type TaskEnd = 'completed' | 'failed' | 'cancelled';

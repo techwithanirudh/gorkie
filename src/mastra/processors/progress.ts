@@ -293,7 +293,6 @@ export const progress = {
           outcome: turn.outcome,
           startedAt: turn.startedAt,
           status,
-          intervalMs: config.editIntervalMs,
         },
       },
     });

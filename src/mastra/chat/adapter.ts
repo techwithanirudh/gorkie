@@ -2,9 +2,17 @@ import { SlackAdapter } from '@chat-adapter/slack';
 import type { PlanModel } from 'chat';
 import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
+import pThrottle from 'p-throttle';
 import { z } from 'zod';
+import { activity } from '../config';
 import { activityPlanMarkerSchema } from '../types/progress';
 import { withoutLeadingMentions } from './message';
+
+// Every chat.update the bot makes (plan edits, card and fallback stream edits,
+// the footer) shares Slack's per-minute limit, so they share one queue.
+const slackEdit = pThrottle(activity.slackEdits)(
+  <T>(work: () => Promise<T>): Promise<T> => work()
+);
 
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
 
@@ -42,6 +50,21 @@ export class SlackAgentAdapter extends SlackAdapter {
     ttl: 60_000,
   });
   private readonly lookupLimit = pLimit(4);
+
+  override editMessage(
+    ...args: Parameters<SlackAdapter['editMessage']>
+  ): ReturnType<SlackAdapter['editMessage']> {
+    return slackEdit(() => super.editMessage(...args));
+  }
+
+  // A non-plan object is edited through editMessage, already throttled.
+  override editObject(
+    ...args: Parameters<SlackAdapter['editObject']>
+  ): ReturnType<SlackAdapter['editObject']> {
+    return args[2] === 'plan'
+      ? slackEdit(() => super.editObject(...args))
+      : super.editObject(...args);
+  }
 
   protected override planToBlockKit(plan: PlanModel): unknown[] {
     if (!activityPlanMarkerSchema.safeParse(plan).success) {
@@ -103,13 +126,15 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (!text || text.length > 12_000) {
       throw new Error('The answer does not fit in one markdown block.');
     }
-    await this.webClient.chat.update(
-      await this.withToken({
-        channel: this.decodeThreadId(threadId).channel,
-        ts: messageId,
-        text,
-        blocks: [{ type: 'markdown', text }, ...blocks],
-      })
+    await slackEdit(async () =>
+      this.webClient.chat.update(
+        await this.withToken({
+          channel: this.decodeThreadId(threadId).channel,
+          ts: messageId,
+          text,
+          blocks: [{ type: 'markdown', text }, ...blocks],
+        })
+      )
     );
   }
 

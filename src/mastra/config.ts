@@ -124,8 +124,12 @@ export const emoji = {
 
 export const activity = {
   // Slack refuses the bot past about 50 chat.update calls a minute across
-  // every thread.
+  // every thread, so edits share one limiter at 40 a minute, smoothed.
   editIntervalMs: 2000,
+  slackEdits: { limit: 2, interval: 3000 },
+  // The Slack adapter's DEFAULT_STREAM_SEGMENT_MAX_AGE_MS: a native stream
+  // older than this is continued in a new message.
+  streamSegmentMaxAgeMs: 240_000,
   maxPhases: 8,
   maxTools: 32,
   taskPollMs: 5000,
