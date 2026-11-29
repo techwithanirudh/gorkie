@@ -14,6 +14,8 @@ export interface GitHubCredential {
   token: string;
 }
 
+export type RepoPush = 'allowed' | 'denied' | 'not-installed';
+
 export type GitHubPermission = (typeof GITHUB_PERMISSIONS)[number];
 
 export const githubPermissionSchema = z.enum(GITHUB_PERMISSIONS).catch('all');

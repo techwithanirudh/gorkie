@@ -6,6 +6,7 @@ import { channelContext } from '../../lib/context';
 import { formatBytes } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { sh } from '../../lib/utils';
+import { commandExitSchema } from '../../types';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { downloadEmoji } from './emoji';
@@ -121,14 +122,22 @@ export const getSlackFileTool = createTool({
       });
     };
     const mergeDownload = async () => {
-      const result = await sandbox.retryOnDead(() =>
-        sandbox.e2b.commands.run(
-          `cat ${sh(partPath)} ${sh(nextPath)} > ${sh(mergePath)} && mv ${sh(mergePath)} ${sh(partPath)} && rm -f ${sh(nextPath)}`
+      await sandbox
+        .retryOnDead(() =>
+          sandbox.e2b.commands.run(
+            `cat ${sh(partPath)} ${sh(nextPath)} > ${sh(mergePath)} && mv ${sh(mergePath)} ${sh(partPath)} && rm -f ${sh(nextPath)}`
+          )
         )
-      );
-      if (result.exitCode !== 0) {
-        throw new Error(`Failed to merge resumed download: ${result.stderr}`);
-      }
+        .catch((error: unknown) => {
+          const exit = commandExitSchema.safeParse(error);
+          if (!exit.success) {
+            throw error;
+          }
+          throw new Error(
+            `Failed to merge resumed download: ${exit.data.stderr}`,
+            { cause: error }
+          );
+        });
     };
     const fetchResponse = (resumeOffset?: number) => {
       const fetchWithRange = Object.assign(

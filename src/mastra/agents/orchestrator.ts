@@ -253,7 +253,7 @@ const orchestrator = new Agent({
           return /budget exceeded|insufficient credits|quota/i.test(
             error.message
           )
-            ? "*I can't answer right now.* My model provider is out of credit, so every reply fails until a maintainer tops it up."
+            ? "*I can't answer right now.* My model provider is out of credit."
             : `*Oops, something went wrong.*\n\n> ${error.message}`;
         },
       },

@@ -1,8 +1,8 @@
 import type { E2BSandbox } from '@mastra/e2b';
-import { CommandExitError } from 'e2b';
 import { sandbox as sandboxConfig } from '../../config';
 import { githubAccessToken } from '../../lib/github';
 import { logger } from '../../lib/logger';
+import { commandExitSchema } from '../../types';
 import { sandboxPath } from '../../workspace/path';
 
 // GitHub names are case-insensitive, so a checkout and a push that spell the
@@ -26,13 +26,14 @@ export const git = async ({
     });
     return stdout.trim();
   } catch (error) {
-    if (error instanceof CommandExitError) {
-      throw new Error(
-        `git exited ${error.exitCode}: ${(error.stderr || error.stdout).trim()}`,
-        { cause: error }
-      );
+    const exit = commandExitSchema.safeParse(error);
+    if (!exit.success) {
+      throw error;
     }
-    throw error;
+    const { exitCode, stderr, stdout } = exit.data;
+    throw new Error(`git exited ${exitCode}: ${(stderr || stdout).trim()}`, {
+      cause: error,
+    });
   }
 };
 
@@ -80,23 +81,35 @@ export const withCredential = async <T>({
     key: sandbox.e2b.sandboxId,
     work: () =>
       sandbox.retryOnDead(async () => {
-        try {
-          await sandbox.e2b.updateNetwork({
-            rules: {
-              'github.com': [
-                {
-                  transform: {
-                    headers: {
-                      Authorization: `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+        // Most open failures are transient and pass on a retry. The last
+        // error is rethrown as is, so retryOnDead still sees a dead sandbox;
+        // E2B builds it from the API's reply, never from the request headers.
+        for (let attempt = 1; ; attempt++) {
+          try {
+            // biome-ignore lint/performance/noAwaitInLoops: retries are sequential
+            await sandbox.e2b.updateNetwork({
+              rules: {
+                'github.com': [
+                  {
+                    transform: {
+                      headers: {
+                        Authorization: `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+                      },
                     },
                   },
-                },
-              ],
-            },
-          });
-        } catch {
-          // biome-ignore lint/style/useErrorCause: dropping the cause is the point; it can carry the token
-          throw new Error('Could not open the GitHub credential window.');
+                ],
+              },
+            });
+            break;
+          } catch (error) {
+            logger.warn('[github] failed to open the credential window', {
+              attempt,
+              kind: error instanceof Error ? error.name : typeof error,
+            });
+            if (attempt === 3) {
+              throw error;
+            }
+          }
         }
         const outcome = await operation().then(
           (value) => ({ ok: true as const, value }),

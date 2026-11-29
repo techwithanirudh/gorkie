@@ -295,6 +295,78 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Round 3 fixes (2026-11-30):
+
+Group A, GitHub (85 production errors classified 7 to 29 Nov). Typecheck, biome
+and `verify-mastra-patch` pass. Not tested live.
+
+- [x] Lost git stderr. `tools/github/git.ts:29` matched `instanceof
+  CommandExitError` from the root `e2b` (2.36.1), but `@mastra/e2b` throws from
+  its own nested `e2b` (2.63.0), so the check never matched: every git failure
+  read "exit status N", and the `/shallow/` retry and the 403 hint in
+  `push.ts` never fired. New `commandExitSchema` (`types/sandbox.ts`, Zod on
+  `exitCode`/`stderr`/`stdout`; the getters on the class instance parse fine,
+  checked with a throwaway script) is used in `git.ts:29` and in
+  `tools/slack/get-slack-file.ts:132`, where `commands.run` throws on a
+  non-zero exit so the old `result.exitCode !== 0` branch was dead and the
+  merge error lost its stderr. No other `instanceof` on an e2b error remains
+  (`workspace/filesystem.ts` matches Mastra's own `FileNotFoundError`).
+- [x] `push.ts` error mapping. A pre-check before the credential window
+  (`push.ts:44-57`, one shell call) reports a missing checkout folder ("run
+  github_checkout") or a missing `refs/heads/<branch>`. Workflow refusals
+  (`/workflow.*permission/`, `push.ts:80`) name the `.github/workflows/` file
+  from the message; before this they hit the 403 branch, which said the repo
+  was unreachable. Non-fast-forward (`push.ts:89`) fetches the remote branch to
+  `origin/<branch>` inside the window, since a private repo cannot be fetched
+  outside it, and tells the model to rebase and push again. The remaining
+  403/denied hint now says write access is missing and the commit is still in
+  the sandbox. Fork wording removed from the tool description and the
+  `repository`/`checkout` field descriptions (the `checkout` field stays);
+  `failures.md` no longer calls a 403 push "the fork case".
+- [x] Create PR "Resource not accessible by integration" (10 errors).
+  `explainGithubError` (`tools/github/index.ts:26`) wraps every direct GitHub
+  tool's `execute`; for `createPullRequest` it says the installation lacks
+  pull-requests write and the owner must accept the App's permissions, and
+  returns `https://github.com/{owner}/{repo}/compare/{base}...{head}?expand=1`.
+- [x] Credential window open failures (6, 4 of them passed on a retry within a
+  minute). `git.ts:87` retries `updateNetwork` 3 times, logs only the error's
+  class name, and rethrows the E2B error unchanged so `retryOnDead` can see a
+  dead sandbox. Checked that E2B builds that error from the API reply
+  (`handleApiError`, nested e2b `dist/index.mjs:1595`), not the request
+  headers, so the token is not in it.
+- [x] Checkout (`tools/github/checkout.ts:60-90`). A branch that exists
+  locally is checked out as is with no fetch (4 errors, and the old `checkout
+  -B ... FETCH_HEAD` reset such a branch and dropped unpushed commits, the
+  item from round 2). Otherwise `git ls-remote --exit-code <remote>
+  refs/heads/<b>` decides: 0 fetches it, 2 creates it from the default branch,
+  anything else fails. The default branch comes from `git ls-remote --symref
+  <remote> HEAD` instead of `origin/HEAD` (3 errors). The note says when a
+  branch was created.
+- [x] Push access (5 errors: told "you can push", push failed). `repoAccess`
+  (`lib/github/api.ts:124`) returns `push: 'allowed' | 'denied' |
+  'not-installed'` (`RepoPush` in `types/github.ts`); `installationCovers`
+  (`api.ts:65`) finds the installation on the repo's owner account and, for a
+  "selected" installation, pages `/user/installations/{id}/repositories`.
+  The checkout note has a separate line for "can push but the App is not
+  installed".
+- [x] `github_update_pull_request` draft-only (5 errors, "Body should be a JSON
+  object"). The SDK always sends `pulls.update`. `updateDraftOnly`
+  (`index.ts:76`) skips it when only `draft` is set: `pulls.get`, then the
+  GraphQL convert/ready mutation, same result shape as the SDK.
+- [x] `github_search_issues` (3 of 3 failed). Appends `is:issue` when the
+  query has no `is:issue|pr|pull-request` or `type:` equivalent
+  (`index.ts:61`, `:188`), and the description says to give one. Narrower than
+  "any `is:`" on purpose: `is:open` (the SDK's own example) does not satisfy
+  GitHub's requirement.
+- [x] Bare "Not Found" on read tools (9). `explainGithubError` adds the
+  "not in your App installation" hint to a 404 from a read tool.
+- [x] Skill contradictions. `SKILL.md` section 4 said there was no way to check
+  push access; it now says to trust `github_checkout`'s note and never probe
+  access by pushing branches or opening pull requests (also under Never).
+  `failures.md` gained the "not accessible by integration" case.
+- [x] Out-of-credit reply in `agents/orchestrator.ts:256` shortened to
+  "*I can't answer right now.* My model provider is out of credit."
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could
@@ -356,7 +428,7 @@ not run here (local Node 22.17, cspell needs 22.18). Not tested live.
   `post-message.ts`'s local one, which already threw on a bad thread id) is
   shared; `upload-file.ts:77-88` opens the DM for a user target and throws
   before any bytes are sent when there is no channel.
-- [ ] `tools/github/checkout.ts:73` runs `git checkout -B "$target"
+- [x] (Fixed in round 3, group A.) `tools/github/checkout.ts:73` runs `git checkout -B "$target"
   FETCH_HEAD`, which resets an existing local branch of that name and drops
   its unpushed commits. Left alone on purpose: the GitHub tools are under a
   separate redesign review. Fix there (refuse, or checkout without `-B` when

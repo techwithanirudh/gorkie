@@ -1,5 +1,6 @@
 import { request } from '@octokit/request';
 import { z } from 'zod';
+import type { RepoPush } from '../../types';
 import { logger } from '../logger';
 
 async function githubApi({
@@ -58,30 +59,93 @@ export async function countInstallations(
     ?.total_count;
 }
 
+// A user token from a GitHub App writes only where the App is installed, while
+// `permissions.push` on the repo reflects the user alone. An installation
+// covers only its own account's repositories, so only that one is checked.
+async function installationCovers({
+  repository,
+  token,
+}: {
+  repository: string;
+  token: string;
+}): Promise<boolean> {
+  const [owner = '', name = ''] = repository.toLowerCase().split('/');
+  const installations = await githubApi({
+    path: '/user/installations?per_page=100',
+    token,
+  });
+  if ('error' in installations) {
+    return false;
+  }
+  const installation = z
+    .object({
+      installations: z.array(
+        z.object({
+          id: z.number(),
+          account: z.object({ login: z.string() }).nullable(),
+          repository_selection: z.enum(['all', 'selected']),
+        })
+      ),
+    })
+    .safeParse(installations.data)
+    .data?.installations.find(
+      (entry) => entry.account?.login.toLowerCase() === owner
+    );
+  if (!installation) {
+    return false;
+  }
+  if (installation.repository_selection === 'all') {
+    return true;
+  }
+  for (let page = 1; ; page++) {
+    // biome-ignore lint/performance/noAwaitInLoops: pages are sequential
+    const body = await githubApi({
+      path: `/user/installations/${installation.id}/repositories?per_page=100&page=${page}`,
+      token,
+    });
+    const repositories =
+      'error' in body
+        ? undefined
+        : z
+            .object({ repositories: z.array(z.object({ name: z.string() })) })
+            .safeParse(body.data).data?.repositories;
+    if (!repositories?.length) {
+      return false;
+    }
+    if (repositories.some((entry) => entry.name.toLowerCase() === name)) {
+      return true;
+    }
+    if (repositories.length < 100) {
+      return false;
+    }
+  }
+}
+
 export async function repoAccess({
   repository,
   token,
 }: {
   repository: string;
   token: string;
-}): Promise<{ private: boolean; push: boolean } | { error: string }> {
+}): Promise<{ private: boolean; push: RepoPush } | { error: string }> {
   const body = await githubApi({ path: `/repos/${repository}`, token });
   if ('error' in body) {
     return body;
   }
-  // `permissions` is present only on an authenticated read, and `push` is the
-  // flag that decides push-a-branch-here vs fork-first. `private` decides
-  // whether the clone needs the ambient credential window at all: a public repo
-  // clones anonymously. Treat an absent `private` as private, so anything we
-  // can't positively confirm public stays gated and credentialed.
+  // `private` decides whether the clone needs the credential window at all: a
+  // public repo clones anonymously. Treat an absent `private` as private, so
+  // anything we can't positively confirm public stays gated and credentialed.
   const parsed = z
     .object({
       private: z.boolean().optional(),
       permissions: z.object({ push: z.boolean() }).optional(),
     })
     .safeParse(body.data).data;
-  return {
-    private: parsed?.private !== false,
-    push: parsed?.permissions?.push === true,
-  };
+  let push: RepoPush = 'denied';
+  if (parsed?.permissions?.push === true) {
+    push = (await installationCovers({ repository, token }))
+      ? 'allowed'
+      : 'not-installed';
+  }
+  return { private: parsed?.private !== false, push };
 }
