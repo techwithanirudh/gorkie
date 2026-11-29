@@ -14,7 +14,12 @@ import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat } from './instance';
-import { isComment, neutralizeBroadcasts } from './message';
+import {
+  isComment,
+  neutralizeBroadcasts,
+  rawText,
+  withoutLeadingMentions,
+} from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -194,6 +199,32 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
   return following;
 }
 
+// Set before the ban, opt-in and limit checks, which are database reads, so the
+// person sees at once that gorkie picked the message up. A command never starts
+// a turn, so it gets no status.
+function showThinking({
+  message,
+  thread,
+}: {
+  message: Message;
+  thread: Thread;
+}): () => void {
+  if (
+    runningTurns.has(thread.id) ||
+    withoutLeadingMentions(rawText(message)).trim().startsWith('!')
+  ) {
+    return () => undefined;
+  }
+  thread.startTyping('is thinking…').catch((error: unknown) => {
+    logger.debug('[chat] could not set the first status', { error });
+  });
+  return () => {
+    thread.startTyping('').catch((error: unknown) => {
+      logger.debug('[chat] could not clear the status', { error });
+    });
+  };
+}
+
 export async function onMention(
   thread: Thread,
   message: Message,
@@ -208,10 +239,13 @@ export async function onMention(
   if (![...skipped, message].some(({ isMention }) => isMention)) {
     return;
   }
+  const stopThinking = showThinking({ message, thread });
   if (await refusedByBan({ message, tellUser: true, thread })) {
+    stopThinking();
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
+    stopThinking();
     await offerOptIn({ thread, user: message.author });
     return;
   }
@@ -220,6 +254,7 @@ export async function onMention(
     await setThreadState({ thread, patch: { respondOnThreadMessages: true } });
   }
   if (await handledBeforeTurn({ message, skipped, tellUser: true, thread })) {
+    stopThinking();
     return;
   }
   startTurn({ defaultHandler, message, skipped, thread });
@@ -275,14 +310,18 @@ export async function onDirectMessage(
   if (isFromBot(message)) {
     return;
   }
+  const stopThinking = showThinking({ message, thread });
   if (await refusedByBan({ message, tellUser: true, thread })) {
+    stopThinking();
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
+    stopThinking();
     await offerOptIn({ thread, user: message.author });
     return;
   }
   if (await handledBeforeTurn({ message, skipped, tellUser: true, thread })) {
+    stopThinking();
     return;
   }
   startTurn({ defaultHandler, message, skipped, thread });

@@ -294,6 +294,32 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Status, bare pings and footer timing (2026-11-29):
+
+- [x] "is thinking…" is set as soon as a mention or DM reaches its handler
+  (`showThinking` in `chat/handlers.ts`), before the ban, opt-in and usage
+  checks, which are database reads; it is cleared when one of them refuses
+  the message, and skipped for `!` commands and when a turn is already
+  running. The 500ms batching window still comes first; Chat SDK calls the
+  handler only after it.
+- [x] Bare pings. A channel mention with no request of its own (empty, `^`,
+  "see above", "this", punctuation) gets a line in `chat/history.ts` telling
+  the model to answer that person's latest unanswered message, or reply with
+  one friendly line naming a couple of things it can do.
+- [x] Footer timing. A plan read 14s while the footer said 27 minutes: the
+  footer timed from the earlier of the message's Slack timestamp and the
+  run's first chunk, so a message that waited behind another turn counted the
+  whole wait. `processors/turn-footer.ts` now times from the message only when
+  the gap to the run is under a minute (that gap is setup), otherwise from the
+  run start, and adds ", after waiting N minutes".
+- [ ] Lighter footer: kyto adds its footer blocks to the answer message
+  itself, so an answer is one message. gorkie's footer is a separate message
+  after the streamed segments `chat/activity.ts` posts. Attaching it means
+  editing the last segment once streaming ends; not done yet.
+- [ ] One-off reminders with Mastra `runAt`/`endAt` (1.83): waits on the 1.86
+  bump on `deps/mastra-1.86`, which needs approval for the
+  `mastra_threads_metadata_gin_idx` index `@mastra/pg` builds on start.
+
 Tool discovery, Slack API, images and prompts (2026-11-29):
 
 - [x] Deferred tools were invisible until searched. `ToolSearchProcessor` in

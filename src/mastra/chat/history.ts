@@ -1,6 +1,6 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
-import { isComment } from './message';
+import { isComment, rawText, withoutLeadingMentions } from './message';
 import { threadState } from './state';
 
 export async function withHistory({
@@ -15,6 +15,9 @@ export async function withHistory({
   if (thread.isDM) {
     return message;
   }
+  const barePing = /^[\s^.!?]*(?:see above|this|look)?[\s^.!?]*$/i.test(
+    withoutLeadingMentions(rawText(message))
+  );
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
   const state = await threadState(thread);
@@ -64,7 +67,7 @@ export async function withHistory({
     }
   }
 
-  if (lines.length === 0 && comments === 0) {
+  if (lines.length === 0 && comments === 0 && !barePing) {
     return message;
   }
 
@@ -83,6 +86,11 @@ export async function withHistory({
     ...(comments > 0
       ? [
           `[${comments} ${comments === 1 ? 'message' : 'messages'} starting with ## were left out. They are side comments nobody addressed to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
+        ]
+      : []),
+    ...(barePing
+      ? [
+          `[This mention has no request of its own. Answer ${message.author.fullName || message.author.userName}'s most recent message in this thread that you have not answered yet. If there is none, reply with one short, friendly line naming a couple of things you can do.]`,
         ]
       : []),
     '',

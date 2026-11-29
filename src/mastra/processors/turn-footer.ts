@@ -25,14 +25,18 @@ export const turnFooter = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { messageId, threadId } = channelContext(args.requestContext);
-    const starts: number[] = [];
-    if (messageId) {
-      starts.push(Number(messageId) * 1000);
-    }
-    if (typeof args.state.startTime === 'number') {
-      starts.push(args.state.startTime);
-    }
-    const startTime = starts.length > 0 ? Math.min(...starts) : undefined;
+    const sentAt = messageId ? Number(messageId) * 1000 : undefined;
+    const runStart =
+      typeof args.state.startTime === 'number' ? args.state.startTime : sentAt;
+    // The message time also counts setup before the first chunk, but a message
+    // that waited behind another turn would count the whole wait, so past a
+    // minute the wait is reported on its own.
+    const waited =
+      sentAt !== undefined && runStart !== undefined ? runStart - sentAt : 0;
+    const startTime =
+      waited > 0 && waited <= 60_000 && sentAt !== undefined
+        ? sentAt
+        : runStart;
 
     if (!threadId) {
       return args.messages;
@@ -81,7 +85,14 @@ export const turnFooter = {
       intervalToDuration({ start: startTime, end: Date.now() }),
       { format: ['hours', 'minutes', 'seconds'] }
     );
-    const text = `done in ${elapsed || 'under a second'}`;
+    const wait =
+      waited > 60_000
+        ? `, after waiting ${formatDuration(
+            intervalToDuration({ start: 0, end: waited }),
+            { format: ['hours', 'minutes'] }
+          )}`
+        : '';
+    const text = `done in ${elapsed || 'under a second'}${wait}`;
     const traceId = args.tracingContext?.currentSpan?.traceId;
     try {
       const { channel, threadTs } = slack.decodeThreadId(threadId);
