@@ -8,7 +8,7 @@ import { logger } from '../../../lib/logger';
 import { githubPermissionSchema } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
-import { ignoringBannedUsers } from '../../moderation/gate';
+import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { polling } from './connect';
 import { ids } from './ids';
@@ -20,7 +20,7 @@ export function registerSettings(): void {
 
   bot.onAction(
     ids.configure,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const { userId } = event.user;
       const settings = await getGitHubSettings(userId);
       try {
@@ -42,7 +42,7 @@ export function registerSettings(): void {
 
   bot.onAction(
     ids.scope,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const view = viewOf(event.raw);
       if (!view) {
         return;
@@ -73,7 +73,7 @@ export function registerSettings(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       await setGitHubSettings({
         permission: githubPermissionSchema.parse(event.values[ids.permission]),
         threads: event.values[ids.scope] === 'threads',
@@ -85,7 +85,7 @@ export function registerSettings(): void {
 
   bot.onAction(
     ids.disconnect,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const pending = polling.get(event.user.userId);
       polling.delete(event.user.userId);
       pending?.controller.abort();

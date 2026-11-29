@@ -23,28 +23,38 @@ curl -s 'https://hackclub.com/api/v1/events?status=upcoming' \
 ```
 
 - `status` is `ongoing`, `upcoming` or `ended`. Only recommend `ongoing`, and
-  `upcoming` when someone asks what is coming. Never recommend `ended`.
+  `upcoming` when someone asks what is coming. Never recommend `ended`, and
+  never present a program that is not in the ongoing or upcoming list as open.
+  If the person names one that is missing, say it is not listed as open.
 - `endDate` can be null, which means no deadline is published. Say that, do not
-  guess one. Check each `endDate` against today's date yourself, and drop or flag
-  anything ending in the next few days.
+  guess one. Copy each date from that program's own row. Anything ending within
+  7 days of today, say so ("ends tomorrow").
+- `inPerson.start`/`end` in the past means that event already happened.
 - If the fetch fails, say the live list is unavailable right now. Do not fall
   back to programs you remember.
 
 ## Match the request
 
-- The list says little about prizes. For a specific grant or prize ("phone
-  grant", "food", "3D printer", "$ per hour"), open the `url` of the few
-  programs that could fit with `fetch_url` and check their page or shop. Only
-  say a program gives something if a page you read this turn says so.
-- Search the `#ysws` and program channels with `search_slack` when the site does
-  not answer it, such as payout rates or review times people report.
-- If nothing open fits, say so plainly and name the closest open option. Do not
-  stretch an ended or unrelated program to fit.
+- Read the list first and pick the 2 or 3 programs whose description fits.
+  For a specific prize ("phone", "3D printer", "$ per hour"), open just those
+  programs' `url` with `fetch_url`. Many shops need a login, so a page often
+  says nothing about prizes.
+- Only state a prize, hour count, rate, city or rule if the list row or a page
+  you opened this turn says it, and only for the program that page belongs to.
+  Otherwise say "check the shop" or "ask in #channel". No numbers from memory.
+- When the pages do not answer it (payout rates, review times, what a grant
+  covers), search the program's channel with `search_slack` and cite the message.
+- If nothing open fits, say so in one line and name the closest open option.
+  Do not stretch an ended or unrelated program to fit.
 
 ## Answer
 
-- Three to five programs at most, best fit first. For each: the name linked to
-  its `url`, one line on what you build and get, the deadline (or "no deadline
-  listed"), and `#slackChannel` when there is one.
-- Say what you checked: "From hackclub.com's live program list, checked today."
-- Keep it short. In a busy channel, one tight answer beats a long thread.
+People in #ysws-finder answer in one line: "#crossroads has one, ends feb 28".
+Match that.
+
+- Lead with the direct answer. Then at most 3 programs, one short line each:
+  name linked to its `url`, what you get (only if verified), the deadline, and
+  `#slackChannel`.
+- Under 500 characters unless they asked for a full list. No headings, no
+  tables, no closing offer, no em dashes.
+- End with "(live list, checked today)".

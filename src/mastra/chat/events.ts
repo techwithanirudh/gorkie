@@ -10,7 +10,7 @@ import {
 } from './feedback';
 import { chat } from './instance';
 import { registerModeration } from './moderation';
-import { ignoringBannedUsers } from './moderation/gate';
+import { guarded } from './moderation/gate';
 import { acceptOptIn } from './onboarding';
 
 export function registerEvents(): void {
@@ -29,17 +29,17 @@ export function registerEvents(): void {
   registerAppHome();
   registerModeration();
 
-  bot.onAction('opt_in_accept', ignoringBannedUsers(acceptOptIn));
+  bot.onAction('opt_in_accept', guarded(acceptOptIn));
 
-  bot.onAction(feedbackIds.action, ignoringBannedUsers(onFeedbackClick));
+  bot.onAction(feedbackIds.action, guarded(onFeedbackClick));
   bot.onModalSubmit(
     feedbackIds.modal,
-    ignoringBannedUsers((event) =>
+    guarded((event) =>
       recordFeedbackDetails({ comment: event.values.details, event })
     )
   );
   bot.onModalClose(
     feedbackIds.modal,
-    ignoringBannedUsers((event) => recordFeedbackDetails({ event }))
+    guarded((event) => recordFeedbackDetails({ event }))
   );
 }

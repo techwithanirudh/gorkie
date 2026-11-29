@@ -25,7 +25,7 @@ import {
   moderatorsOnly,
   reportCard,
 } from './cards';
-import { ignoringBannedUsers, isModerator } from './gate';
+import { guarded, isModerator } from './gate';
 
 export async function recordModeration({
   action,
@@ -164,7 +164,7 @@ async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
 }
 
 export function registerModeration(): void {
-  chat().onAction(moderationIds.report, ignoringBannedUsers(onReport));
+  chat().onAction(moderationIds.report, guarded(onReport));
 
   chat().onAction(moderationIds.unban, liftBanIfStillLive);
 }

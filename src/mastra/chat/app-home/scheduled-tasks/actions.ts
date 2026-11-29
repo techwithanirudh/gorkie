@@ -3,14 +3,14 @@ import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
 import { chat } from '../../instance';
 import { getMastra } from '../../mastra-instance';
-import { ignoringBannedUsers } from '../../moderation/gate';
+import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids } from './ids';
 
 export function registerScheduledTasks(): void {
   chat().onAction(
     ids.cancel,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const id = event.value;
       if (!id) {
         return;

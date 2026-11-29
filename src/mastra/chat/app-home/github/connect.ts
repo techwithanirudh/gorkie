@@ -11,7 +11,7 @@ import {
 import { logger } from '../../../lib/logger';
 import { slack } from '../../client';
 import { chat } from '../../instance';
-import { ignoringBannedUsers } from '../../moderation/gate';
+import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids } from './ids';
 import { connectView } from './views/connect';
@@ -159,7 +159,7 @@ export function registerConnect(): void {
 
   bot.onAction(
     ids.connect,
-    ignoringBannedUsers((event) =>
+    guarded((event) =>
       openConnect({
         triggerId: event.triggerId ?? '',
         userId: event.user.userId,
@@ -169,6 +169,6 @@ export function registerConnect(): void {
 
   bot.onModalSubmit(
     ids.modal,
-    ignoringBannedUsers((event) => finishDeviceLogin(event.user.userId))
+    guarded((event) => finishDeviceLogin(event.user.userId))
   );
 }

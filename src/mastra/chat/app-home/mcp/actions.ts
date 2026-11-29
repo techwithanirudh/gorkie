@@ -11,7 +11,7 @@ import { findMCPUrlError } from '../../../mcp/security';
 import { findMCPConnectionError } from '../../../mcp/user-servers';
 import { mcpServerSchema, toolPermissionSchema } from '../../../types';
 import { chat } from '../../instance';
-import { ignoringBannedUsers } from '../../moderation/gate';
+import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids, MAX_SERVERS } from './ids';
 import { configureModal } from './views';
@@ -91,7 +91,7 @@ export function registerMCPServers(): void {
 
   bot.onAction(
     ids.add,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const servers = await listMCPServers(event.user.userId);
       if (servers.length >= MAX_SERVERS) {
         return;
@@ -128,7 +128,7 @@ export function registerMCPServers(): void {
 
   bot.onAction(
     ids.remove,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const name = event.value;
       if (!name) {
         return;
@@ -140,7 +140,7 @@ export function registerMCPServers(): void {
 
   bot.onAction(
     ids.configure,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const name = event.value;
       if (!name) {
         return;
@@ -158,7 +158,7 @@ export function registerMCPServers(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    ignoringBannedUsers(async (event) => {
+    guarded(async (event) => {
       const permission = toolPermissionSchema.safeParse(
         event.values.permission
       );
@@ -175,7 +175,7 @@ export function registerMCPServers(): void {
 
   bot.onModalSubmit(
     ids.modal,
-    ignoringBannedUsers((event) =>
+    guarded((event) =>
       addServer({
         userId: event.user.userId,
         values: event.values,

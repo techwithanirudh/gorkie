@@ -347,7 +347,7 @@ Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where not
   `types/target.ts`; the `Job` interface moved from `workspace/jobs.ts` to
   `types/jobs.ts`.
 - [x] Renames: `until`→`formatBanExpiry`, `decide`→`recordModeration`,
-  `guarded`→`ignoringBannedUsers`, `moderate`→`moderationCommand`,
+  `moderate`→`moderationCommand`,
   `banned`→`isBan`, `overLimit`→`limitRefusal`,
   `stoppedByUser`→`wasStoppedByUser`, `runningJobs`→`runningJobCount`,
   `handledBeforeTurn`→`consumedWithoutTurn`, `keepStatus`→`restoreLiveStatus`,
@@ -363,6 +363,30 @@ Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where not
   hand-written unit table.
 - [ ] `package.json` and `bun.lock` (adding `pretty-ms` and `p-limit`) will be
   merged with the pending Mastra 1.86 bump branch afterwards.
+
+YSWS eval (2026-11-30):
+
+- [x] Eval of `workspace/skills/ysws/SKILL.md` against #ysws-finder: 462 top
+  level messages and 2,588 replies from 2026-08-29 to 11-29 (read with the dev
+  bot token), turned into 38 cases graded against the live
+  `hackclub.com/api/v1/events` list; recommending an ended program or a prize
+  no page read that turn supports fails the case. `vmc/gorkie` through the AI
+  Gateway, LLM judge plus hard checks. Mean score: persona only 0.096 (12
+  ended-program fails), original skill 0.386 (0 ended-program fails), revised
+  skill 0.399 with a stricter judge (answer length 1,084 to 474 characters, em
+  dashes 15 to 0). The revision is in the skill: never present a program
+  missing from the list as open, state a prize, rate, city or rule only from
+  that program's own row or page, copy dates from the row and flag anything
+  ending within 7 days, and answer in at most 3 one-line picks under 500
+  characters, like the human replies. Only one hill-climb round ran.
+  Reactions were too sparse to pick a best human answer reliably. Harness and
+  data are in the session scratchpad, not the repo.
+- [x] The eval ran on the same `AI_GATEWAY_API_KEY` as prod, and its Sonnet
+  judge calls helped push that key over its $20 budget, which took prod down
+  on 2026-11-29 from about 19:16 UTC. Any future eval must use its own key or
+  budget. Stopped as soon as this was found.
+- [x] `guarded` keeps its name; the rename to `ignoringBannedUsers` was
+  reverted at the owner's request.
 
 Self-audit follow-ups (2026-11-30):
 
