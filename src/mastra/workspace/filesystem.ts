@@ -9,18 +9,13 @@ import type {
   RemoveOptions,
   WriteOptions,
 } from '@mastra/core/workspace';
-import {
-  FileNotFoundError,
-  PermissionError,
-  StaleFileError,
-} from '@mastra/core/workspace';
+import { PermissionError } from '@mastra/core/workspace';
 import { type E2BSandbox, E2BSandboxFilesystem } from '@mastra/e2b';
 import { sandbox as config, file as fileLimits } from '../config';
 
-// Mastra's E2B filesystem resolves relative paths against "/" and confines
-// nothing, reads a file whole, and ignores expectedMtime. This keeps the tools
-// inside the work directory, refuses reads that could exhaust host memory, and
-// keeps edit_file's stale-write check.
+// Mastra's E2B filesystem resolves relative paths against "/", confines
+// nothing, and reads a file whole. This keeps the tools inside the work
+// directory and /tmp, and refuses reads that could exhaust host memory.
 export class E2BFilesystem extends E2BSandboxFilesystem {
   readonly basePath: string;
 
@@ -49,28 +44,12 @@ export class E2BFilesystem extends E2BSandboxFilesystem {
     return super.readFile(filePath, options);
   }
 
-  override async writeFile(
+  override writeFile(
     path: string,
     content: FileContent,
     options?: WriteOptions
   ): Promise<void> {
-    const filePath = this.resolve(path);
-    const { expectedMtime } = options ?? {};
-    if (expectedMtime) {
-      const modifiedAt = await super.stat(filePath).then(
-        (current) => current.modifiedAt,
-        (error: unknown) => {
-          if (error instanceof FileNotFoundError) {
-            return;
-          }
-          throw error;
-        }
-      );
-      if (modifiedAt && modifiedAt.getTime() !== expectedMtime.getTime()) {
-        throw new StaleFileError(path, expectedMtime, modifiedAt);
-      }
-    }
-    return super.writeFile(filePath, content, options);
+    return super.writeFile(this.resolve(path), content, options);
   }
 
   override appendFile(path: string, content: FileContent): Promise<void> {
@@ -125,13 +104,17 @@ export class E2BFilesystem extends E2BSandboxFilesystem {
   }
 
   getInstructions(): string {
-    return `Filesystem tools read and write files inside the same E2B sandbox used by shell commands. Relative paths resolve under ${this.basePath}; absolute paths must stay under ${this.basePath}.`;
+    return `Filesystem tools read and write files inside the same E2B sandbox used by shell commands. Relative paths resolve under ${this.basePath}; absolute paths must stay under ${this.basePath} or /tmp.`;
   }
 
   private resolve(path: string): string {
     const resolved = posix.resolve(this.basePath, path);
+    // /tmp too, since the shell and view_image already reach it and scripts
+    // routinely write there.
     if (
-      !(resolved === this.basePath || resolved.startsWith(`${this.basePath}/`))
+      ![this.basePath, '/tmp'].some(
+        (root) => resolved === root || resolved.startsWith(`${root}/`)
+      )
     ) {
       throw new PermissionError(path, 'access');
     }

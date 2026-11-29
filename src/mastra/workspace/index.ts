@@ -127,14 +127,11 @@ export const workspace: Workspace = new Workspace({
       // A PDF inlined whole is tokenized as text and can overflow the context.
       maxMediaBytes: 2 * 1024 * 1024,
     },
-    [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: {
-      name: WRITE_FILE,
-      requireReadBeforeWrite: true,
-    },
-    [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: {
-      name: EDIT_FILE,
-      requireReadBeforeWrite: true,
-    },
+    // No requireReadBeforeWrite: Mastra clears the read mark after every
+    // write, so any second write or edit of the same file failed, and shell
+    // reads never count. edit_file still needs old_string to match.
+    [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: { name: WRITE_FILE },
+    [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: { name: EDIT_FILE },
     [WORKSPACE_TOOLS.FILESYSTEM.LIST_FILES]: { name: LIST_FILES },
     [WORKSPACE_TOOLS.FILESYSTEM.DELETE]: { name: DELETE_FILE },
     [WORKSPACE_TOOLS.FILESYSTEM.FILE_STAT]: { name: FILE_STAT },

@@ -367,6 +367,34 @@ and `verify-mastra-patch` pass. Not tested live.
 - [x] Out-of-credit reply in `agents/orchestrator.ts:256` shortened to
   "*I can't answer right now.* My model provider is out of credit."
 
+Group B, files and sandbox. Typecheck, biome and `verify-mastra-patch` pass.
+Not tested live.
+
+- [x] `requireReadBeforeWrite` removed from both `write_file` and `edit_file`
+  (`workspace/index.ts:130`). Mastra's wrapper (`@mastra/core`
+  `dist/workspace-DY2Nxiyi.js:9107-9138`) calls `clearReadRecord` after every
+  write, so write-then-edit and write-then-write always failed, and shell reads
+  never count. `edit_file` reads the file itself and needs `old_string` to
+  match (`:6375-6385`), so it never needed the mark. For `write_file`, 41 of
+  the 85 errors were in the 14-day Langfuse window (15 to 29 Nov): 38 "has not
+  been read", 2 "modified since last read", 3 `/tmp` refusals. The one trace
+  walked end to end (`0398021a...`, `parrot-desktop/start.sh`) was read, then
+  written successfully, then refused on its second write four minutes later:
+  the cleared-mark bug, not overwrite protection, and the paths in the rest are
+  the agent's own scripts and outputs (`mk2.py`, `mk4.py`, `render_figure.py`,
+  `arrow-figure.svg`). So it went for `write_file` too.
+- [x] Premise corrected: "the filesystem checks mtime" was only true with the
+  read mark on. Mastra passes `__expectedMtime` only when
+  `requireReadBeforeWrite` is set, so the `expectedMtime`/`StaleFileError`
+  check in `E2BFilesystem.writeFile` became dead and was deleted
+  (`workspace/filesystem.ts`). A blind `write_file` over a changed file is now
+  possible; `edit_file` is unaffected because it matches against fresh
+  content.
+- [x] `read_file`/`write_file` refused `/tmp` (8 errors in 14 days) while the
+  shell and `view_image` reach it. `E2BFilesystem.resolve`
+  (`workspace/filesystem.ts:114`) now accepts the work directory or `/tmp`;
+  `getInstructions` says so.
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could
