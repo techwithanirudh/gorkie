@@ -28,6 +28,7 @@ import { channelContext } from '../lib/context';
 import { defaultErrorProcessors } from '../lib/error-handling';
 import { logger } from '../lib/logger';
 import { toolCall } from '../lib/tools';
+import { formatDuration } from '../lib/utils';
 import { userMCPTools } from '../mcp/user-servers';
 import { autoBackground } from '../processors/auto-background';
 import { delegatedTools } from '../processors/delegated-tools';
@@ -97,7 +98,9 @@ const orchestrator = new Agent({
       maxOutputTokens: config.maxTokens.output,
       topP: 0.95,
       reasoning: 'medium',
-      timeout: config.modelTimeout,
+      // totalMs bounds the whole run. When it fires Mastra saves the finished
+      // steps, ends the run with a MastraTimeoutError and tries no fallback.
+      timeout: { ...config.modelTimeout, totalMs: config.turnTimeoutMs },
     },
     delegation: {
       messageFilter: ({ messages }) =>
@@ -246,10 +249,18 @@ const orchestrator = new Agent({
         typingStatus: status,
         // A provider out of money says so in its own words, with a billing
         // link nobody in the channel can use.
-        formatError: (error) =>
-          /budget exceeded|insufficient credits|quota/i.test(error.message)
+        formatError: (error) => {
+          // The error can arrive serialized, so it is matched by its message
+          // rather than by MastraTimeoutError.
+          if (/timeout\.totalMs/.test(error.message)) {
+            return `*I stopped after ${formatDuration(config.turnTimeoutMs)}*, the longest one turn can run. What I finished is saved, so mention me to carry on.`;
+          }
+          return /budget exceeded|insufficient credits|quota/i.test(
+            error.message
+          )
             ? "*I can't answer right now.* My model provider is out of credit, so every reply fails until a maintainer tops it up."
-            : `*Oops, something went wrong.*\n\n> ${error.message}`,
+            : `*Oops, something went wrong.*\n\n> ${error.message}`;
+        },
       },
     },
     threadContext: { maxMessages: 0 },

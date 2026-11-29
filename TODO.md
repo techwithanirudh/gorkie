@@ -357,6 +357,25 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   message with the footer, a long split answer puts it on the last part,
   and a card answer still gets a separate footer.
 
+- [x] Total turn deadline. `@mastra/core` 1.86 supports
+  `modelSettings.timeout.totalMs` (`llm/model/model-settings.d.ts:16`, docs
+  `reference-agents-generate.md:163`): one wall-clock budget for the whole run,
+  every loop step, tool call and retry, armed per stream/resume session. When
+  it fires the run's abort signal trips, completed steps are saved to memory
+  (`stream-DVy0Z-m0.js` ~8059, `beforeDeadlineSave`, waits at most 1 s), and
+  the run fails with `MastraTimeoutError` ("Agent execution timed out after
+  Nms (modelSettings.timeout.totalMs)") without trying fallback models. Set
+  `agent.turnTimeoutMs` to 45 minutes in `config.ts` and merged it into the
+  orchestrator's `modelSettings.timeout` only (`agents/orchestrator.ts:101`);
+  `research` and `explore` keep the shared per-call limits, since they run as
+  background tasks with their own timeout. The person sees it through
+  channels' `formatError`, which now answers "I stopped after 45m, the longest
+  one turn can run. What I finished is saved, so mention me to carry on."
+  It matches on the message text, not `instanceof MastraTimeoutError`,
+  because channels can hand `formatError` a rebuilt `Error` (`run-registry`
+  ~47296). The footer already skips `finishReason === 'error'`, so there is
+  no second notice. No AbortSignal of our own was needed. Not tested live.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`

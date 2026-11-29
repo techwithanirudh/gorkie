@@ -45,6 +45,7 @@ export const agent = {
   batchWindowMs: 500,
   maxSteps: 1000,
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
+  turnTimeoutMs: 45 * 60 * 1000,
 };
 
 export const exa = {
