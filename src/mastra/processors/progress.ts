@@ -160,11 +160,15 @@ export const progress = {
         turn.tools ??= Promise.resolve(agent?.listTools({ requestContext }))
           .catch(() => undefined)
           .then((tools) => ({ ...deferredTools, ...tools }));
+        // delegatedTools renames a subagent's calls to `agent-research_<tool>`.
+        const ownName = delegation
+          ? toolName.slice(delegation.toolName.length + 1)
+          : toolName;
         const label = await toolLabel({
           args: part.payload.args,
           title: part.payload.title,
-          tool: (await turn.tools)[toolName],
-          toolName,
+          tool: (await turn.tools)[ownName],
+          toolName: ownName,
         });
         if (label === null) {
           return Promise.resolve(part);
@@ -229,6 +233,7 @@ export const progress = {
     }
     if (part.type === 'tool-call-approval') {
       advance({ title: 'waiting for your approval', automatic: false });
+      turn.outcome = 'Asked for approval';
     }
     if (
       part.type === 'text-delta' &&

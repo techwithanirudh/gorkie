@@ -161,6 +161,7 @@ async function refusedByBan({
   logger.info('[chat] message refused for a ban', { threadId: thread.id });
   if (tellUser) {
     await notify({
+      messageId: message.id,
       text: banRefusal(result),
       thread,
       user: message.author,
@@ -344,6 +345,7 @@ export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
   const result = await banStatus(event.user.userId);
   if (result.status !== 'clear') {
     await notify({
+      messageId: event.messageId,
       text: banRefusal(result),
       thread: event.thread,
       user: event.user,

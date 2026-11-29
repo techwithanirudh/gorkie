@@ -10,14 +10,19 @@ import { setThreadState } from '../state';
 import { closeActivity, runContexts } from '../status';
 
 // A stop someone asked for is confirmed by the command or by Slack itself, so
-// the orchestrator's abort notice skips it. Kept briefly, because an abort
-// that lands in an input processor never reaches onAbort to clear it.
+// the orchestrator's abort notice and the turn footer both skip it. Kept
+// briefly, because an abort that lands in an input processor never reaches
+// onAbort.
 const stoppedAt = new Map<string, number>();
 
-export function stoppedByUser(threadId: string): boolean {
-  const at = stoppedAt.get(threadId);
-  stoppedAt.delete(threadId);
-  return at !== undefined && Date.now() - at < 60_000;
+export function stoppedByUser({
+  since,
+  threadId,
+}: {
+  since: number;
+  threadId: string;
+}): boolean {
+  return (stoppedAt.get(threadId) ?? 0) >= since;
 }
 
 async function cancelBackgroundTasks(threadId: string): Promise<number> {
@@ -66,13 +71,22 @@ async function stopThread(
     }
   );
   const active = Boolean(orchestrator.getActiveThreadRunId(scope));
-  if (active) {
-    stoppedAt.set(threadId, Date.now());
-  }
+  // Marked before the abort, since onAbort reads it. getActiveThreadRunId can
+  // miss a run that abortThreadStream still stops, so its answer counts too.
+  const at = Date.now();
+  stoppedAt.set(threadId, at);
   // Also between turns: the open untilIdle stream starts a follow-up turn when a
   // task ends, even a cancelled one, unless it is closed too.
-  orchestrator.abortThreadStream({ ...scope, clearPendingSignals: true });
-  if (active) {
+  const aborted = orchestrator.abortThreadStream({
+    ...scope,
+    clearPendingSignals: true,
+  });
+  setTimeout(() => {
+    if (stoppedAt.get(threadId) === at) {
+      stoppedAt.delete(threadId);
+    }
+  }, 60_000).unref();
+  if (active || aborted) {
     const context = runContexts.get(threadId);
     runContexts.delete(threadId);
     await closeActivity(context).catch((error: unknown) => {
@@ -111,6 +125,7 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     return;
   }
   await notify({
+    messageId: message.id,
     text: 'Nothing to stop right now.',
     thread,
     user: message.author,

@@ -19,10 +19,12 @@ function shown(value: unknown): string {
 // the card around them changes.
 export function approvalCard({
   args,
+  decision,
   displayName,
   toolCallId,
 }: {
   args: unknown;
+  decision?: string;
   displayName: string;
   toolCallId: string;
 }) {
@@ -35,7 +37,10 @@ export function approvalCard({
   return Card({
     title: `Approve: ${readable(displayName)}`,
     children: [
-      CardText('gorkie wants to run this. Nothing happens until you approve.'),
+      CardText(
+        decision ??
+          'gorkie wants to run this. Nothing happens until you approve.'
+      ),
       ...(entries.length > 0
         ? [
             Fields(
@@ -47,18 +52,22 @@ export function approvalCard({
             ),
           ]
         : []),
-      Actions([
-        Button({
-          id: `tool_approve:${toolCallId}`,
-          label: 'Approve',
-          style: 'primary',
-        }),
-        Button({
-          id: `tool_deny:${toolCallId}`,
-          label: 'Deny',
-          style: 'danger',
-        }),
-      ]),
+      ...(decision
+        ? []
+        : [
+            Actions([
+              Button({
+                id: `tool_approve:${toolCallId}`,
+                label: 'Approve',
+                style: 'primary',
+              }),
+              Button({
+                id: `tool_deny:${toolCallId}`,
+                label: 'Deny',
+                style: 'danger',
+              }),
+            ]),
+          ]),
     ],
   });
 }

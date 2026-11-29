@@ -1,11 +1,16 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
 import { type Target, targetSchema } from '../../chat/target';
+import { limits, limitWindowHours } from '../../config';
+import { readUsage, refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
 import { parseSlackId, rawId } from '../../lib/ids';
+import { assertWithinLimit } from '../../lib/limits';
+import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
 import { input, output } from '../../types/tools/index';
 
@@ -50,6 +55,43 @@ async function checkDestination({
     throw new Error('Sending on behalf needs a person here to approve it.');
   }
   const destination = destinationOf(target);
+  if (destination.userId) {
+    const { user } = await slack.webClient.users
+      .info({ user: destination.userId })
+      .catch((error: unknown) => {
+        if (slackError(error) === 'user_not_found') {
+          return { user: undefined };
+        }
+        throw error;
+      });
+    if (!user || user.deleted) {
+      throw new Error("I can't find that person, so nothing was sent.");
+    }
+    if (user.is_bot || user.id === 'USLACKBOT') {
+      throw new Error("I don't DM bots for someone.");
+    }
+    const { user: requester } = await slack.webClient.users.info({
+      user: ctx.userId,
+    });
+    if (
+      user.is_stranger ||
+      (user.enterprise_user?.enterprise_id ?? user.team_id) !==
+        (requester?.enterprise_user?.enterprise_id ?? requester?.team_id)
+    ) {
+      throw new Error(
+        "That person is outside this workspace, so I won't DM them for someone."
+      );
+    }
+  }
+  // Checked again here so someone at the limit is told before approving.
+  const sent = (await readUsage(ctx.userId)).find(
+    ({ kind }) => kind === 'send'
+  );
+  if (sent && sent.used >= limits.send.max) {
+    throw new Error(
+      `This person has sent ${limits.send.max} messages through gorkie in the last ${limitWindowHours} hours, the most allowed. Tell them to try again later.`
+    );
+  }
   if (destination.channel) {
     await assertCanSendTo({
       channel: destination.channel,
@@ -129,6 +171,25 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     if (!channel) {
       throw new Error('That destination has no channel to post in.');
     }
+    if (destination.userId) {
+      const { channel: dm } = await slack.webClient.conversations.info({
+        channel,
+      });
+      if (!dm) {
+        throw new Error(
+          "I couldn't open a DM with that person, so nothing was sent."
+        );
+      }
+      if (dm.is_ext_shared) {
+        throw new Error(
+          "That DM is shared with another organization, so I won't post there for someone."
+        );
+      }
+    }
+    await assertWithinLimit({
+      kind: 'send',
+      requestContext: context?.requestContext,
+    });
     const requester = await chat()
       .getUser(requesterId)
       .catch(() => null);
@@ -143,6 +204,10 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
           0,
           80
         ),
+    }).catch(async (error: unknown) => {
+      // Slack refused it, so nothing went out to count.
+      await refundUsage({ kind: 'send', userId: requesterId });
+      throw error;
     });
     return { status: 'sent' as const, destination: destination.label, link };
   },

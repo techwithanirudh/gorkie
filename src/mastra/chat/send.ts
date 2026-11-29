@@ -1,8 +1,10 @@
 import type { KnownBlock } from '@slack/web-api';
+import { env } from '@/env';
 import { send as config } from '../config';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
 import { slack } from './client';
+import { moderationIds } from './moderation/ids';
 
 const refusals: Record<string, string> = {
   channel_not_found:
@@ -21,7 +23,7 @@ function refusal(error: unknown): Error {
   });
 }
 
-async function isChannelMember({
+export async function isChannelMember({
   channel,
   userId,
 }: {
@@ -114,6 +116,21 @@ export async function deliver({
       ],
     },
   ];
+  // A report goes to the logs channel, so without one the button can only
+  // fail.
+  if (env.LOGS_CHANNEL) {
+    blocks.push({
+      type: 'actions',
+      elements: [
+        {
+          type: 'button',
+          action_id: moderationIds.report,
+          text: { type: 'plain_text', text: 'Report' },
+          value: requesterId,
+        },
+      ],
+    });
+  }
   const post = () =>
     slack.webClient.chat.postMessage({
       channel,

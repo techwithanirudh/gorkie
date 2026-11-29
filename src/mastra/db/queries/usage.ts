@@ -47,3 +47,17 @@ export async function addUsage({
     .returning({ used: usage.used });
   return rows.length > 0;
 }
+
+// Hands back one unit of a counted action that did not happen.
+export async function refundUsage({
+  kind,
+  userId,
+}: {
+  kind: LimitKind;
+  userId: string;
+}): Promise<void> {
+  await db
+    .update(usage)
+    .set({ used: sql`greatest(${usage.used} - 1, 0)` })
+    .where(and(eq(usage.userId, rawId(userId)), eq(usage.kind, kind)));
+}

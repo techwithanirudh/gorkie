@@ -390,7 +390,13 @@ async function showActivity({
         ({ outcome } = ended.data);
         continue;
       }
+      // Mastra adds its own approval row and title, with the raw arguments as
+      // the label; the progress processor already shows the approval step.
+      // scripts/verify-mastra-patch.ts fails the build if the title changes.
       const plan = activityPlanSchema.safeParse(piece);
+      if (plan.success && plan.data.title.startsWith('Requesting approval')) {
+        continue;
+      }
       if (plan.success) {
         ({ title } = plan.data);
         startedAt = plan.data.startedAt ?? startedAt;
@@ -401,7 +407,12 @@ async function showActivity({
         continue;
       }
       const parsed = activityTaskSchema.safeParse(piece);
-      if (!parsed.success) {
+      if (
+        !(
+          parsed.success &&
+          /^(phase|subagent|job|working-model)-/.test(parsed.data.id)
+        )
+      ) {
         continue;
       }
       const task = parsed.data;
@@ -476,9 +487,20 @@ async function showActivity({
 }
 
 export const toolDisplay = Object.assign(
-  ((event) =>
-    event.kind === 'approval'
-      ? { kind: 'post', message: approvalCard(event) }
-      : undefined) satisfies ToolDisplayFn,
+  ((event) => {
+    if (event.kind === 'approval') {
+      return { kind: 'post', message: approvalCard(event) };
+    }
+    if (event.kind === 'approved' || event.kind === 'denied') {
+      const verb = event.kind === 'approved' ? '✓ Approved' : '✗ Denied';
+      return {
+        kind: 'post',
+        message: approvalCard({
+          ...event,
+          decision: event.byUser ? `${verb} by ${event.byUser}` : verb,
+        }),
+      };
+    }
+  }) satisfies ToolDisplayFn,
   { activity: showActivity }
 );

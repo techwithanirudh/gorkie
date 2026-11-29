@@ -199,8 +199,12 @@ async function runSearch({
     return searchResponseSchema.parse(
       await searchClient.apiCall('assistant.search.context', {
         // Keep the originating channel attached when searching with a user
-        // token, so Slack can enforce access controls in that context.
-        context_channel_id: rawId(channelId),
+        // token, so Slack can enforce access controls in that context. A DM is
+        // left out: the token's user is not in it, so Slack rejects the search
+        // with context_channel_not_found. Results are still public-only.
+        context_channel_id: rawId(channelId).startsWith('D')
+          ? undefined
+          : rawId(channelId),
         // Slack expects comma-separated strings, not JSON-encoded arrays.
         channel_types: 'public_channel',
         content_types: content,

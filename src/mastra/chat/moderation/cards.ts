@@ -15,6 +15,32 @@ export function until(expiresAt: Date | null): string {
     : 'permanent';
 }
 
+export function reportCard({
+  link,
+  reporterId,
+  senderId,
+  text,
+}: {
+  link?: string;
+  reporterId: string;
+  senderId: string;
+  text?: string;
+}) {
+  return Card({
+    title: 'Report on a message sent through gorkie',
+    children: [
+      Fields([
+        Field({ label: 'Reported by', value: formatSlackUser(reporterId) }),
+        Field({ label: 'Sent for', value: formatSlackUser(senderId) }),
+      ]),
+      ...(text
+        ? [CardText(`> ${text.slice(0, 2000).replace(/\n/g, '\n> ')}`)]
+        : []),
+      CardText(link ? `<${link}|View the message>` : 'No link to the message.'),
+    ],
+  });
+}
+
 export function decisionCard({
   closed,
   event,

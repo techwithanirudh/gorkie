@@ -46,6 +46,8 @@ export const compact: CommandHandler = ({ message, thread }) => {
       logger.error('[commands] compact failed', { error, threadId: thread.id });
       return "i couldn't compact this thread just now. try again in a minute.";
     })
-    .then((text) => notify({ text, thread, user: message.author }));
+    .then((text) =>
+      notify({ messageId: message.id, text, thread, user: message.author })
+    );
   return Promise.resolve();
 };

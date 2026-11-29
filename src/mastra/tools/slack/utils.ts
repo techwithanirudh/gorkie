@@ -192,7 +192,8 @@ export async function channelLabel(
     .then((metadata) => {
       const name =
         metadata.channelVisibility === 'workspace'
-          ? metadata.name && `#${metadata.name}`
+          ? // The Slack adapter already names a channel "#gorkie".
+            metadata.name && `#${metadata.name.replace(/^#/, '')}`
           : 'a private channel';
       if (name) {
         channelNames.set(id, name);

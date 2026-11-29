@@ -74,6 +74,7 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
   } catch (error) {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
+      messageId: event.messageId,
       text: "I couldn't opt you in just now. Try the button again in a minute.",
       thread,
       user,

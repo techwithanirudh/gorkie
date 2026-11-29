@@ -27,6 +27,8 @@ const markers = [
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
   '"__mastra_chat_channel_render"',
+  // Not a patch: activity.ts drops Mastra's own approval row by this title.
+  'title: `Requesting approval: ',
 ];
 
 // The deployer's server is bundled into the build output, so the output has

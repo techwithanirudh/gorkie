@@ -3,7 +3,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { env } from '@/env';
 import { recallModel, slugOf } from './lib/working-model';
 
-export const hackclub = createOpenRouter({
+const hackclub = createOpenRouter({
   apiKey: env.HACKCLUB_API_KEY,
   baseURL: 'https://ai.hackclub.com/proxy/v1',
 });

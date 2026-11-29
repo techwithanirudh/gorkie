@@ -5,6 +5,7 @@ import type {
 import { formatDuration, intervalToDuration } from 'date-fns';
 import { z } from 'zod';
 import { slack } from '../chat/client';
+import { stoppedByUser } from '../chat/commands/stop';
 import { feedbackBlock } from '../chat/feedback';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
@@ -43,9 +44,11 @@ export const turnFooter = {
     }
     if (args.state.replySent !== true) {
       const { steps } = args.result;
-      // An aborted turn already got the orchestrator's onAbort notice.
+      // An aborted turn already got the orchestrator's onAbort notice, and a
+      // stop is not always reported as an aborted finish.
       const endedOnPurpose =
         args.result.finishReason === 'aborted' ||
+        stoppedByUser({ since: startTime ?? Date.now() - 60_000, threadId }) ||
         steps.some(
           (step) =>
             (step.pendingToolCalls?.length ?? 0) > 0 ||

@@ -48,6 +48,11 @@ export async function handleCommand({
     prefix: '!',
     userId: message.author.userId,
   });
-  await notify({ text, thread, user: message.author });
+  await notify({
+    messageId: message.id,
+    text,
+    thread,
+    user: message.author,
+  });
   return true;
 }

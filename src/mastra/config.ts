@@ -78,7 +78,7 @@ export const limitWindowHours = 5;
 export const limits = {
   tokens: { max: 3_000_000, noun: 'tokens' },
   web: { max: 300, noun: 'web lookups' },
-  emojiUpload: { max: 10, noun: 'emoji uploads' },
+  send: { max: 50, noun: 'messages sent' },
 };
 
 export const send = {

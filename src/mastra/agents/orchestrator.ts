@@ -110,7 +110,10 @@ const orchestrator = new Agent({
     // busy sandbox is still pausing, and then the person hears nothing.
     onAbort: async () => {
       const { threadId } = channelContext(requestContext);
-      if (threadId && !stoppedByUser(threadId)) {
+      if (
+        threadId &&
+        !stoppedByUser({ since: Date.now() - 60_000, threadId })
+      ) {
         await chat()
           .thread(threadId)
           .post(

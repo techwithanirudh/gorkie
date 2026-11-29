@@ -5,6 +5,7 @@ export const activitySchema = z.object({ status: z.string() });
 const activityOutcomeSchema = z.enum([
   'Completed',
   'Waiting',
+  'Asked for approval',
   'Failed',
   'Stopped',
   'Skipped',
