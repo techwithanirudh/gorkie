@@ -141,3 +141,11 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
 export async function publishHome(userId: string): Promise<void> {
   await slack.publishHomeView(userId, await buildHomeView(userId));
 }
+
+// Not awaited from a modal submit: Slack needs the ack within 3 s, and a
+// publish that runs past it shows "trouble connecting" over a saved change.
+export function refreshHome(userId: string): void {
+  publishHome(userId).catch((error: unknown) => {
+    logger.error('[app-home] publishHome failed', { error, userId });
+  });
+}

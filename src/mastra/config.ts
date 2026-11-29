@@ -51,6 +51,12 @@ export const agent = {
   turnTimeoutMs: 45 * 60 * 1000,
 };
 
+export const userMCP = {
+  // Tool discovery runs on every turn, so one slow server must not hold the
+  // turn; its connect keeps going and a later turn can still use it.
+  discoveryTimeoutMs: 10_000,
+};
+
 export const exa = {
   timeoutMs: 30_000,
   livecrawlTimeoutMs: 15_000,

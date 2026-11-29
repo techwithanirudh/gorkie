@@ -14,7 +14,10 @@ export async function scheduledTasksBlocks(
     agentId: agentConfig.id,
     resourceId: chatChannelId(userId),
   });
-  const tasks = schedules.filter(isAgentSchedule);
+  // A `wait` is a one-off timer the agent set for itself, not a task.
+  const tasks = schedules
+    .filter(isAgentSchedule)
+    .filter((task) => task.metadata?.kind !== 'wait');
   const header = heading('Scheduled Tasks');
 
   if (tasks.length === 0) {
@@ -38,9 +41,17 @@ export async function scheduledTasksBlocks(
       return [
         section(`*${title}*`),
         note(
-          task.runAt === undefined
-            ? `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''} \u00b7 next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
-            : `Once, ${formatSlackDate(new Date(task.runAt), '{date_short_pretty} at {time}', 'soon')}`
+          [
+            task.runAt === undefined
+              ? `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''}`
+              : `Once, ${formatSlackDate(new Date(task.runAt), '{date_short_pretty} at {time}', 'soon')}`,
+            task.status === 'paused' ? '*Paused*' : undefined,
+            task.status !== 'paused' && task.runAt === undefined
+              ? `next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(' \u00b7 ')
         ),
         {
           type: 'actions',

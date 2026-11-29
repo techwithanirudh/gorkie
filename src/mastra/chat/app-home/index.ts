@@ -1,17 +1,12 @@
-import { logger } from '../../lib/logger';
 import { chat } from '../instance';
 import { registerConnect, registerSettings } from './github';
 import { registerCustomInstructions } from './instructions/actions';
 import { registerMCPServers } from './mcp/actions';
 import { registerScheduledTasks } from './scheduled-tasks/actions';
-import { publishHome } from './view';
+import { refreshHome } from './view';
 
 export function registerAppHome(): void {
-  chat().onAppHomeOpened((event) =>
-    publishHome(event.userId).catch((error: unknown) =>
-      logger.error('[app-home] publishHome failed', { error })
-    )
-  );
+  chat().onAppHomeOpened((event) => refreshHome(event.userId));
   registerCustomInstructions();
   registerConnect();
   registerSettings();

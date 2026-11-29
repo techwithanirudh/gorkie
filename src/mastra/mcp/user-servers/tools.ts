@@ -1,3 +1,4 @@
+import { userMCP } from '../../config';
 import { listMCPServers, setMCPServerError } from '../../db/queries/mcps';
 import { logger } from '../../lib/logger';
 import { describeMCPError } from '../errors';
@@ -16,7 +17,9 @@ export async function userMCPTools({
       return {};
     }
     const client = await resolveClient({ servers, userId });
-    const { tools, errorDetails } = await client.listToolsWithErrors();
+    const { tools, errorDetails } = await client.listToolsWithErrors({
+      perServerTimeoutMs: userMCP.discoveryTimeoutMs,
+    });
 
     for (const server of servers) {
       const own = Object.keys(tools).filter((id) =>
@@ -38,11 +41,13 @@ export async function userMCPTools({
     await Promise.all(
       servers.map(async (server) => {
         const details = errorDetails[server.name];
-        await setMCPServerError({
-          userId,
-          name: server.name,
-          error: details ? await describeMCPError({ server, details }) : null,
-        });
+        const error = details
+          ? await describeMCPError({ server, details })
+          : null;
+        // A write per server per turn otherwise, almost always unchanged.
+        if (error !== (server.lastError ?? null)) {
+          await setMCPServerError({ userId, name: server.name, error });
+        }
       })
     );
     return tools;

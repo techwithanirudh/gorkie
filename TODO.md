@@ -482,6 +482,35 @@ the two pure fixes were checked with a throwaway script. Not tested live.
   `/^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i`, which matches the
   same strings and returns at once on 40k `!` plus a letter.
 
+Group D, App Home and MCP. Typecheck, biome and `verify-mastra-patch` pass.
+Not tested live.
+
+- [x] `wait` timers listed as Scheduled Tasks. `tools/wait.ts:79` creates a
+  one-off schedule with `metadata: { kind: 'wait' }` on the same resource;
+  `chat/app-home/scheduled-tasks/blocks.ts:17` now drops those rows.
+- [x] Paused tasks rendered as active, with a "next run" date. The note
+  (`blocks.ts:43-55`) shows the schedule, then `*Paused*` instead of the next
+  run when `task.status === 'paused'` (`manage_scheduled_task` can pause).
+  Built as a joined list to stay clear of a nested ternary.
+- [x] Modal submits awaited `publishHome` before the ack, so a slow publish
+  showed "trouble connecting" over a saved change. New `refreshHome`
+  (`chat/app-home/view.ts`) fires `publishHome` and logs a failure; used by
+  the add-server and configure-server submits (`mcp/actions.ts`), the custom
+  instructions submit (`instructions/actions.ts`) and App Home open
+  (`app-home/index.ts`, which had the same inline catch). The add-server
+  probe now starts before the publish. Button actions (remove, clear) still
+  await, since they have no modal ack.
+- [x] Add button did nothing at 10 servers, which also blocked re-adding an
+  existing name to change its token. The pre-check in `mcp/actions.ts` is
+  gone; `upsertMCPServer` (`db/queries/mcps.ts:62-64`) already refuses only a
+  new name over the limit and the modal shows that error.
+- [x] Per-turn MCP cost (`mcp/user-servers/tools.ts`). `listToolsWithErrors`
+  gets `perServerTimeoutMs: userMCP.discoveryTimeoutMs` (10 s, `config.ts`;
+  the timed-out connect keeps running, per `@mastra/mcp`
+  `client/configuration.d.ts:12-14`), and `lastError` is written only when
+  it differs from the stored value, instead of one UPDATE per server per
+  turn.
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could

@@ -12,7 +12,7 @@ import { findMCPConnectionError } from '../../../mcp/user-servers';
 import { mcpServerSchema, toolPermissionSchema } from '../../../types';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
-import { publishHome } from '../view';
+import { publishHome, refreshHome } from '../view';
 import { ids, MAX_SERVERS } from './ids';
 import { configureModal } from './views';
 
@@ -63,8 +63,6 @@ async function addServer({
       errors: { name: `You can connect at most ${MAX_SERVERS} servers.` },
     };
   }
-  await publishHome(userId);
-
   // Probe after storing: the connection check can outlast Slack's modal-submit
   // ack window. A failed probe lands as the row's lastError on the next publish.
   const server = parsed.data;
@@ -84,6 +82,7 @@ async function addServer({
         userId,
       });
     });
+  refreshHome(userId);
 }
 
 export function registerMCPServers(): void {
@@ -92,10 +91,8 @@ export function registerMCPServers(): void {
   bot.onAction(
     ids.add,
     guarded(async (event) => {
-      const servers = await listMCPServers(event.user.userId);
-      if (servers.length >= MAX_SERVERS) {
-        return;
-      }
+      // No count check here: the upsert refuses a new name over the limit,
+      // and an existing name must stay re-addable to change its token.
       await event.openModal(
         Modal({
           callbackId: ids.modal,
@@ -169,7 +166,7 @@ export function registerMCPServers(): void {
           userId: event.user.userId,
         });
       }
-      await publishHome(event.user.userId);
+      refreshHome(event.user.userId);
     })
   );
 
