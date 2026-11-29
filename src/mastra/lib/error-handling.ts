@@ -4,7 +4,7 @@ import {
 } from '@mastra/core/processors';
 import { modelErrors } from '../observability/model-errors';
 
-function messageOf(error: unknown): string {
+function errorMessage(error: unknown): string {
   if (typeof error === 'string') {
     return error;
   }
@@ -18,7 +18,7 @@ const terminalPattern =
   /is not supported|unknown model|model[_ ]not[_ ]found|insufficient credits|no endpoints found/i;
 
 function isTerminalModelError(error: unknown): boolean {
-  return terminalPattern.test(messageOf(error));
+  return terminalPattern.test(errorMessage(error));
 }
 
 const econnresetMessagePattern = /econnreset|socket hang up/i;
@@ -31,13 +31,13 @@ function isEconnresetError(error: unknown): boolean {
   if (typeof code === 'string' && code.toUpperCase() === 'ECONNRESET') {
     return true;
   }
-  return econnresetMessagePattern.test(messageOf(error));
+  return econnresetMessagePattern.test(errorMessage(error));
 }
 
 const rateLimitPattern = /temporarily rate-limited upstream|too many requests/i;
 
 function isRateLimitError(error: unknown): boolean {
-  return rateLimitPattern.test(messageOf(error));
+  return rateLimitPattern.test(errorMessage(error));
 }
 
 export function defaultErrorProcessors() {

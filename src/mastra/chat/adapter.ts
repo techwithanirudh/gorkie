@@ -1,5 +1,6 @@
 import { SlackAdapter } from '@chat-adapter/slack';
 import type { PlanModel } from 'chat';
+import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { activityPlanMarkerSchema } from '../types/progress';
@@ -33,7 +34,13 @@ export class SlackAgentAdapter extends SlackAdapter {
     string,
     ReturnType<SlackAdapter['lookupUser']>
   >();
-  private readonly unresolvedUntil = new Map<string, number>();
+  // Ids that resolved to nobody, skipped for a minute. Mentions of bots and
+  // deleted users are few, so 1,000 is ample and stops a flood of fake ids
+  // from growing it.
+  private readonly unresolved = new LRUCache<string, true>({
+    max: 1000,
+    ttl: 60_000,
+  });
   private readonly lookupLimit = pLimit(4);
 
   protected override planToBlockKit(plan: PlanModel): unknown[] {
@@ -50,7 +57,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     ...args: Parameters<SlackAdapter['lookupUser']>
   ): ReturnType<SlackAdapter['lookupUser']> {
     const [userId] = args;
-    if ((this.unresolvedUntil.get(userId) ?? 0) > Date.now()) {
+    if (this.unresolved.has(userId)) {
       return Promise.resolve(null);
     }
     const inFlight = this.userLookups.get(userId);
@@ -62,9 +69,9 @@ export class SlackAgentAdapter extends SlackAdapter {
       try {
         const user = await super.lookupUser(userId);
         if (user) {
-          this.unresolvedUntil.delete(userId);
+          this.unresolved.delete(userId);
         } else {
-          this.unresolvedUntil.set(userId, Date.now() + 60_000);
+          this.unresolved.set(userId, true);
         }
         return user;
       } finally {

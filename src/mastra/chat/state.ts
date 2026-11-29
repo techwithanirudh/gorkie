@@ -1,4 +1,5 @@
 import type { Thread } from 'chat';
+import { LRUCache } from 'lru-cache';
 import { logger } from '../lib/logger';
 import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
@@ -21,7 +22,9 @@ async function stateStore() {
 // run failure itself and the handler cannot tell a failed run from a good one.
 export const answeredTurns = new Map<string, boolean>();
 
-const cache = new Map<string, ThreadState>();
+// A cache miss only re-reads storage, and one entry is a few small fields, so
+// 5,000 covers every thread active in a day without growing with history.
+const cache = new LRUCache<string, ThreadState>({ max: 5000 });
 const pendingWrites = new Map<string, Promise<void>>();
 
 async function loadState(threadId: string): Promise<ThreadState> {

@@ -28,10 +28,6 @@ export function chatChannelId(id: string): string {
   return `${PREFIX}${rawId(id)}`;
 }
 
-export function threadIdOf({ channel, ts }: SlackId): string | undefined {
-  return channel && ts ? `${PREFIX}${rawId(channel)}:${ts}` : undefined;
-}
-
 export function parseSlackId(
   input: string | undefined,
   fallback?: { channel?: string }

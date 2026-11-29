@@ -473,6 +473,38 @@ cspell not run (local Node 22.17). Not tested live.
   size cap, read, byte-sniffed type) shared by `view-image.ts` and
   generate-image's reference images. Error wording is now the same for both.
 
+Group C, renames, caches and dependencies. Typecheck, biome,
+`verify-mastra-patch` and `bun run build` (including the postbuild patch check
+on `.mastra/output`) pass. Not tested live.
+
+- [x] `xyzOf` helpers: `threadIdOf` in `lib/ids.ts` is deleted and its one
+  caller, `slackThreadId` in `tools/slack/utils.ts`, calls
+  `slack.encodeThreadId({ channel, threadTs })` (the adapter's own
+  `slack:<channel>:<ts>` encoder, `@chat-adapter/slack/dist/index.js:5938`).
+  `messageOf` in `lib/error-handling.ts` is now `errorMessage`. Left alone:
+  `viewOf` in `chat/app-home/github/views/shared.ts` (GitHub App Home is under
+  separate review). `destinationOf` was already replaced by
+  `slackDestination` in Group A; no `slugOf`/`labelOf` remain (`slugOf` went
+  with the working-model files).
+- [x] Added `lru-cache` pinned at 11.5.3, which ships its own types. 11.5.4 is
+  the newest on npm but was published under a day ago; 11.5.3 is the version
+  `@mastra/core` and `@mastra/memory` already resolve, so no second copy is
+  installed on a nearly full disk. `chat/state.ts` thread-state cache is an
+  `LRUCache` of 5,000 entries: a miss only re-reads the `threadState` store
+  and each entry is a few small fields, so it holds a day's active threads
+  without growing with history. `chat/adapter.ts` `unresolvedUntil` (a Map of
+  expiry times) is now `unresolved`, an `LRUCache` with `max: 1000` and
+  `ttl: 60_000`, the same one-minute negative cache, bounded against a flood
+  of unknown ids.
+- [x] Removed `@opentui/core` (nothing imports it; dropped from
+  `.cspell.jsonc` too) and `@mastra/server` (nothing imports it; it is still
+  installed through `@mastra/deployer`, which pins it, and the build passes).
+  Kept `@mastra/deployer` (read by `verify-mastra-patch`) and
+  `@biomejs/biome` (ultracite's dist resolves `@biomejs/biome`; `bun run
+  check` runs it). Side note: `bun run check` reports "Checked 0 files" from
+  the repo root, so it is not actually linting; `bunx biome check src
+  scripts` is what checked this round.
+
 Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
 
 - [x] Canvas table rows. Ported the table path from the unmerged

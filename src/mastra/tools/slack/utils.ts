@@ -3,7 +3,7 @@ import type { Message } from 'chat';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
-import { chatChannelId, parseSlackId, rawId, threadIdOf } from '../../lib/ids';
+import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
@@ -172,7 +172,10 @@ export function slackThreadId({
   channelId?: string;
   threadId: string;
 }): string {
-  return threadIdOf(parseSlackId(threadId, { channel: channelId })) ?? threadId;
+  const { channel, ts } = parseSlackId(threadId, { channel: channelId });
+  return channel && ts
+    ? slack.encodeThreadId({ channel, threadTs: ts })
+    : threadId;
 }
 
 export function formatMessage(message: Message) {
