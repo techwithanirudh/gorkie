@@ -2,6 +2,8 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
+import { rawId } from '../../lib/ids';
+import { slackError } from '../../lib/slack-error';
 import { input, output } from '../../types/tools/index';
 import { assertReadableResource } from '../slack/utils';
 import { canvasIdSchema } from './utils';
@@ -55,37 +57,69 @@ export const editCanvasTool = createTool({
     changes: z.tuple([canvasChangeSchema]).rest(canvasChangeSchema),
   }),
   outputSchema: output({ canvasId: z.string() }),
+  // Editing a canvas that lives in another channel changes something people
+  // there rely on, so the person asking confirms it first.
+  requireApproval: async ({ canvasId }, ctx) => {
+    const { channelId } = channelContext(ctx?.requestContext);
+    const info = await slack.webClient.files
+      .info({ file: canvasId })
+      .catch(() => undefined);
+    const shared = [
+      ...(info?.file?.channels ?? []),
+      ...(info?.file?.groups ?? []),
+      ...(info?.file?.ims ?? []),
+    ];
+    return !(
+      channelId &&
+      shared.length > 0 &&
+      shared.every((id) => id === rawId(channelId))
+    );
+  },
   transform: {
     display: {
+      input: () => ({ summary: 'editing a canvas' }),
       output: ({ output }) => ({
-        summary: `Edited canvas ${output?.canvasId ?? ''}`,
+        summary: `edited canvas ${output?.canvasId ?? ''}`,
       }),
     },
   },
   execute: async ({ canvasId, changes }, context) => {
     const info = await slack.webClient.files.info({ file: canvasId });
     const ctx = channelContext(context.requestContext);
+    // A canvas shared only in this DM is listed under `ims`, and the approval
+    // check above counts it too.
     await assertReadableResource({
       channelIds: [
         ...(info.file?.channels ?? []),
         ...(info.file?.groups ?? []),
+        ...(info.file?.ims ?? []),
       ],
       currentThreadId: ctx.threadId,
     });
-    try {
-      await slack.webClient.canvases.edit({
-        canvas_id: canvasId,
-        changes,
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      if (reason.includes('restricted_action')) {
-        throw new Error(
-          `Can't edit canvas ${canvasId}: only read access, not write. This canvas's sharing settings need to grant the bot write access (its owner can do this from the canvas's "Manage access" menu in Slack), the canvases:write scope alone isn't enough.`,
-          { cause: error }
-        );
-      }
-      throw error;
+    // Slack takes one change per call, so a failure part way says how many
+    // already landed and a retry does not repeat them.
+    for (const [index, change] of changes.entries()) {
+      // biome-ignore lint/performance/noAwaitInLoops: changes apply in order
+      await slack.webClient.canvases
+        .edit({ canvas_id: canvasId, changes: [change] })
+        .catch((error: unknown) => {
+          const applied =
+            index === 0
+              ? ''
+              : ` Applied ${index} of ${changes.length} changes before that, don't repeat them.`;
+          if (slackError(error) === 'restricted_action') {
+            throw new Error(
+              `Can't edit canvas ${canvasId}: only read access, not write. This canvas's sharing settings need to grant the bot write access (its owner can do this from the canvas's "Manage access" menu in Slack), the canvases:write scope alone isn't enough.${applied}`,
+              { cause: error }
+            );
+          }
+          if (index === 0) {
+            throw error;
+          }
+          throw new Error(`Slack refused change ${index + 1}.${applied}`, {
+            cause: error,
+          });
+        });
     }
     return { canvasId };
   },

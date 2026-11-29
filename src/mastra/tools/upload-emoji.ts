@@ -37,8 +37,9 @@ export const uploadEmojiTool = createTool({
   }),
   transform: {
     display: {
+      input: () => ({ summary: 'uploading an emoji' }),
       output: ({ output: out }) => ({
-        summary: `Added :${out?.name ?? ''}:`,
+        summary: `added :${out?.name ?? ''}:`,
       }),
     },
   },
@@ -60,9 +61,6 @@ export const uploadEmojiTool = createTool({
     } else {
       if (!path) {
         throw new Error('Pass path to upload a new emoji.');
-      }
-      if (!context?.requestContext) {
-        throw new Error('No workspace context.');
       }
       const sandbox = await requireSandbox(context.requestContext);
       const bytes = await sandbox.retryOnDead(() =>
