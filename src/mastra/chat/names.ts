@@ -12,6 +12,8 @@ const profileFieldsSchema = z.record(
 const userInfoSchema = z.looseObject({
   user: z
     .looseObject({
+      name: z.string().optional(),
+      real_name: z.string().optional(),
       tz: z.string().optional(),
       tz_label: z.string().optional(),
       profile: z.looseObject({ email: z.string().optional() }).optional(),
@@ -27,7 +29,6 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
     return cached;
   }
 
-  const user = await bot.getUser(userId);
   const [profileResult, infoResult] = await Promise.allSettled([
     slack.webClient.users.profile.get({ include_labels: true, user: userId }),
     slack.webClient.users.info({ user: userId }),
@@ -57,8 +58,13 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
       : undefined;
   const fields = profileFieldsSchema.parse(raw.fields ?? {});
   const profile: UserProfile = {
-    avatarUrl: user?.avatarUrl ?? (raw.image_512 || raw.image_192 || undefined),
-    displayName: user?.userName ?? (raw.display_name || undefined),
+    avatarUrl: raw.image_512 || raw.image_192 || undefined,
+    displayName:
+      raw.display_name ||
+      raw.real_name ||
+      info?.user?.real_name ||
+      info?.user?.name ||
+      undefined,
     // users.profile.get leaves the email out on some workspaces; users.info has it.
     email: info?.user?.profile?.email || raw.email || undefined,
     fields: Object.values(fields).flatMap((field) =>
@@ -67,7 +73,7 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
         : []
     ),
     pronouns: raw.pronouns || undefined,
-    realName: user?.fullName ?? (raw.real_name || undefined),
+    realName: info?.user?.real_name || raw.real_name || undefined,
     status: raw.status_text || undefined,
     timezone: info?.user?.tz || undefined,
     timezoneLabel: info?.user?.tz_label || undefined,

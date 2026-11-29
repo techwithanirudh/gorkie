@@ -373,6 +373,106 @@ not run here (local Node 22.17, cspell needs 22.18). Not tested live.
   of thousands for tool definitions with GitHub and MCP loaded, and about 10%
   for the estimator's error against the real tokenizers.
 
+- Note on the `upload_file` item above: on re-check the empty `channel_id`
+  cannot actually happen today. `assertCanPostTo` (`tools/slack/utils.ts`)
+  already throws for a thread id with no channel, and
+  `conversations.open` throws on any failure. The `if (!channel)` check in
+  `upload-file.ts` stays only because `channel` is typed `string | undefined`
+  and `completeUploadExternal` would otherwise upload without sharing; the
+  real change is the shared `slackDestination` resolver.
+
+Group B, low-risk cuts. Typecheck, biome and `verify-mastra-patch` pass;
+cspell not run (local Node 22.17). Not tested live.
+
+- [ ] Kept on purpose: `types/tools/schema.ts` `input()`/`output()` and every
+  call site, because the wrappers are preferred for readability. Not changed.
+- [x] `chat/app-home/scheduled-tasks/actions.ts` uses `ownedSchedule` from
+  `tools/scheduled-tasks/queries.ts` instead of repeating the
+  agent/resource ownership check.
+- [x] `chat/adapter.ts:37` hand-rolled 4-slot limiter (`activeLookups`,
+  `waitingLookups`) replaced with `pLimit(4)`; the in-flight `userLookups`
+  dedupe and the 60s `unresolvedUntil` negative cache are unchanged.
+- [x] Removed the App Home barrels `instructions/index.ts`, `mcp/index.ts`,
+  `scheduled-tasks/index.ts`; `app-home/index.ts` imports `*/actions` and
+  `view.ts` imports `*/blocks`. `app-home/index.ts` itself is not a barrel (it
+  owns `registerAppHome`) and stays. `github/index.ts` left alone: GitHub
+  App Home is under separate review.
+- [x] `chat/handlers.ts` `refusedByBan` takes `{ author, messageId,
+  tellUser, thread }` (thread nullable, as `notify` already allows) and
+  `onAction` calls it instead of repeating the ban notice.
+- [x] Inlined `app-home/usage.ts` into `view.ts` (its one caller). The footnote
+  is one `limitResetNote` in `lib/limits.ts:40`, used by `view.ts` and
+  `commands/limits.ts`; `!limits` now prints it in sentence case like App Home.
+- [x] `chat/names.ts` made two `users.info` calls when the Chat SDK user cache
+  was cold (`bot.getUser` goes through `lookupUser`, which calls `users.info`,
+  `@chat-adapter/slack/dist/index.js:2375`). `getUser` is gone; display and
+  real name come from `infoResult` and the profile with the adapter's
+  precedence (display_name, real_name, name), avatar from the profile.
+- [x] `chat/onboarding.ts`: dropped the opt-in button's `value: thread.id`;
+  `acceptOptIn` reads `event.thread`, never the value.
+- [x] `mcp/user-servers/client.ts`: the per-server `new URL` try/catch was
+  unreachable because `findMCPUrlError` already rejects unparseable URLs, so
+  servers map straight to entries. The sort comparator never returned 0; it
+  is now `localeCompare` (biome rejects a bare `.sort()`).
+- [x] Logger: only one `meta()` exists (`lib/logger/slack.ts`; the Chat SDK
+  logger went to `toChatLogger` earlier), so nothing to merge. `isRecord`
+  had that single caller and is gone from `lib/utils.ts`; `meta` now parses a
+  one-record argument list with Zod.
+- [ ] Skipped: `workspace/index.ts` skills path and `build-template.ts`
+  `fileContextPath` via `env.PROJECT_ROOT`. The Mastra CLI does not set
+  `PROJECT_ROOT` (only `MASTRA_PROJECT_ROOT`, `mastra/dist/index.js:4880` and
+  `:5250`); it comes from the local `.env` and is not in `.env.example`, so it
+  is unknown whether every deployment sets it. The cwd/`import.meta.url`
+  fallbacks stay. The stale `src/env.ts` comment that said the CLI injects it
+  is corrected.
+- [x] Shared subagent base: `agents/subagent.ts` `subagentOptions()` holds the
+  model, error processors, retries, in-memory memory, input processors
+  (wrap-up, low quota, token limiter, history compat), output processors and
+  default options for `research.ts` and `explore.ts`; explore adds
+  `activeTools` and `topP`.
+- [x] Removed the explicit `new PrefillErrorHandler()` from
+  `lib/error-handling.ts`. Confirmed in 1.86: `defaultStabilityErrorProcessors`
+  (`run-registry-Bx06ZIN_.js:24477`) adds ProviderHistoryCompat,
+  PrefillErrorHandler, UnsupportedFileHandler and StreamErrorRetryProcessor
+  unless a processor with that id is present (`agent/types.d.ts:855`). The
+  default is placed at its id position, so it now runs before our
+  StreamErrorRetryProcessor rather than after it.
+- [ ] Not done: removing `sandbox` from research's output processors. Research
+  runs Slack code mode in the thread's E2B sandbox (`E2BCodeModeTransport`,
+  `requireSandbox` in `tools/code-mode/slack.ts`), so the processor's
+  lifetime extension is real work for it. Its `processOutputResult` does pause
+  the shared sandbox when research finishes while the orchestrator may still
+  be using it; worth a look, not changed blind.
+- [x] Prompt duplicates, one statement each: status-first stays in
+  `prompts/core.ts:55` (dropped from `prompts/slack.ts`); skip stays in the
+  core `<skip>` block with the "no filler" line moved in (dropped from
+  `slack.ts`); check-your-screenshot stays in `core.ts:58-59` (dropped from
+  `slack.ts` and `guardrails.ts:29`); the source link stays in `core.ts:50`
+  (dropped the repo line closing `slack.ts`); post_message-only-on-request
+  moved into the `post_message` tool description and dropped from
+  `prompts/tools.ts`. `research.ts` no longer appends `slackToolPrompt`
+  (deleted); its one unique rule, omit channelId/threadId and never rewrite
+  an id, was folded into the research prompt's existing id line. Kept "leave
+  maxSteps unset" in `prompts/tools.ts:14`: Mastra does not cap it, the
+  delegation schema accepts any integer >= 3 (`run-registry-Bx06ZIN_.js:84056`).
+  `status_update`'s description no longer says every turn starts with it.
+- [x] Turned off `generateTitle` in the orchestrator memory. Nothing in `src`
+  reads thread titles, and Observational Memory's `observation.threadTitle:
+  true` already updates the title whenever the Observer runs, so it was a
+  second model call per thread. The "Surface the generated thread title"
+  item below now points at OM's title.
+- [ ] `tools/github/git.ts` serialize: left alone (GitHub review).
+- [x] `code-mode/slack.ts`: `workspaceCodeMode`/`slackCodeMode` and the two
+  prompt wrappers became `codeMode({ files })` and
+  `codeModeSystemPrompt({ files })`; same two cached instances.
+- [x] `tools/agentmail.ts`: one `dateRange` schema for `before`/`after`, used by
+  list threads and list messages.
+- [x] `generate-image/request.ts` merged into `generate-image/index.ts`, its
+  only importer.
+- [x] `lib/media.ts` `readSandboxImage({ maxBytes, path, sandbox })` (stat,
+  size cap, read, byte-sniffed type) shared by `view-image.ts` and
+  generate-image's reference images. Error wording is now the same for both.
+
 Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
 
 - [x] Canvas table rows. Ported the table path from the unmerged
@@ -1151,7 +1251,7 @@ Six deepening candidates from the 2026-08-26 architecture review. All six agreed
 - [x] Approval plan and card cleanup. Three faults on a `post_message` approval: (1) Mastra pushes its own `plan_update` "Requesting approval: <tool>" and a `task_update` keyed by the raw toolCallId whose title is the JSON argument summary (`agent-BP9OWM6D.js` ~59812), so the plan showed a `Post_message {"type":"channel",...}` row next to our own "waiting for your approval" step; `showActivity` in `chat/activity.ts` now ignores that title and any task id that is not ours (`phase-`, `subagent-`, `job-`, `working-model-`). (2) The patched `closeSession` ends a session closed for an approval with outcome "Waiting" when no outcome is set, so the plan header read "Waiting"; `processors/progress.ts` now sets the outcome "Asked for approval" on `tool-call-approval`. (3) The toolDisplay function returned nothing for `approved`/`denied`, so Mastra replaced our card with its default one showing the raw argument JSON; it now re-renders our `approvalCard` with the decision line and no buttons. Not verified in Slack yet.
 - [x] Limit how many messages `post_message` sends for one person. Add a `send` kind (shown as "messages sent") to `limits` in `src/mastra/config.ts` (same 5-hour window and `usage` table as the others, `kind` is plain text so no schema change), counted when a send actually goes out, so `!limits` and App Home show it. Delivering a DM to the person asking is not counted.
 - [x] Report button on every message `post_message` delivers. The block in `chat/send.ts` `deliver` gets a Report button; a click posts a card to `LOGS_CHANNEL` naming the reporter, the person it was sent for, and a link to the message, so a moderator can `!ban`. The reporter gets an ephemeral confirmation.
-- [ ] Surface the generated thread title in Slack. Title generation is already on: `generateTitle` at `src/mastra/agents/orchestrator.ts:157` runs the summarizer model with a 3 to 6 word instruction, so a title exists for every thread. It just never leaves Mastra's own thread storage. A Slack thread has no title field of its own, being identified by the parent message timestamp, so surfacing it means either editing the parent message, posting the title as the first reply, or showing it in App Home. Decide which, then wire the stored title through.
+- [ ] Surface the generated thread title in Slack. Titles already exist: Observational Memory's `observation.threadTitle: true` in `src/mastra/agents/orchestrator.ts` updates the thread title whenever the Observer runs (`generateTitle` was removed 2026-11-30 as a duplicate model call nothing read). It just never leaves Mastra's own thread storage. A Slack thread has no title field of its own, being identified by the parent message timestamp, so surfacing it means either editing the parent message, posting the title as the first reply, or showing it in App Home. Decide which, then wire the stored title through.
 - [ ] Issue 35, sandbox parity with kyto and coolton. Their sandboxes compile apps while gorkie's freeze. Compare the two setups rather than guessing, the reporter says theirs works on the same class of task.
 - [ ] Issue 35, force the agent to follow the spec on output formatting, arrows and the like. Currently advisory in the prompt and not followed. Scoped 2026-09-12. The rule lives in `prompts/reasoning.ts`: every message before the final answer opens with one marker (`→`, `↺`, `?`, `●`, `◐`, `○`, `⚠`) and is italicised, the final answer takes neither. Nothing checks it. Channels offers no outbound text hook to check it with either: `channels/types.d.ts` has `formatError` and the deprecated `formatToolCall` and nothing that transforms an ordinary outbound message, so any enforcement has to be an agent output processor running ahead of `chat-channel-render`. The thing that makes a deterministic check awkward is that "is this the final answer" is only knowable at the end of the turn, so a `processOutputStream` rewrite cannot tell an intermediate step from the answer without buffering, and buffering kills streaming. That suggests inverting it rather than validating it: the harness already knows a message is intermediate, because another one follows, so emit the marker structurally and leave the model only the wording. The model stops being able to forget the marker because it never writes it. Cheaper things to try first, in order: move `reasoningPrompt` to the end of the system messages, since a formatting rule early in a long prompt decays over a long turn; and add two or three worked examples of a full turn, marked steps then a plain final answer, because models copy formatting from examples far more reliably than from description. Rejected: a guardrail that throws a tripwire and regenerates, which costs a model call per violation and can loop, and structured output, which does not compose with channels streaming.
 - [ ] Issue 35, proper background task tool, and the owner has now named the exact design to copy. The 8h comment on the issue pastes Claude Code's own pattern: a command that exceeds its timeout is not killed, it is *moved to the background* automatically with an id and an output file path, returned immediately, and the caller is notified when it completes (`Command did not complete within its 420s timeout and was moved to the background (ID: ...). Output is being written to: ...`). That is a better shape than what we shipped, which makes the model pre-declare `background: true` and silently loses a foreground command at the 15 minute cap. The target design: a foreground `execute_command` that hits its timeout should auto-convert to a background process rather than dying, hand back an id and a sandbox log path, and surface the result on a later turn. Timeout is required on the tool, per the issue. Note this composes with the fix already made (VM lifetime now exceeds the command cap, background processes survive via `abortSignal: false`), so the missing piece is the auto-convert-on-timeout and the completion notification, not the plumbing underneath. The notification path is the open question: channels wakes a thread on a new message, so a completed background job needs something to poke the thread, which is the same wake-path question the host-side `backgroundTasks`/`untilIdle` research raised. **Update 2026-09-13: durable completion notification done via prompt, not push.** `prompts/features/sandbox.ts` tells the model to chain `background: true` -> `wait` -> `get_process_output` -> report; `wait` uses Mastra's Postgres-backed schedules so it survives a restart, unlike an in-memory pid registry, and needs no onExit plumbing. Value is capped until pause-deferral, since `processOutputResult` still freezes the job between turns so it only advances during waking turns. Remaining, in order: (1) pause-deferral, skip the `processOutputResult` pause while a job is pending for the thread, needs only an in-memory pending-job flag with a safe fallback (lost flag -> pause as today), touches the live pause path; (2) auto-convert-on-timeout; (3) true push-on-exit, which needs a durable pid->thread map to survive the watchdog restarts, i.e. a Postgres job table = schema change, raise first. `onExit` meta carries only `{pid, toolCallId, exitCode, stdout, stderr}`, no thread/requestContext/schedules, which is why push needs the registry. **Mechanism confirmed 2026-09-12 by reading `workspace-Ds7WdjRA.js:8433-8520`, and it surfaces a real danger the owner flagged.** The background branch calls `sandbox.processes.spawn(command, { timeout: input.timeout ?? undefined, abortSignal })` and returns `Started background process (PID: n)` immediately, never `.wait()`ing, which is why it is not subject to the 15 minute foreground cap (that cap is the `.wait()` on the foreground path). Two things then remove every bound: `timeout` is `input.timeout ?? undefined`, so if the model omits it the process has **no timeout at all**, and we set `backgroundProcesses.abortSignal: false`, which the code resolves to `undefined` (`bgConfig.abortSignal || void 0`), so the turn-end abort no longer kills it either. The only thing bounding a no-timeout background process today is the accident that `processOutputResult` pauses the VM at turn end and freezes it; the moment we add the pause-deferral the auto-background design needs, that accidental cap disappears and a runaway `while true &` runs until the VM lifetime expires, burning the sandbox. So a cap is mandatory and must land in the same change as the keepalive: either make `timeout` required on the background branch (the issue says required) or enforce a max via `backgroundProcesses`, and keep the VM lifetime as the hard backstop. The cap should be larger than the 15 minute foreground cap, since the whole point of backgrounding is longer work, which means the VM lifetime and the keepalive re-arm have to stretch to match it (E2B allows up to 1 hour on Hobby, 24 on Pro), so the three numbers move together: background max timeout, VM lifetime, keepalive interval. How progress works meanwhile: a background process runs only while the VM is live, freezes on the turn-end pause, and resumes from the snapshot on the next sandbox command (`e2b start()` resumes "with background processes still running"), so it continues across turns but makes no progress between them. Mastra's agent loop never pauses the sandbox itself, so `processors/sandbox.ts` is not a duplicate, it is the only pause, which is why this is entirely our lever.

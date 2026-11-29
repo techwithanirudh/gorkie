@@ -141,35 +141,28 @@ type CodeModeInstance = Awaited<ReturnType<typeof createCodeModeInstance>>;
 
 const instances = new Map<string, Promise<CodeModeInstance>>();
 
-function codeMode(workspaceAccess: boolean): Promise<CodeModeInstance> {
-  const key = workspaceAccess ? 'workspace' : 'slack';
+export function codeMode({
+  files,
+}: {
+  files: boolean;
+}): Promise<CodeModeInstance> {
+  const key = files ? 'workspace' : 'slack';
   const existing = instances.get(key);
   if (existing) {
     return existing;
   }
-  const started = createCodeModeInstance({ workspaceAccess });
+  const started = createCodeModeInstance({ workspaceAccess: files });
   instances.set(key, started);
   return started;
 }
 
-export function workspaceCodeMode(): Promise<CodeModeInstance> {
-  return codeMode(true);
-}
-
-export function slackCodeMode(): Promise<CodeModeInstance> {
-  return codeMode(false);
-}
-
-export async function workspaceCodeModePrompt(): Promise<string> {
+export async function codeModeSystemPrompt({
+  files,
+}: {
+  files: boolean;
+}): Promise<string> {
   return codeModePrompt({
-    instructions: (await workspaceCodeMode()).instructions,
-    files: true,
-  });
-}
-
-export async function slackCodeModePrompt(): Promise<string> {
-  return codeModePrompt({
-    instructions: (await slackCodeMode()).instructions,
-    files: false,
+    instructions: (await codeMode({ files })).instructions,
+    files,
   });
 }

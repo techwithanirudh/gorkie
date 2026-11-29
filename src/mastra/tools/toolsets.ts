@@ -1,6 +1,6 @@
 import { agentmailTools } from './agentmail';
 import { canvasTools } from './canvas';
-import { workspaceCodeMode } from './code-mode/slack';
+import { codeMode } from './code-mode/slack';
 import { submitFeedbackTool } from './feedback';
 import { fetchUrlTool } from './fetch-url';
 import { generateImageTool } from './generate-image';
@@ -17,7 +17,7 @@ import { waitTool } from './wait';
 
 export async function orchestratorTools() {
   return {
-    slack: (await workspaceCodeMode()).tool,
+    slack: (await codeMode({ files: true })).tool,
     react: slackTools.react,
     search_emojis: searchEmojisTool,
     search_slack: slackTools.search_slack,

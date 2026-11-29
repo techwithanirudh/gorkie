@@ -37,6 +37,8 @@ export async function limitRefusal({
   return `This person has hit the limit of ${max} ${noun} per ${limitWindowHours} hours. It resets in ${resetsIn(row.windowStart)}. Tell them to try again then.`;
 }
 
+export const limitResetNote = `Each limit starts at its first use and resets ${limitWindowHours} hours later.`;
+
 const compact = new Intl.NumberFormat('en', { notation: 'compact' });
 
 export function usageLine({

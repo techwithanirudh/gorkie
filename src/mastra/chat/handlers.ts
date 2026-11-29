@@ -158,26 +158,23 @@ async function consumedWithoutTurn({
 }
 
 async function refusedByBan({
-  message,
+  author,
+  messageId,
   tellUser,
   thread,
 }: {
-  message: Message;
+  author: Message['author'];
+  messageId: string;
   tellUser: boolean;
-  thread: Thread;
+  thread: Thread<unknown> | null;
 }): Promise<boolean> {
-  const result = await banStatus(message.author.userId);
+  const result = await banStatus(author.userId);
   if (result.status === 'clear') {
     return false;
   }
-  logger.info('[chat] message refused for a ban', { threadId: thread.id });
+  logger.info('[chat] message refused for a ban', { threadId: thread?.id });
   if (tellUser) {
-    await notify({
-      messageId: message.id,
-      text: banRefusal(result),
-      thread,
-      user: message.author,
-    });
+    await notify({ messageId, text: banRefusal(result), thread, user: author });
   }
   return true;
 }
@@ -220,7 +217,14 @@ export async function onMention(
   if (![...skipped, message].some(({ isMention }) => isMention)) {
     return;
   }
-  if (await refusedByBan({ message, tellUser: true, thread })) {
+  if (
+    await refusedByBan({
+      author: message.author,
+      messageId: message.id,
+      tellUser: true,
+      thread,
+    })
+  ) {
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
@@ -260,7 +264,14 @@ export async function onSubscribedMessage(
   if (!(isFollowingThread || mentioned)) {
     return;
   }
-  if (await refusedByBan({ message, tellUser: mentioned, thread })) {
+  if (
+    await refusedByBan({
+      author: message.author,
+      messageId: message.id,
+      tellUser: mentioned,
+      thread,
+    })
+  ) {
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
@@ -294,7 +305,14 @@ export async function onDirectMessage(
   if (isFromBot(message)) {
     return;
   }
-  if (await refusedByBan({ message, tellUser: true, thread })) {
+  if (
+    await refusedByBan({
+      author: message.author,
+      messageId: message.id,
+      tellUser: true,
+      thread,
+    })
+  ) {
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
@@ -355,14 +373,14 @@ async function sendFollowUp(event: ActionEvent): Promise<void> {
 }
 
 export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
-  const result = await banStatus(event.user.userId);
-  if (result.status !== 'clear') {
-    await notify({
+  if (
+    await refusedByBan({
+      author: event.user,
       messageId: event.messageId,
-      text: banRefusal(result),
+      tellUser: true,
       thread: event.thread,
-      user: event.user,
-    });
+    })
+  ) {
     return;
   }
   if (event.actionId.startsWith(followUpActionPrefix)) {

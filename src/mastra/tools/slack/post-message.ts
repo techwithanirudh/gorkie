@@ -90,7 +90,7 @@ export const postMessageTool = createTool({
   id: 'post_message',
   description: `Send a markdown message to a different Slack thread, channel, or person, on behalf of the person asking.
 
-Never use this to answer the current conversation or to report progress: answer in your text and use status_update.
+Use this only when the person explicitly asks to send something to a different Slack destination. Never use it to answer the current conversation or to report progress: answer in your text and use status_update.
 
 A DM to the person asking goes out directly. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
 

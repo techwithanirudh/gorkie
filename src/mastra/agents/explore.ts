@@ -1,47 +1,25 @@
 import { Agent } from '@mastra/core/agent';
-import {
-  ProviderHistoryCompat,
-  TokenLimiterProcessor,
-} from '@mastra/core/processors';
-import { InMemoryStore } from '@mastra/core/storage';
-import { Memory } from '@mastra/memory';
-import { agent as config, subagent } from '../config';
-import { defaultErrorProcessors } from '../lib/error-handling';
-import { lowQuota } from '../processors/low-quota';
-import { sandbox } from '../processors/sandbox';
-import { tokenUsage } from '../processors/token-usage';
-import { moveToolImages } from '../processors/tool-media';
-import { wrapUp } from '../processors/wrap-up';
 import * as explore from '../prompts/agents/explore';
-import { agentModel } from '../providers';
 import { fetchUrlTool } from '../tools/fetch-url';
 import { searchWebTool } from '../tools/search-web';
 import { workspace } from '../workspace';
+import { subagentOptions } from './subagent';
+
+const base = subagentOptions();
 
 export const exploreAgent = new Agent({
+  ...base,
   id: 'explore',
   name: 'Explore',
   description: explore.description,
   instructions: explore.prompt,
-  model: agentModel,
-  errorProcessors: defaultErrorProcessors(),
-  maxProcessorRetries: config.maxProcessorRetries,
-  memory: new Memory({ storage: new InMemoryStore() }),
   workspace,
   tools: {
     search_web: searchWebTool,
     fetch_url: fetchUrlTool,
   },
-  inputProcessors: [
-    wrapUp,
-    lowQuota,
-    new TokenLimiterProcessor({
-      limit: config.maxTokens.input,
-      trimMode: 'contiguous',
-    }),
-    new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
-  ],
   defaultOptions: {
+    ...base.defaultOptions,
     activeTools: [
       'read_file',
       'list_files',
@@ -50,14 +28,6 @@ export const exploreAgent = new Agent({
       'search_web',
       'fetch_url',
     ],
-    modelSettings: {
-      maxOutputTokens: 16_384,
-      reasoning: 'medium',
-      topP: 0.95,
-      timeout: config.modelTimeout,
-    },
-    maxSteps: subagent.maxSteps,
-    autoResumeSuspendedTools: true,
+    modelSettings: { ...base.defaultOptions.modelSettings, topP: 0.95 },
   },
-  outputProcessors: [tokenUsage, sandbox],
 });

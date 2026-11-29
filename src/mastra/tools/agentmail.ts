@@ -129,6 +129,12 @@ async function readAttachments({
   };
 }
 
+const isoDatetime = z.iso
+  .datetime({ offset: true })
+  .optional()
+  .describe('ISO datetime.');
+const dateRange = { before: isoDatetime, after: isoDatetime };
+
 const listThreadsTool = createTool({
   id: 'agentmail_list_threads',
   transform: {
@@ -141,14 +147,7 @@ const listThreadsTool = createTool({
   inputSchema: z.strictObject({
     limit: z.number().int().min(1).max(100).optional(),
     pageToken: z.string().optional(),
-    before: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
-    after: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
+    ...dateRange,
     senders: z.array(z.string()).optional(),
     recipients: z.array(z.string()).optional(),
     subject: z.array(z.string()).optional(),
@@ -192,14 +191,7 @@ const listMessagesTool = createTool({
   inputSchema: z.strictObject({
     limit: z.number().int().min(1).max(100).optional(),
     pageToken: z.string().optional(),
-    before: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
-    after: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
+    ...dateRange,
     to: z.array(z.string()).optional(),
     subject: z.array(z.string()).optional(),
   }),

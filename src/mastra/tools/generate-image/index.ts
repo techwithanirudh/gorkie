@@ -1,8 +1,13 @@
 import { createTool } from '@mastra/core/tools';
+import type { E2BSandbox } from '@mastra/e2b';
+import { APICallError, type FilePart, generateText } from 'ai';
 import { z } from 'zod';
+import { image } from '../../config';
+import { readSandboxImage, viewableImageType } from '../../lib/media';
+import { images } from '../../providers';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
-import { requestImages } from './request';
+import { E2BFilesystem } from '../../workspace/filesystem';
 
 export const generateImageTool = createTool({
   id: 'generate_image',
@@ -89,3 +94,85 @@ export const generateImageTool = createTool({
     return { prompt, paths };
   },
 });
+
+async function requestImages({
+  abortSignal,
+  prompt,
+  referenceImages,
+  sandbox,
+}: {
+  abortSignal?: AbortSignal;
+  prompt: string;
+  referenceImages: string[];
+  sandbox: E2BSandbox;
+}): Promise<{ data: Buffer; mediaType: string }[]> {
+  const filesystem = new E2BFilesystem({ sandbox });
+  const references = await Promise.all(
+    referenceImages.map(async (path) =>
+      readSandboxImage({
+        maxBytes: image.maxEditBytes,
+        path: await filesystem.realpath(path),
+        sandbox,
+      })
+    )
+  );
+
+  const timeout = AbortSignal.timeout(image.requestTimeoutMs);
+  try {
+    const result = await generateText({
+      model: images.model,
+      maxRetries: 0,
+      abortSignal: abortSignal
+        ? AbortSignal.any([abortSignal, timeout])
+        : timeout,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            ...references.map(
+              ({ data, mediaType }): FilePart => ({
+                type: 'file',
+                data,
+                mediaType,
+              })
+            ),
+          ],
+        },
+      ],
+    });
+    const generated = result.files.flatMap((file) => {
+      const data = Buffer.from(file.uint8Array);
+      const mediaType = viewableImageType(data);
+      return mediaType ? [{ data, mediaType }] : [];
+    });
+    if (generated.length === 0) {
+      throw new Error(
+        `The image model returned no image${result.text ? `. It said: ${result.text.slice(0, 300)}` : '.'}`
+      );
+    }
+    return generated;
+  } catch (error) {
+    if (APICallError.isInstance(error)) {
+      if (
+        error.statusCode === 429 &&
+        error.responseBody?.includes('spending limit')
+      ) {
+        throw new Error(
+          'Hack Club image generation is blocked by its upstream spending limit. Do not retry or wait and retry. Tell the user the provider needs its spending limit restored before image generation can work.',
+          { cause: error }
+        );
+      }
+      if (
+        error.statusCode === 404 ||
+        error.responseBody?.includes('not a valid model ID')
+      ) {
+        throw new Error(
+          `Image model unavailable (${error.statusCode} for "${images.model.modelId}"). Do not retry, and do not wait and retry. Tell the user image generation is currently down.`,
+          { cause: error }
+        );
+      }
+    }
+    throw error;
+  }
+}

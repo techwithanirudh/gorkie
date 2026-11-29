@@ -40,7 +40,6 @@ export async function offerOptIn({
               id: 'opt_in_accept',
               label: 'i accept, opt me in',
               style: 'primary',
-              value: thread.id,
             }),
           ]),
         ],

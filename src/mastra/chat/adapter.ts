@@ -1,5 +1,6 @@
 import { SlackAdapter } from '@chat-adapter/slack';
 import type { PlanModel } from 'chat';
+import pLimit from 'p-limit';
 import { z } from 'zod';
 import { activityPlanMarkerSchema } from '../types/progress';
 import { withoutLeadingMentions } from './message';
@@ -33,8 +34,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     ReturnType<SlackAdapter['lookupUser']>
   >();
   private readonly unresolvedUntil = new Map<string, number>();
-  private activeLookups = 0;
-  private readonly waitingLookups: (() => void)[] = [];
+  private readonly lookupLimit = pLimit(4);
 
   protected override planToBlockKit(plan: PlanModel): unknown[] {
     if (!activityPlanMarkerSchema.safeParse(plan).success) {
@@ -58,12 +58,7 @@ export class SlackAgentAdapter extends SlackAdapter {
       return inFlight;
     }
 
-    const lookup = (async () => {
-      if (this.activeLookups >= 4) {
-        await new Promise<void>((resolve) => this.waitingLookups.push(resolve));
-      } else {
-        this.activeLookups++;
-      }
+    const lookup = this.lookupLimit(async () => {
       try {
         const user = await super.lookupUser(userId);
         if (user) {
@@ -74,14 +69,8 @@ export class SlackAgentAdapter extends SlackAdapter {
         return user;
       } finally {
         this.userLookups.delete(userId);
-        const next = this.waitingLookups.shift();
-        if (next) {
-          next();
-        } else {
-          this.activeLookups--;
-        }
       }
-    })();
+    });
 
     this.userLookups.set(userId, lookup);
     return lookup;

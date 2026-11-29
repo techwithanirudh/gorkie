@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { image } from '../config';
-import { viewableImageType } from '../lib/media';
+import { readSandboxImage } from '../lib/media';
 import { input, output } from '../types/tools/index';
 import { requireSandbox } from '../workspace';
 
@@ -41,29 +41,15 @@ export const viewImageTool = createTool({
   }),
   execute: async ({ path }, context) => {
     const sandbox = await requireSandbox(context.requestContext);
-    const stat = await sandbox.retryOnDead(() =>
-      sandbox.e2b.files.getInfo(path)
-    );
-    if (stat.size > image.maxViewBytes) {
-      throw new Error(
-        `${path} is ${Math.round(stat.size / 1_000_000)}MB, too large to view inline.`
-      );
-    }
-    const bytes = Buffer.from(
-      await sandbox.retryOnDead(() =>
-        sandbox.e2b.files.read(path, { format: 'bytes' })
-      )
-    );
-    const mediaType = viewableImageType(bytes);
-    if (!mediaType) {
-      throw new Error(
-        `${path} is not a viewable image (png, jpeg, gif, webp). Use read_file for other files.`
-      );
-    }
+    const { data, mediaType } = await readSandboxImage({
+      maxBytes: image.maxViewBytes,
+      path,
+      sandbox,
+    });
     return {
       path,
       mediaType,
-      data: bytes.toString('base64'),
+      data: data.toString('base64'),
     };
   },
 });

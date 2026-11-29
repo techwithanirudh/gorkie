@@ -5,19 +5,18 @@ import { listMCPServers } from '../../db/queries/mcps';
 import { getGitHubSettings, getInstructions } from '../../db/queries/settings';
 import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
-import { usage } from '../../lib/limits';
+import { limitResetNote, usage, usageLine } from '../../lib/limits';
 import { logger } from '../../lib/logger';
 import type { GitHubCredential } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
-import { heading, note } from './blocks';
+import { heading, note, section } from './blocks';
 import { githubBlocks } from './github';
-import { customInstructionsBlocks } from './instructions';
+import { customInstructionsBlocks } from './instructions/blocks';
 import { fitHome, type HomeSection } from './limit';
-import { mcpServersBlocks } from './mcp';
-import { scheduledTasksBlocks } from './scheduled-tasks';
-import { usageBlocks } from './usage';
+import { mcpServersBlocks } from './mcp/blocks';
+import { scheduledTasksBlocks } from './scheduled-tasks/blocks';
 
 async function settled<T>({
   label,
@@ -112,7 +111,18 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
         { type: 'divider' },
       ],
     },
-    ...(usageRows ? [usageBlocks(usageRows)] : []),
+    ...(usageRows
+      ? [
+          {
+            fixed: [
+              heading('Usage Limits'),
+              section(usageRows.map(usageLine).join('\n')),
+              note(limitResetNote),
+            ],
+            trailing: [{ type: 'divider' as const }],
+          },
+        ]
+      : []),
     customInstructionsBlocks(instructions),
     githubBlocks({
       credential,

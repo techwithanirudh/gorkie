@@ -1,4 +1,5 @@
 import { detectMediaType } from '@ai-sdk/provider-utils';
+import type { E2BSandbox } from '@mastra/e2b';
 
 const byteUnits = ['B', 'KB', 'MB', 'GB'];
 const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
@@ -22,4 +23,35 @@ export function viewableImageType(bytes: Uint8Array): string | undefined {
     ['image/gif', 'image/jpeg', 'image/png', 'image/webp'].includes(mediaType)
     ? mediaType
     : undefined;
+}
+
+export async function readSandboxImage({
+  maxBytes,
+  path,
+  sandbox,
+}: {
+  maxBytes: number;
+  path: string;
+  sandbox: E2BSandbox;
+}): Promise<{ data: Buffer; mediaType: string }> {
+  const { size } = await sandbox.retryOnDead(() =>
+    sandbox.e2b.files.getInfo(path)
+  );
+  if (size > maxBytes) {
+    throw new Error(
+      `${path} is ${formatBytes(size)}, over the ${formatBytes(maxBytes)} limit. Resize it first.`
+    );
+  }
+  const data = Buffer.from(
+    await sandbox.retryOnDead(() =>
+      sandbox.e2b.files.read(path, { format: 'bytes' })
+    )
+  );
+  const mediaType = viewableImageType(data);
+  if (!mediaType) {
+    throw new Error(
+      `${path} is not a png, jpeg, gif or webp image. Use read_file for other files.`
+    );
+  }
+  return { data, mediaType };
 }

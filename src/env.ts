@@ -20,9 +20,9 @@ export const env = createEnv({
       .enum(['development', 'production', 'test'])
       .default('development'),
 
-    // Injected by the Mastra CLI. `mastra dev` and `mastra start` each run with
-    // a cwd that is not the repo root. Not `MASTRA_PROJECT_ROOT`: the CLI sets
-    // that after .env loads and points it at `.mastra`.
+    // Set in .env: the Mastra CLI does not inject it, and `mastra dev` runs
+    // with a cwd that is not the repo root. Not `MASTRA_PROJECT_ROOT`: the CLI
+    // sets that after .env loads and points it at `.mastra`.
     PROJECT_ROOT: z.string().default(process.cwd()),
 
     HOST: z.string().default('127.0.0.1'),

@@ -42,7 +42,7 @@ import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
 import { agentModel, summarizer as summarizerModel } from '../providers';
-import { workspaceCodeModePrompt } from '../tools/code-mode/slack';
+import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
 import { deferredTools, orchestratorTools } from '../tools/toolsets';
 import { pauseSandbox, workspace } from '../workspace';
@@ -56,7 +56,10 @@ const orchestrator = new Agent({
   instructions: async ({ requestContext }) => {
     const messages = [
       ...instructions(),
-      { role: 'system' as const, content: await workspaceCodeModePrompt() },
+      {
+        role: 'system' as const,
+        content: await codeModeSystemPrompt({ files: true }),
+      },
     ];
     const { isDM, userId } = channelContext(requestContext);
     const github = await githubPrompt({
@@ -200,11 +203,6 @@ const orchestrator = new Agent({
   memory: new Memory({
     options: {
       lastMessages: 20,
-      generateTitle: {
-        model: summarizerModel[0].model,
-        instructions:
-          'Write a specific 3-6 word title in the conversation language. Preserve exact names, file paths, and technical terms. Return only the title, no quotes or trailing punctuation.',
-      },
       observationalMemory: {
         model: summarizerModel,
         activateAfterIdle: 'auto',

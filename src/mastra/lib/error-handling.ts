@@ -1,6 +1,5 @@
 import {
   isBadRequestError,
-  PrefillErrorHandler,
   StreamErrorRetryProcessor,
 } from '@mastra/core/processors';
 import { modelErrors } from '../observability/model-errors';
@@ -61,6 +60,5 @@ export function defaultErrorProcessors() {
         { match: isRateLimitError, maxRetries: 2, delayMs: 3000 },
       ],
     }),
-    new PrefillErrorHandler(),
   ];
 }
