@@ -14,7 +14,7 @@ import {
   usedSandbox,
   workspaceToolNames,
 } from '../workspace';
-import { runningJobs } from '../workspace/jobs';
+import { runningJobCount } from '../workspace/jobs';
 
 async function hasRunningBackgroundTask(
   requestContext: RequestContext
@@ -70,7 +70,7 @@ export const sandbox = {
     const { requestContext, messages } = args;
     if (
       requestContext &&
-      runningJobs(channelContext(requestContext).threadId) === 0 &&
+      runningJobCount(channelContext(requestContext).threadId) === 0 &&
       !(await hasRunningBackgroundTask(requestContext))
     ) {
       await pauseSandbox(requestContext);

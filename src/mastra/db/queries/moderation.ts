@@ -1,5 +1,5 @@
 import { desc, eq } from 'drizzle-orm';
-import type { ModerationEvent } from '../../types';
+import type { ModerationEvent, NewModerationEvent } from '../../types';
 import { db } from '../client';
 import { moderationEvents } from '../schema';
 
@@ -29,34 +29,12 @@ export async function activeBans(): Promise<ModerationEvent[]> {
   return rows.filter(isLive);
 }
 
-export async function recordDecision({
-  action,
-  userId,
-  actorId,
-  reason,
-  createdAt,
-  expiresAt,
-}: {
-  action: ModerationEvent['action'];
-  userId: string;
-  actorId: string;
-  reason?: string;
-  createdAt: Date;
-  expiresAt?: Date;
-}): Promise<ModerationEvent> {
-  const [event] = await db
-    .insert(moderationEvents)
-    .values({
-      action,
-      userId,
-      actorId,
-      reason: reason ?? null,
-      createdAt,
-      expiresAt: expiresAt ?? null,
-    })
-    .returning();
+export async function recordDecision(
+  row: NewModerationEvent
+): Promise<ModerationEvent> {
+  const [event] = await db.insert(moderationEvents).values(row).returning();
   if (!event) {
-    throw new Error(`Could not record the ${action}.`);
+    throw new Error(`Could not record the ${row.action}.`);
   }
   return event;
 }

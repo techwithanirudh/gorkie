@@ -1,7 +1,7 @@
 import { Modal, TextInput } from 'chat';
 import { getInstructions, setInstructions } from '../../../db/queries/settings';
 import { chat } from '../../instance';
-import { guarded } from '../../moderation/gate';
+import { ignoringBannedUsers } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids } from './ids';
 
@@ -10,7 +10,7 @@ export function registerCustomInstructions(): void {
 
   bot.onAction(
     ids.edit,
-    guarded(async (event) => {
+    ignoringBannedUsers(async (event) => {
       const instructions = await getInstructions(event.user.userId);
       await event.openModal(
         Modal({
@@ -35,7 +35,7 @@ export function registerCustomInstructions(): void {
 
   bot.onAction(
     ids.clear,
-    guarded(async (event) => {
+    ignoringBannedUsers(async (event) => {
       await setInstructions({
         userId: event.user.userId,
         instructions: undefined,
@@ -46,7 +46,7 @@ export function registerCustomInstructions(): void {
 
   bot.onModalSubmit(
     ids.modal,
-    guarded(async (event) => {
+    ignoringBannedUsers(async (event) => {
       const instructions = event.values.instructions?.trim();
       await setInstructions({
         userId: event.user.userId,

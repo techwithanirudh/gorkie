@@ -5,7 +5,7 @@ import type {
 import { formatDuration, intervalToDuration } from 'date-fns';
 import { z } from 'zod';
 import { slack } from '../chat/client';
-import { stoppedByUser } from '../chat/commands/stop';
+import { wasStoppedByUser } from '../chat/commands/stop';
 import { feedbackBlock } from '../chat/feedback';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
@@ -48,7 +48,7 @@ export const turnFooter = {
       const { steps } = args.result;
       const endedOnPurpose =
         args.result.finishReason === 'aborted' ||
-        (await stoppedByUser({
+        (await wasStoppedByUser({
           since: startTime ?? Date.now(),
           threadId,
         })) ||

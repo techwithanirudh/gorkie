@@ -294,14 +294,86 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
+
+- [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
+  fetches the Chat SDK user, builds `` `${name} [gorkie]`.slice(0, 80) ``, sets
+  the icon, posts and disables unfurls. `deliver` (used by
+  `tools/slack/post-message.ts`, which no longer fetches the user itself and
+  passes `fallbackName`) and `sendFollowUp` in `chat/handlers.ts` both use it.
+  The follow-up passes no blocks, so it still has no "Sent by" line and no
+  Report button, and still does not join on `not_in_channel`. On
+  `not_in_channel` retry, `deliver` now looks the user up a second time; that
+  path is rare.
+- [x] Subagent names: `subagentToolNames` and `subagentStepPrefix` in
+  `types/progress.ts`, used by `processors/progress.ts`, `chat/activity.ts`
+  and `chat/status/index.ts` (which strips `${agent}_` with a `find` instead
+  of a regex). The `/^(phase|subagent|job|working-model)-/` id filter in
+  `activity.ts` was left as is: it lists every step kind, not just subagents.
+- [x] `processors/progress.ts`: one `newPhase` builder for the phase and
+  subagent rows, one `endTurn` for the cleanup that `processOutputStream`
+  (finish/error/abort) and `processOutputResult` both ran.
+- [x] Moderation: `moderatorsOnly` in `chat/moderation/cards.ts` replaces
+  three copies of the text; `listBans` uses `formatBanExpiry` for the
+  permanent case; `recordDecision` in `db/queries/moderation.ts` takes
+  `NewModerationEvent` (a `Pick` of `moderationEvents.$inferInsert`, in
+  `types/moderation.ts`) and inserts it as is, so an omitted `reason` or
+  `expiresAt` is NULL as before; `recordModeration` takes `ModerationAction`.
+- [x] `formatDuration` and `sentenceCase` in `lib/utils.ts` (no imports of
+  its own, so no cycle) replace `elapsed` in `chat/activity.ts`, `resetsIn`'s
+  formatting in `lib/limits.ts`, and the capitalisers in `activity.ts`,
+  `approval-card.ts` and `limits.ts`. `formatDuration` uses `pretty-ms`
+  (10.0.0) on whole seconds with `secondsDecimalDigits: 0`. Output differs
+  from before in three ways: zero units are dropped ("1m" not "1m 0s",
+  "1h" not "1h 0m"); spans over an hour use hours and days ("1h 15m 5s" not
+  "75m 5s", "1d 1h" not "25h 0m"); a sub-second span is still "0s" because
+  the helper special-cases it (pretty-ms would print "0ms").
+- [x] `isChannelMember` (`chat/send.ts`) and `refreshAllowlist`
+  (`lib/allowed-users.ts`) use `slack.webClient.paginate('conversations.members')`,
+  parsing each page with `membersPageSchema` (`types/channel.ts`).
+  `isChannelMember` keeps `send.maxMemberPages` as a break; the allowlist had
+  no cap and still has none.
+- [x] `chat/activity.ts` polls with `setTimeout` from `node:timers/promises`.
+  `get-slack-file.ts` uses `signal?.throwIfAborted()`; the old "File download
+  aborted." text was not matched anywhere, and an aborted run's tool error is
+  not shown.
+- [x] `search-slack.ts` visibility lookups run through `p-limit` (7.3.3,
+  concurrency 4) instead of sequential batches of 4. One difference: when a
+  lookup throws, the queued lookups still run (the batches stopped at the
+  failing batch); the result is the same rejection.
+- [x] Moves: `chat/moderation/ids.ts` folded into `chat/moderation/cards.ts`;
+  `chat/target.ts` (it held only the schema and type) moved to
+  `types/target.ts`; the `Job` interface moved from `workspace/jobs.ts` to
+  `types/jobs.ts`.
+- [x] Renames: `until`→`formatBanExpiry`, `decide`→`recordModeration`,
+  `guarded`→`ignoringBannedUsers`, `moderate`→`moderationCommand`,
+  `banned`→`isBan`, `overLimit`→`limitRefusal`,
+  `stoppedByUser`→`wasStoppedByUser`, `runningJobs`→`runningJobCount`,
+  `handledBeforeTurn`→`consumedWithoutTurn`, `keepStatus`→`restoreLiveStatus`,
+  `task`→`taskUpdate`, `clean`/`labelOf`→`sanitizeLabel`/`displaySummary`,
+  `readable`/`shown`→`humanizeName`/`clipValue`, `refusal`→`sendRefusalError`,
+  `toOutput`/`lookupVisibility`→`readableResults`/`readableChannelId`,
+  `render` (`chat/gate.ts`)→`transcriptLine`.
+- [x] get_user returns avatarUrl (Chat SDK avatar, else image_512/image_192);
+  profile cache key bumped to v4 so cached profiles pick it up.
+- [ ] `ms` for ban length parsing in `types/moderation.ts`: not done. The
+  latest stable `ms` (2.1.3) ships no types, so it needs `@types/ms` as well,
+  and only the 3.0 prerelease ships its own. Ban lengths still parse with the
+  hand-written unit table.
+- [ ] `package.json` and `bun.lock` (adding `pretty-ms` and `p-limit`) will be
+  merged with the pending Mastra 1.86 bump branch afterwards.
+
 Status, bare pings and footer timing (2026-11-29):
 
-- [x] "is thinking…" is set as soon as a mention or DM reaches its handler
-  (`showThinking` in `chat/handlers.ts`), before the ban, opt-in and usage
-  checks, which are database reads; it is cleared when one of them refuses
-  the message, and skipped for `!` commands and when a turn is already
-  running. The 500ms batching window still comes first; Chat SDK calls the
-  handler only after it.
+- [x] Early "is thinking…": built and reverted. It was set as soon as a
+  mention or DM reached its handler (`showThinking` in `chat/handlers.ts`),
+  before the ban, opt-in and usage checks, and cleared when one of them
+  refused the message; skipped for `!` commands and when a turn was already
+  running. Reverted so the status appears only after those checks pass: it
+  is set again only inside `runTurn`, and a refused message never shows a
+  status that is then cleared. `showThinking` and the `rawText` and
+  `withoutLeadingMentions` imports are gone from `chat/handlers.ts`. Do not
+  re-add it without deciding that trade-off first.
 - [x] Bare pings. A channel mention with no request of its own (empty, `^`,
   "see above", "this", punctuation) gets a line in `chat/history.ts` telling
   the model to answer that person's latest unanswered message, or reply with

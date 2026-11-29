@@ -9,7 +9,7 @@ import { input, output } from '../../types/tools/index';
 export const getUserTool = createTool({
   id: 'get_user',
   description:
-    "Look up one Slack user's profile by raw user id, such as U0123ABCD. Returns names, pronouns, timezone, title, status, and custom profile fields, plus the email address when it is the person asking. Use search_slack instead when you only know the person's name.",
+    "Look up one Slack user's profile by raw user id, such as U0123ABCD. Returns names, pronouns, timezone, title, status, and custom profile fields, a profile picture URL, plus the email address when it is the person asking. Use search_slack instead when you only know the person's name.",
   inputSchema: input({
     userId: z.string().min(1).describe('Slack user id, e.g. U123ABC'),
   }),
@@ -24,6 +24,7 @@ export const getUserTool = createTool({
     timezoneLabel: z.string().optional(),
     fields: z.array(z.object({ label: z.string(), value: z.string() })),
     email: z.string().optional(),
+    avatarUrl: z.string().optional(),
   }),
   transform: {
     display: {
@@ -53,6 +54,7 @@ export const getUserTool = createTool({
       timezoneLabel: profile.timezoneLabel,
       fields: profile.fields,
       email: isRequester ? profile.email : undefined,
+      avatarUrl: profile.avatarUrl,
     };
   },
 });

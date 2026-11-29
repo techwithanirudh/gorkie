@@ -6,9 +6,9 @@ import {
   slackUserIdSchema,
 } from '../../types';
 import { slack } from '../client';
-import { until } from './cards';
+import { formatBanExpiry, moderatorsOnly } from './cards';
 import { isModerator } from './gate';
-import { decide } from './index';
+import { recordModeration } from './index';
 
 // Slack adds the |name when the text was escaped, as it does with should_escape.
 const target = /^<@([^|>]+)(?:\|[^>]*)?>\s*(.*)$/s;
@@ -26,20 +26,18 @@ async function listBans(): Promise<string> {
   return bans
     .map(
       ({ userId, expiresAt, reason }) =>
-        `• <@${userId}>, ${expiresAt ? `until ${until(expiresAt)}` : 'permanent'}${reason ? `: ${reason}` : ''}`
+        `• <@${userId}>, ${expiresAt ? 'until ' : ''}${formatBanExpiry(expiresAt)}${reason ? `: ${reason}` : ''}`
     )
     .join('\n');
 }
 
 export const bans: SharedCommand = async ({ userId }) =>
-  isModerator(userId)
-    ? `*Active bans*\n${await listBans()}`
-    : 'Only Gorkie moderators can do that.';
+  isModerator(userId) ? `*Active bans*\n${await listBans()}` : moderatorsOnly;
 
-function moderate(action: ModerationAction): SharedCommand {
+function moderationCommand(action: ModerationAction): SharedCommand {
   return async ({ args, prefix, userId: actorId }) => {
     if (!isModerator(actorId)) {
-      return 'Only Gorkie moderators can do that.';
+      return moderatorsOnly;
     }
     const [, mention, rest = ''] = args.match(target) ?? [];
     const userId = slackUserIdSchema.safeParse(mention).data;
@@ -56,7 +54,7 @@ function moderate(action: ModerationAction): SharedCommand {
       return "Gorkie can't ban itself.";
     }
     if (action === 'unban') {
-      await decide({
+      await recordModeration({
         action,
         actorId,
         userId,
@@ -72,7 +70,7 @@ function moderate(action: ModerationAction): SharedCommand {
     const reason = (parsed.success ? words : [first, ...words])
       .join(' ')
       .trim();
-    await decide({
+    await recordModeration({
       action,
       actorId,
       userId,
@@ -83,5 +81,5 @@ function moderate(action: ModerationAction): SharedCommand {
   };
 }
 
-export const ban = moderate('ban');
-export const unban = moderate('unban');
+export const ban = moderationCommand('ban');
+export const unban = moderationCommand('unban');

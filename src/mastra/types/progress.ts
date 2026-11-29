@@ -53,3 +53,7 @@ export const activityPlanMarkerSchema = z.object({
 });
 
 export type ActivityTask = z.infer<typeof activityTaskSchema>;
+
+export const subagentToolNames = ['agent-research', 'agent-explore'];
+
+export const subagentStepPrefix = 'subagent-';

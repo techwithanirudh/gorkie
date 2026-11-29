@@ -1,12 +1,6 @@
 import type { ProcessHandle } from '@mastra/core/workspace';
 import { logger } from '../lib/logger';
-
-interface Job {
-  description: string;
-  done: Promise<boolean>;
-  handle: ProcessHandle;
-  startedAt: number;
-}
+import type { Job } from '../types/jobs';
 
 const jobs = new Map<string, Map<string, Job>>();
 
@@ -44,7 +38,7 @@ export function threadJobs(threadId: string): Job[] {
   return [...(jobs.get(threadId)?.values() ?? [])];
 }
 
-export function runningJobs(threadId: string | undefined): number {
+export function runningJobCount(threadId: string | undefined): number {
   return threadId ? (jobs.get(threadId)?.size ?? 0) : 0;
 }
 

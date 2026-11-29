@@ -12,12 +12,6 @@ import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { downloadEmoji } from './emoji';
 import { assertReadableResource, assertSlackFileHost } from './utils';
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new Error('File download aborted.');
-  }
-}
-
 export const getSlackFileTool = createTool({
   id: 'get_slack_file',
   description:
@@ -113,7 +107,7 @@ export const getSlackFileTool = createTool({
         body.pipeThrough(
           new TransformStream<Uint8Array, Uint8Array>({
             transform(chunk, controller) {
-              throwIfAborted(context.abortSignal);
+              context.abortSignal?.throwIfAborted();
               downloaded += chunk.byteLength;
               controller.enqueue(chunk);
             },
@@ -121,7 +115,7 @@ export const getSlackFileTool = createTool({
         ),
         { signal: context.abortSignal, useOctetStream: true }
       );
-      throwIfAborted(context.abortSignal);
+      context.abortSignal?.throwIfAborted();
       return downloaded;
     };
     const commitDownload = async () => {

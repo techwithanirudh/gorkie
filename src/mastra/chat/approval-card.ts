@@ -1,15 +1,17 @@
 import { Actions, Button, Card, CardText, Field, Fields } from 'chat';
+import { sentenceCase } from '../lib/utils';
 import { neutralizeBroadcasts } from './message';
 
-function readable(name: string): string {
-  const words = name
-    .replace(/[_-]+/g, ' ')
-    .replace(/\bgithub\b/gi, 'GitHub')
-    .trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+function humanizeName(name: string): string {
+  return sentenceCase(
+    name
+      .replace(/[_-]+/g, ' ')
+      .replace(/\bgithub\b/gi, 'GitHub')
+      .trim()
+  );
 }
 
-function shown(value: unknown): string {
+function clipValue(value: unknown): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   const clipped = text.length > 300 ? `${text.slice(0, 300)}…` : text;
   return neutralizeBroadcasts(clipped);
@@ -35,7 +37,7 @@ export function approvalCard({
         )
       : [];
   return Card({
-    title: `Approve: ${readable(displayName)}`,
+    title: `Approve: ${humanizeName(displayName)}`,
     children: [
       CardText(
         decision ??
@@ -47,7 +49,7 @@ export function approvalCard({
               entries
                 .slice(0, 10)
                 .map(([key, value]) =>
-                  Field({ label: readable(key), value: shown(value) })
+                  Field({ label: humanizeName(key), value: clipValue(value) })
                 )
             ),
           ]

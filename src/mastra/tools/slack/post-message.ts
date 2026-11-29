@@ -4,7 +4,6 @@ import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
-import { type Target, targetSchema } from '../../chat/target';
 import { limits, limitWindowHours } from '../../config';
 import { readUsage, refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
@@ -12,6 +11,7 @@ import { parseSlackId, rawId } from '../../lib/ids';
 import { assertWithinLimit } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
+import { type Target, targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
 
 function destinationOf(target: Target) {
@@ -187,20 +187,12 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       kind: 'send',
       requestContext: context?.requestContext,
     });
-    const requester = await chat()
-      .getUser(requesterId)
-      .catch(() => null);
     const link = await deliver({
-      avatarUrl: requester?.avatarUrl,
       channel,
+      fallbackName: ctx.userName || 'someone',
       message: text,
       requesterId,
       threadTs: destination.threadTs,
-      username:
-        `${requester?.userName || ctx.userName || 'someone'} [gorkie]`.slice(
-          0,
-          80
-        ),
     }).catch(async (error: unknown) => {
       await refundUsage({ kind: 'send', userId: requesterId });
       throw error;

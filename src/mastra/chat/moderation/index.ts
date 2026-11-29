@@ -10,23 +10,31 @@ import {
 } from '../../db/queries/moderation';
 import { chatChannelId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
-import { type ModerationEvent, slackUserIdSchema } from '../../types';
+import {
+  type ModerationAction,
+  type ModerationEvent,
+  slackUserIdSchema,
+} from '../../types';
 import { publishHome } from '../app-home/view';
 import { slack } from '../client';
 import { chat } from '../instance';
 import { notify } from '../notify';
-import { decisionCard, reportCard } from './cards';
-import { guarded, isModerator } from './gate';
-import { moderationIds } from './ids';
+import {
+  decisionCard,
+  moderationIds,
+  moderatorsOnly,
+  reportCard,
+} from './cards';
+import { ignoringBannedUsers, isModerator } from './gate';
 
-export async function decide({
+export async function recordModeration({
   action,
   actorId,
   userId,
   duration,
   reason,
 }: {
-  action: ModerationEvent['action'];
+  action: ModerationAction;
   actorId: string;
   userId: string;
   duration?: Duration;
@@ -121,7 +129,7 @@ async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
   if (!isModerator(event.user.userId)) {
     await notify({
       messageId: event.messageId,
-      text: 'Only Gorkie moderators can do that.',
+      text: moderatorsOnly,
       thread: event.thread,
       user: event.user,
     });
@@ -134,7 +142,7 @@ async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
   const active = await activeBan(ban.userId);
   let closed = 'Already lifted or expired.';
   if (active?.id === ban.id) {
-    await decide({
+    await recordModeration({
       action: 'unban',
       actorId: event.user.userId,
       userId: ban.userId,
@@ -156,7 +164,7 @@ async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
 }
 
 export function registerModeration(): void {
-  chat().onAction(moderationIds.report, guarded(onReport));
+  chat().onAction(moderationIds.report, ignoringBannedUsers(onReport));
 
   chat().onAction(moderationIds.unban, liftBanIfStillLive);
 }

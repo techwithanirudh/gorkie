@@ -15,6 +15,8 @@ import {
   type ActivityTask,
   activitySchema,
   delegationActivitySchema,
+  subagentStepPrefix,
+  subagentToolNames,
 } from '../types/progress';
 import { statusUpdateInputSchema } from '../types/tools/status-update';
 
@@ -47,7 +49,39 @@ function delegationTitle({ agent, args }: { agent: string; args: unknown }) {
   return named ? `${agent}: ${named}` : agent;
 }
 
-function task({ phase, calls }: { phase: Phase; calls: Turn['calls'] }) {
+function newPhase({
+  automatic,
+  id,
+  title,
+}: {
+  automatic: boolean;
+  id: string;
+  title: string;
+}): Phase {
+  return {
+    id,
+    title,
+    automatic,
+    current: true,
+    error: false,
+    actions: [],
+    startedAt: Date.now(),
+  };
+}
+
+function endTurn({
+  state,
+  threadId,
+}: {
+  state: object;
+  threadId: string | undefined;
+}): void {
+  turns.delete(state);
+  liveStatus.delete(threadId ?? '');
+  runContexts.delete(threadId ?? '');
+}
+
+function taskUpdate({ phase, calls }: { phase: Phase; calls: Turn['calls'] }) {
   let status: ActivityTask['status'] = 'complete';
   if (phase.error) {
     status = 'error';
@@ -82,7 +116,7 @@ export const progress = {
       startedAt: Date.now(),
     };
     turns.set(state, turn);
-    const chunks: ReturnType<typeof task>[] = [];
+    const chunks: ReturnType<typeof taskUpdate>[] = [];
     const current = (): Phase | undefined => turn.phases.at(-1);
     const advance = ({
       title,
@@ -98,12 +132,12 @@ export const progress = {
       if (previous?.automatic && !automatic && !turn.replied) {
         previous.title = title;
         previous.automatic = false;
-        chunks.push(task({ phase: previous, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase: previous, calls: turn.calls }));
         return previous;
       }
       if (previous) {
         previous.current = false;
-        chunks.push(task({ phase: previous, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase: previous, calls: turn.calls }));
       }
       if (turn.phases.length >= config.maxPhases && previous) {
         previous.title = title;
@@ -111,20 +145,16 @@ export const progress = {
         previous.current = true;
         previous.actions = [];
         previous.startedAt = Date.now();
-        chunks.push(task({ phase: previous, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase: previous, calls: turn.calls }));
         return previous;
       }
-      const phase: Phase = {
+      const phase = newPhase({
+        automatic,
         id: `phase-${turn.phases.length + 1}`,
         title,
-        automatic,
-        current: true,
-        error: false,
-        actions: [],
-        startedAt: Date.now(),
-      };
+      });
       turn.phases.push(phase);
-      chunks.push(task({ phase, calls: turn.calls }));
+      chunks.push(taskUpdate({ phase, calls: turn.calls }));
       return phase;
     };
     const delegation = delegationActivitySchema.safeParse(
@@ -135,21 +165,17 @@ export const progress = {
       : undefined;
     if (part.type === 'tool-call') {
       const { toolName, toolCallId } = part.payload;
-      if (/^agent-(research|explore)$/.test(toolName)) {
+      if (subagentToolNames.includes(toolName)) {
         if (!turn.delegations.has(toolCallId)) {
           const agent = toolName.slice('agent-'.length);
-          const phase: Phase = {
-            id: `subagent-${toolCallId}`,
-            title: delegationTitle({ agent, args: part.payload.args }),
+          const phase = newPhase({
             automatic: false,
-            current: true,
-            error: false,
-            actions: [],
-            startedAt: Date.now(),
-          };
+            id: `${subagentStepPrefix}${toolCallId}`,
+            title: delegationTitle({ agent, args: part.payload.args }),
+          });
           turn.delegations.set(toolCallId, phase);
           turn.calls.set(toolCallId, phase);
-          chunks.push(task({ phase, calls: turn.calls }));
+          chunks.push(taskUpdate({ phase, calls: turn.calls }));
         }
       } else if (toolName === 'status_update') {
         const parsed = statusUpdateInputSchema.safeParse(part.payload.args);
@@ -179,7 +205,7 @@ export const progress = {
         if (!turn.calls.has(toolCallId)) {
           turn.calls.set(toolCallId, phase);
           phase.actions = addAction({ actions: phase.actions, label });
-          chunks.push(task({ phase, calls: turn.calls }));
+          chunks.push(taskUpdate({ phase, calls: turn.calls }));
         }
       }
     }
@@ -192,7 +218,7 @@ export const progress = {
           current() ??
           advance({ title: label, automatic: true });
         phase.actions = addAction({ actions: phase.actions, label });
-        chunks.push(task({ phase, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase, calls: turn.calls }));
       }
     }
     if (part.type === 'tool-result' || part.type === 'tool-error') {
@@ -227,7 +253,7 @@ export const progress = {
             }
           }
         }
-        chunks.push(task({ phase, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase, calls: turn.calls }));
       }
     }
     if (part.type === 'tool-call-approval') {
@@ -244,15 +270,13 @@ export const progress = {
       turn.calls.clear();
       for (const phase of [...turn.phases, ...turn.delegations.values()]) {
         phase.current = false;
-        chunks.push(task({ phase, calls: turn.calls }));
+        chunks.push(taskUpdate({ phase, calls: turn.calls }));
       }
     }
     const { threadId } = channelContext(requestContext);
     const status = current()?.title || 'working';
     if (['finish', 'error', 'abort'].includes(part.type)) {
-      turns.delete(state);
-      liveStatus.delete(threadId ?? '');
-      runContexts.delete(threadId ?? '');
+      endTurn({ state, threadId });
     } else if (threadId) {
       liveStatus.set(threadId, statusText(status));
       if (requestContext) {
@@ -275,10 +299,7 @@ export const progress = {
     });
   },
   processOutputResult({ messages, requestContext, state }) {
-    turns.delete(state);
-    const { threadId } = channelContext(requestContext);
-    liveStatus.delete(threadId ?? '');
-    runContexts.delete(threadId ?? '');
+    endTurn({ state, threadId: channelContext(requestContext).threadId });
     return Promise.resolve(messages);
   },
 } satisfies Processor<'progress'>;

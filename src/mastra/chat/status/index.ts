@@ -4,7 +4,7 @@ import type { RequestContext } from '@mastra/core/request-context';
 import type { ToolPayloadTransformFunction } from '@mastra/core/tools';
 import { z } from 'zod';
 import { activity as config } from '../../config';
-import { activitySchema } from '../../types/progress';
+import { activitySchema, subagentToolNames } from '../../types/progress';
 
 const transformSchema = z.looseObject({
   transform: z
@@ -77,7 +77,7 @@ const fallbackArgs = z.looseObject({
 });
 const repeatedAction = /^(.*) ×(\d+)$/;
 
-function clean(text: string): string {
+function sanitizeLabel(text: string): string {
   return text
     .replace(/[\p{Cc}<>`*|]/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -96,39 +96,48 @@ function fallbackLabel({
   title?: string;
   toolName: string;
 }): string | null {
-  const name = toolName.replace(/^agent-(?:research|explore)_/, '');
+  const owner = subagentToolNames.find((agent) =>
+    toolName.startsWith(`${agent}_`)
+  );
+  const name = owner ? toolName.slice(owner.length + 1) : toolName;
   if (name === 'ask_user') {
     return null;
   }
   const parsed = fallbackArgs.safeParse(args).data;
   if (parsed?.description) {
-    return clean(parsed.description);
+    return sanitizeLabel(parsed.description);
   }
   // Mastra's workspace skill tools carry no display transform of their own.
   if (name === 'skill' && parsed?.name) {
-    return clean(`using the ${parsed.name} skill`);
+    return sanitizeLabel(`using the ${parsed.name} skill`);
   }
   if (name === 'skill_read' && parsed?.skillName) {
-    return clean(
+    return sanitizeLabel(
       `reading the ${parsed.skillName} skill${parsed.path ? `: ${posix.basename(parsed.path)}` : ''}`
     );
   }
   if (name === 'skill_search') {
-    return clean(`searching skills${parsed?.query ? `: ${parsed.query}` : ''}`);
+    return sanitizeLabel(
+      `searching skills${parsed?.query ? `: ${parsed.query}` : ''}`
+    );
   }
   const readable = (title ?? name.replace(/^mastra_workspace_/, ''))
     .replace(/[_-]+/g, ' ')
     .trim();
   const target = parsed?.path ? posix.basename(parsed.path) : '';
-  return clean(`${readable}${target && target !== '.' ? ` ${target}` : ''}`);
+  return sanitizeLabel(
+    `${readable}${target && target !== '.' ? ` ${target}` : ''}`
+  );
 }
 
-function labelOf(transformed: unknown): string | null | undefined {
+function displaySummary(transformed: unknown): string | null | undefined {
   const parsed = labelSchema.safeParse(transformed);
   if (!parsed.success) {
     return;
   }
-  return parsed.data.summary === null ? null : clean(parsed.data.summary);
+  return parsed.data.summary === null
+    ? null
+    : sanitizeLabel(parsed.data.summary);
 }
 
 // Mastra attaches a tool's display transform to a later copy of the call
@@ -147,7 +156,7 @@ export async function toolLabel({
 }): Promise<string | null> {
   const input = transformSchema.safeParse(tool).data?.transform?.display?.input;
   const label = input
-    ? labelOf(
+    ? displaySummary(
         await input({
           target: 'display',
           phase: 'input-available',

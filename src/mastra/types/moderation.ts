@@ -40,6 +40,11 @@ export const banDurationSchema = z.union([
 
 export type ModerationEvent = typeof moderationEvents.$inferSelect;
 
+export type NewModerationEvent = Pick<
+  typeof moderationEvents.$inferInsert,
+  'action' | 'actorId' | 'createdAt' | 'expiresAt' | 'reason' | 'userId'
+>;
+
 export type BanStatus =
   | { status: 'banned'; ban: ModerationEvent }
   | { status: 'clear' | 'lookup-failed' };

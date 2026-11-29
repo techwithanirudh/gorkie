@@ -18,7 +18,7 @@ export async function banStatus(userId: string): Promise<BanStatus> {
   }
 }
 
-export function guarded<Event extends { user: Author }, Result>(
+export function ignoringBannedUsers<Event extends { user: Author }, Result>(
   handler: (event: Event) => Promise<Result> | Result
 ) {
   return async (event: Event): Promise<Result | undefined> => {

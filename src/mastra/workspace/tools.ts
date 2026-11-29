@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { sandbox as config } from '../config';
 import { channelContext } from '../lib/context';
 import { requireSandbox, workspace } from './index';
-import { runningJobs, trackJob } from './jobs';
+import { runningJobCount, trackJob } from './jobs';
 import { EXECUTE_COMMAND, GET_PROCESS_OUTPUT } from './tool-names';
 
 type WorkspaceTools = Awaited<ReturnType<typeof createWorkspaceTools>>;
@@ -38,7 +38,7 @@ function runWithAutoBackground({
       throw new Error('Commands need a live thread.');
     }
     const { threadId } = channelContext(requestContext);
-    if (runningJobs(threadId) >= config.maxJobs) {
+    if (runningJobCount(threadId) >= config.maxJobs) {
       throw new Error(
         `This thread already has ${config.maxJobs} commands running. Check them with get_process_output or stop one with kill_process first.`
       );

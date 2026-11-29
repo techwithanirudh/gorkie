@@ -1,13 +1,16 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDisplayFn } from '@mastra/core/channels';
 import type { Adapter, PlanModel, PlanModelTask, Thread } from 'chat';
 import { z } from 'zod';
 import { backgroundTasks, activity as config } from '../config';
 import { logger } from '../lib/logger';
+import { formatDuration, sentenceCase } from '../lib/utils';
 import {
   type ActivityOutcome,
   activityEndSchema,
   activityPlanSchema,
   activityTaskSchema,
+  subagentStepPrefix,
 } from '../types/progress';
 import { threadJobs } from '../workspace/jobs';
 import { approvalCard } from './approval-card';
@@ -19,19 +22,6 @@ interface Step extends PlanModelTask {
   completedAt?: number;
   startedAt: number;
 }
-
-function elapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return seconds < 60
-    ? `${seconds}s`
-    : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
-function sentenceCase(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-const delegatedStepPrefix = 'subagent-';
 
 const taskChunkSchema = z.looseObject({
   type: z.string(),
@@ -72,7 +62,7 @@ async function followTask({
   step: Step;
 }): Promise<TaskEnd> {
   const manager = getMastra().backgroundTaskManager;
-  const toolCallId = step.id.slice(delegatedStepPrefix.length);
+  const toolCallId = step.id.slice(subagentStepPrefix.length);
   const { tasks } = (await manager?.listTasks({ toolCallId })) ?? { tasks: [] };
   const [task] = tasks;
   if (!(manager && task)) {
@@ -122,9 +112,7 @@ async function followTask({
   let status: string = task.status;
   while (!(isTaskEnd(status) || signal.aborted)) {
     // biome-ignore lint/performance/noAwaitInLoops: this polls until the task ends
-    await new Promise((resolve) => {
-      setTimeout(resolve, config.taskPollMs);
-    });
+    await sleep(config.taskPollMs);
     status = (await manager.getTask(task.id))?.status ?? 'failed';
   }
   controller.abort();
@@ -241,7 +229,7 @@ async function showActivity({
   let reply: ReturnType<typeof answerStream> | undefined;
   const hasDetails = () =>
     [...steps.values()].some(
-      (step) => step.id.startsWith(delegatedStepPrefix) || Boolean(step.details)
+      (step) => step.id.startsWith(subagentStepPrefix) || Boolean(step.details)
     );
 
   // Durations show only once something ends. A running count would need an edit
@@ -249,7 +237,7 @@ async function showActivity({
   const withTime = (text: string, from: number, to: number | undefined) =>
     to === undefined
       ? sentenceCase(text)
-      : `${sentenceCase(text)} · ${elapsed(to - from)}`;
+      : `${sentenceCase(text)} · ${formatDuration(to - from)}`;
   const render = async () => {
     const model: PlanModel & { gorkieActivity: true } = {
       title: withTime(title, startedAt, completedAt),
@@ -350,7 +338,7 @@ async function showActivity({
   };
   const followDelegations = () => {
     const delegated = [...steps.values()].filter(({ id }) =>
-      id.startsWith(delegatedStepPrefix)
+      id.startsWith(subagentStepPrefix)
     );
     title = 'Working';
     completedAt = undefined;

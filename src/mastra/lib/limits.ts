@@ -3,6 +3,7 @@ import { limits, limitWindowHours } from '../config';
 import { addUsage, readUsage } from '../db/queries/usage';
 import type { LimitKind } from '../types';
 import { channelContext } from './context';
+import { formatDuration, sentenceCase } from './utils';
 
 function resetsIn(windowStart: Date): string {
   const minutes = Math.max(
@@ -12,12 +13,10 @@ function resetsIn(windowStart: Date): string {
         60_000
     )
   );
-  return minutes < 60
-    ? `${minutes}m`
-    : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return formatDuration(minutes * 60_000);
 }
 
-export async function overLimit({
+export async function limitRefusal({
   kind,
   userId,
 }: {
@@ -53,7 +52,7 @@ export function usageLine({
 }): string {
   const filled = Math.min(10, Math.round((used / max) * 10));
   const bar = `${'█'.repeat(filled)}${'░'.repeat(10 - filled)}`;
-  const line = `\`${bar}\`  ${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${compact.format(used)} of ${compact.format(max)}`;
+  const line = `\`${bar}\`  ${sentenceCase(noun)}: ${compact.format(used)} of ${compact.format(max)}`;
   return resets ? `${line}, resets in ${resets}` : line;
 }
 
@@ -81,7 +80,7 @@ export async function assertWithinLimit({
   if (!userId) {
     return;
   }
-  const message = await overLimit({ kind, userId });
+  const message = await limitRefusal({ kind, userId });
   if (message) {
     throw new Error(message);
   }

@@ -56,6 +56,8 @@
     "exa-js": "^2.16.3",
     "ipaddr.js": "^2.5.0",
     "mime-types": "^3.0.2",
+    "p-limit": "7.3.3",
+    "pretty-ms": "10.0.0",
     "zod": "^4"
   },
   "devDependencies": {

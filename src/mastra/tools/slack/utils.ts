@@ -2,12 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
-import type { Target } from '../../chat/target';
 import { activity as activityConfig } from '../../config';
 import { chatChannelId, parseSlackId, rawId, threadIdOf } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
+import type { Target } from '../../types/target';
 
 const notReadable =
   'Reading DMs, private channels, or external conversations is not allowed.';

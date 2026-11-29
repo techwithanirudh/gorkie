@@ -6,7 +6,7 @@ import { banStatus } from './chat/moderation/gate';
 import { isChannelMember } from './chat/send';
 import { isUserAllowed } from './lib/allowed-users';
 import { rawId } from './lib/ids';
-import { overLimit } from './lib/limits';
+import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
 import { slackUserIdSchema } from './types';
 
@@ -58,7 +58,7 @@ export async function prepareScheduledFire({
   }
   if (
     !(await isUserAllowed(creator)) ||
-    (await overLimit({ kind: 'tokens', userId: creator }))
+    (await limitRefusal({ kind: 'tokens', userId: creator }))
   ) {
     logger.info('[schedules] skipped a fire for opt-in or usage', {
       scheduleId: schedule.id,

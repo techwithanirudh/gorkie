@@ -5,7 +5,7 @@ import type {
 import { type ActionEvent, Message, parseMarkdown, type Thread } from 'chat';
 import { limitWindowHours } from '../config';
 import { isUserAllowed } from '../lib/allowed-users';
-import { overLimit } from '../lib/limits';
+import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
 import { attachments } from './attachments';
 import { followUpActionPrefix } from './card';
@@ -14,16 +14,12 @@ import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat } from './instance';
-import {
-  isComment,
-  neutralizeBroadcasts,
-  rawText,
-  withoutLeadingMentions,
-} from './message';
+import { isComment, neutralizeBroadcasts } from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
 import { offerOptIn } from './onboarding';
+import { postAsPerson } from './send';
 import { setThreadState, threadState } from './state';
 import { liveStatus } from './status';
 
@@ -35,7 +31,7 @@ function isFromBot(message: Message): boolean {
 
 const runningTurns = new Map<string, number>();
 
-function keepStatus(thread: Thread): void {
+function restoreLiveStatus(thread: Thread): void {
   const text = liveStatus.get(thread.id);
   if (text) {
     thread.startTyping(text).catch((error: unknown) => {
@@ -113,7 +109,7 @@ async function refusedByLimit({
   tellUser: boolean;
   thread: Thread<unknown>;
 }): Promise<boolean> {
-  const refused = await overLimit({
+  const refused = await limitRefusal({
     kind: 'tokens',
     userId: author.userId,
   });
@@ -130,7 +126,7 @@ async function refusedByLimit({
   return true;
 }
 
-async function handledBeforeTurn({
+async function consumedWithoutTurn({
   message,
   skipped,
   tellUser,
@@ -199,39 +195,13 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
   return following;
 }
 
-// Set before the ban, opt-in and limit checks, which are database reads, so the
-// person sees at once that gorkie picked the message up. A command never starts
-// a turn, so it gets no status.
-function showThinking({
-  message,
-  thread,
-}: {
-  message: Message;
-  thread: Thread;
-}): () => void {
-  if (
-    runningTurns.has(thread.id) ||
-    withoutLeadingMentions(rawText(message)).trim().startsWith('!')
-  ) {
-    return () => undefined;
-  }
-  thread.startTyping('is thinking…').catch((error: unknown) => {
-    logger.debug('[chat] could not set the first status', { error });
-  });
-  return () => {
-    thread.startTyping('').catch((error: unknown) => {
-      logger.debug('[chat] could not clear the status', { error });
-    });
-  };
-}
-
 export async function onMention(
   thread: Thread,
   message: Message,
   defaultHandler: DefaultHandler,
   { skipped }: ChannelHandlerContext
 ): Promise<void> {
-  keepStatus(thread);
+  restoreLiveStatus(thread);
   if (isFromBot(message)) {
     return;
   }
@@ -239,13 +209,10 @@ export async function onMention(
   if (![...skipped, message].some(({ isMention }) => isMention)) {
     return;
   }
-  const stopThinking = showThinking({ message, thread });
   if (await refusedByBan({ message, tellUser: true, thread })) {
-    stopThinking();
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
-    stopThinking();
     await offerOptIn({ thread, user: message.author });
     return;
   }
@@ -253,8 +220,7 @@ export async function onMention(
   if ([...skipped, message].some(({ id }) => id === threadTs)) {
     await setThreadState({ thread, patch: { respondOnThreadMessages: true } });
   }
-  if (await handledBeforeTurn({ message, skipped, tellUser: true, thread })) {
-    stopThinking();
+  if (await consumedWithoutTurn({ message, skipped, tellUser: true, thread })) {
     return;
   }
   startTurn({ defaultHandler, message, skipped, thread });
@@ -266,7 +232,7 @@ export async function onSubscribedMessage(
   defaultHandler: DefaultHandler,
   { skipped }: ChannelHandlerContext
 ): Promise<void> {
-  keepStatus(thread);
+  restoreLiveStatus(thread);
   if (isFromBot(message) || isComment(message)) {
     return;
   }
@@ -290,7 +256,7 @@ export async function onSubscribedMessage(
     return;
   }
   if (
-    await handledBeforeTurn({ message, skipped, tellUser: mentioned, thread })
+    await consumedWithoutTurn({ message, skipped, tellUser: mentioned, thread })
   ) {
     return;
   }
@@ -306,29 +272,23 @@ export async function onDirectMessage(
   defaultHandler: DefaultHandler,
   { skipped }: ChannelHandlerContext
 ): Promise<void> {
-  keepStatus(thread);
+  restoreLiveStatus(thread);
   if (isFromBot(message)) {
     return;
   }
-  const stopThinking = showThinking({ message, thread });
   if (await refusedByBan({ message, tellUser: true, thread })) {
-    stopThinking();
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
-    stopThinking();
     await offerOptIn({ thread, user: message.author });
     return;
   }
-  if (await handledBeforeTurn({ message, skipped, tellUser: true, thread })) {
-    stopThinking();
+  if (await consumedWithoutTurn({ message, skipped, tellUser: true, thread })) {
     return;
   }
   startTurn({ defaultHandler, message, skipped, thread });
 }
 
-// Slack can't post as the person who clicked, so it shows under their name and
-// avatar marked [gorkie].
 async function sendFollowUp(event: ActionEvent): Promise<void> {
   if (!(event.value && event.thread)) {
     return;
@@ -347,17 +307,13 @@ async function sendFollowUp(event: ActionEvent): Promise<void> {
     return;
   }
   const text = neutralizeBroadcasts(event.value);
-  const user = await chat()
-    .getUser(event.user.userId)
-    .catch(() => null);
   const { channel, threadTs } = slack.decodeThreadId(event.threadId);
-  const note = await slack.webClient.chat.postMessage({
+  const note = await postAsPerson({
     channel,
-    thread_ts: threadTs || undefined,
+    fallbackName: event.user.userName,
     text,
-    username: `${user?.userName || event.user.userName} [gorkie]`.slice(0, 80),
-    unfurl_links: false,
-    ...(user?.avatarUrl ? { icon_url: user.avatarUrl } : {}),
+    threadTs,
+    userId: event.user.userId,
   });
   if (!note.ts) {
     return;

@@ -1,5 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { WebClient } from '@slack/web-api';
+import pLimit from 'p-limit';
 import { z } from 'zod';
 import { env } from '@/env';
 import { channelContext } from '../../lib/context';
@@ -220,7 +221,7 @@ async function runSearch({
   }
 }
 
-async function toOutput({
+async function readableResults({
   response,
   threadId,
 }: {
@@ -247,7 +248,7 @@ async function toOutput({
     }
   }
 
-  const lookupVisibility = async (channelId: string) => {
+  const readableChannelId = async (channelId: string) => {
     if (threadId && channelId === chatChannelId(threadId)) {
       return channelId;
     }
@@ -273,17 +274,12 @@ async function toOutput({
   };
   // Unbounded parallel conversations.info calls trip Slack rate limits. Not
   // cached: a stale "workspace" entry would leak a channel that went private.
-  const visibilityBatchSize = 4;
-  const ids = [...channelIds];
-  const resolved: Array<string | undefined> = [];
-  for (let index = 0; index < ids.length; index += visibilityBatchSize) {
-    resolved.push(
-      // biome-ignore lint/performance/noAwaitInLoops: sequential batches are what bound the concurrency.
-      ...(await Promise.all(
-        ids.slice(index, index + visibilityBatchSize).map(lookupVisibility)
-      ))
-    );
-  }
+  const limit = pLimit(4);
+  const resolved = await Promise.all(
+    [...channelIds].map((channelId) =>
+      limit(() => readableChannelId(channelId))
+    )
+  );
   const readable = new Set(
     resolved.filter((channelId) => channelId !== undefined)
   );
@@ -386,7 +382,7 @@ export const searchSlackTool = createTool({
     }
     const token = env.SLACK_USER_TOKEN;
     await assertPublicOnly(token);
-    return toOutput({
+    return readableResults({
       response: await runSearch({
         channelId: searchChannelId,
         content,

@@ -7,7 +7,7 @@ import { gate as gateModels } from '../providers';
 import { isComment, rawText } from './message';
 
 const connectorFooter = /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/;
-function render(message: Message): string {
+function transcriptLine(message: Message): string {
   const author = message.author.isMe
     ? 'gorkie (bot)'
     : message.author.fullName || message.author.userName;
@@ -44,11 +44,11 @@ export async function shouldRespond({
     }
   }
   const prompt = `<recent_messages>
-${recent.reverse().map(render).join('\n') || '(none)'}
+${recent.reverse().map(transcriptLine).join('\n') || '(none)'}
 </recent_messages>
 
 <newest_messages>
-${newest.map(render).join('\n')}
+${newest.map(transcriptLine).join('\n')}
 </newest_messages>
 
 Should gorkie respond to the newest messages?`;

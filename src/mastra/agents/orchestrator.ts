@@ -9,7 +9,7 @@ import { skillResultRedactor } from '@mastra/memory/hooks';
 import { toolDisplay } from '../chat/activity';
 import { slack } from '../chat/client';
 import { onSlashCommand } from '../chat/commands/slash';
-import { stoppedByUser } from '../chat/commands/stop';
+import { wasStoppedByUser } from '../chat/commands/stop';
 import {
   onAction,
   onDirectMessage,
@@ -110,7 +110,7 @@ const orchestrator = new Agent({
       const { messageId, threadId } = channelContext(requestContext);
       if (
         threadId &&
-        !(await stoppedByUser({
+        !(await wasStoppedByUser({
           since: Number(messageId ?? Date.now() / 1000) * 1000,
           threadId,
         }))

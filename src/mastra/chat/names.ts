@@ -20,7 +20,7 @@ const userInfoSchema = z.looseObject({
 });
 export async function resolveUserProfile(id: string): Promise<UserProfile> {
   const userId = rawId(id);
-  const cacheKey = `slack:user-profile:v3:${userId}`;
+  const cacheKey = `slack:user-profile:v4:${userId}`;
   const bot = chat();
   const cached = await bot.getState().get<UserProfile>(cacheKey);
   if (cached) {
@@ -57,6 +57,7 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
       : undefined;
   const fields = profileFieldsSchema.parse(raw.fields ?? {});
   const profile: UserProfile = {
+    avatarUrl: user?.avatarUrl ?? (raw.image_512 || raw.image_192 || undefined),
     displayName: user?.userName ?? (raw.display_name || undefined),
     // users.profile.get leaves the email out on some workspaces; users.info has it.
     email: info?.user?.profile?.email || raw.email || undefined,
