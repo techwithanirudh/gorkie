@@ -13,17 +13,15 @@ const markers = [
   'render.abortActivity = async () =>',
   'get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()',
   'gorkieDelegation: { toolCallId, toolName:',
-  'transient activity cleanup failed',
   'typingGate.transientActivity',
   'advanceFallbackModel',
   'rolloverPlan',
   'carriedPlanTitle',
   'title: "Completed"',
-  'groupedTask && !planTitleRef.current',
   'rendersToolsInPlan || toolDisplayFn',
   'stepIsContinued',
   'id: "continued"',
-  '-(input|output)-processor$/.test(workflowId)',
+  'Object.values(engine.mastra?.listWorkflows?.() ?? {}).some(',
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
   '"__mastra_chat_channel_render"',
@@ -39,18 +37,20 @@ const deployerServer = [
 ].find((path) => existsSync(path));
 
 const missing = [
-  ...['agent-BP9OWM6D.js', 'agent-3djrMSaa.cjs'].flatMap((file) => {
-    const path = join(dist, file);
-    if (!existsSync(path)) {
-      return [
-        `${file}: patched bundle not found, rebuild the patch for the new @mastra/core version`,
-      ];
+  ...['run-registry-Bx06ZIN_.js', 'run-registry-Bk6QxNE4.cjs'].flatMap(
+    (file) => {
+      const path = join(dist, file);
+      if (!existsSync(path)) {
+        return [
+          `${file}: patched bundle not found, rebuild the patch for the new @mastra/core version`,
+        ];
+      }
+      const source = readFileSync(path, 'utf8');
+      return markers
+        .filter((marker) => !source.includes(marker))
+        .map((marker) => `${file}: ${marker}`);
     }
-    const source = readFileSync(path, 'utf8');
-    return markers
-      .filter((marker) => !source.includes(marker))
-      .map((marker) => `${file}: ${marker}`);
-  }),
+  ),
   ...(deployerServer &&
   readFileSync(deployerServer, 'utf8').includes('preContextIsPublic')
     ? []

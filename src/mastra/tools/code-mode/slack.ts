@@ -81,7 +81,7 @@ async function createCodeModeInstance({
   });
 
   mode.tool.execute = async (input, context) => {
-    if (!context.requestContext) {
+    if (!context?.requestContext) {
       throw new Error('No request context available for Slack code mode.');
     }
     const sandbox = await requireSandbox(context.requestContext);
