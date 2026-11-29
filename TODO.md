@@ -460,6 +460,28 @@ output bundle) pass. Not tested live.
   `chat/activity.ts`. `ActivityStep`, `taskChunkSchema` and `TaskEnd` live in
   `types/progress.ts`.
 
+Safety review follow-ups. Typecheck, biome and `verify-mastra-patch` pass;
+the two pure fixes were checked with a throwaway script. Not tested live.
+
+- [x] Credential window open (`tools/github/git.ts`). Group A rethrew the raw
+  E2B error after the third failed `updateNetwork`, and a message built from
+  an API reply could echo the request, which carries the token. Now only a
+  `SandboxNotFoundError` (message is the sandbox id; it is what
+  `retryOnDead` needs to restart) is rethrown; anything else becomes the fixed
+  "Could not open the GitHub credential window." with no cause. Before giving
+  up it sends a best-effort `updateNetwork({ rules: {} })`, since a timed-out
+  attempt may have applied and left the token injected in the thread's
+  sandbox.
+- [x] `!ban @user 2.2h` was refused. `ms()` returns floats (2.2h is
+  7,920,000.000000001 ms) and `.int()` rejected them, so no ban was recorded.
+  `banDurationSchema` (`types/moderation.ts:14`) rounds before the
+  int/positive check; `2.2h`, `4.6h` and `2.3d` now parse.
+- [x] The bare-ping regex in `chat/history.ts:18` backtracked quadratically on
+  long punctuation runs (40k `!` took about 1 s), because the two
+  `[\s^.!?]*` runs around an optional group could split the run any way. Now
+  `/^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i`, which matches the
+  same strings and returns at once on 40k `!` plus a letter.
+
 Round 2 cleanup (2026-11-30):
 
 Group A, bugs. Typecheck, biome and `verify-mastra-patch` pass; cspell could

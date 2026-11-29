@@ -15,7 +15,7 @@ export async function withHistory({
   if (thread.isDM) {
     return message;
   }
-  const barePing = /^[\s^.!?]*(?:see above|this|look)?[\s^.!?]*$/i.test(
+  const barePing = /^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i.test(
     withoutLeadingMentions(rawText(message))
   );
 

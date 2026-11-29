@@ -11,7 +11,7 @@ export const banDurationSchema = z.union([
     .string()
     .toLowerCase()
     .regex(/^\d+(\.\d+)?[smhdw]$/)
-    .transform((text) => ms(text as StringValue))
+    .transform((text) => Math.round(ms(text as StringValue)))
     .pipe(z.number().int().positive()),
 ]);
 

@@ -81,9 +81,7 @@ export const withCredential = async <T>({
     key: sandbox.e2b.sandboxId,
     work: () =>
       sandbox.retryOnDead(async () => {
-        // Most open failures are transient and pass on a retry. The last
-        // error is rethrown as is, so retryOnDead still sees a dead sandbox;
-        // E2B builds it from the API's reply, never from the request headers.
+        // Most open failures are transient and pass on a retry.
         for (let attempt = 1; ; attempt++) {
           try {
             // biome-ignore lint/performance/noAwaitInLoops: retries are sequential
@@ -106,9 +104,32 @@ export const withCredential = async <T>({
               attempt,
               kind: error instanceof Error ? error.name : typeof error,
             });
-            if (attempt === 3) {
+            if (attempt < 3) {
+              continue;
+            }
+            // An attempt that timed out may still have applied, so the rules
+            // are dropped before giving up.
+            await sandbox.e2b
+              .updateNetwork({ rules: {} })
+              .catch((dropError: unknown) => {
+                logger.warn('[github] failed to drop after a failed open', {
+                  kind:
+                    dropError instanceof Error
+                      ? dropError.name
+                      : typeof dropError,
+                });
+              });
+            // retryOnDead must see a dead sandbox to restart it, and that
+            // error carries only the sandbox id. Any other error could echo
+            // the request, which holds the token, so it is not passed on.
+            if (
+              error instanceof Error &&
+              error.name === 'SandboxNotFoundError'
+            ) {
               throw error;
             }
+            // biome-ignore lint/style/useErrorCause: dropping the cause is the point; it can carry the token
+            throw new Error('Could not open the GitHub credential window.');
           }
         }
         const outcome = await operation().then(
