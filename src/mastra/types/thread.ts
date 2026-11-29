@@ -7,3 +7,8 @@ export const threadStateSchema = z.looseObject({
 });
 
 export type ThreadState = z.infer<typeof threadStateSchema>;
+
+export interface TurnFooter {
+  text: string;
+  traceId?: string;
+}

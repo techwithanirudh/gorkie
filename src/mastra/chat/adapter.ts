@@ -87,6 +87,36 @@ export class SlackAgentAdapter extends SlackAdapter {
     return lookup;
   }
 
+  // chat.update replaces the whole message, so the answer text is resent as a
+  // markdown block, finalized the same way the original markdown_text post was.
+  async appendBlocks({
+    blocks,
+    markdown,
+    messageId,
+    threadId,
+  }: {
+    blocks: unknown[];
+    markdown: string;
+    messageId: string;
+    threadId: string;
+  }): Promise<void> {
+    const payload = this.formatConverter.toSlackPayload(
+      await this.resolveMessageMentions({ markdown }, threadId)
+    );
+    const text = 'markdown_text' in payload ? payload.markdown_text : undefined;
+    if (!text || text.length > 12_000) {
+      throw new Error('The answer does not fit in one markdown block.');
+    }
+    await this.webClient.chat.update(
+      await this.withToken({
+        channel: this.decodeThreadId(threadId).channel,
+        ts: messageId,
+        text,
+        blocks: [{ type: 'markdown', text }, ...blocks],
+      })
+    );
+  }
+
   protected override async resolveInlineMentions(text: string) {
     const mentionNames = new Map<string, string>();
     const missingIds = new Set<string>();

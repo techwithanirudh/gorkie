@@ -3,10 +3,10 @@ import type {
   ProcessOutputStreamArgs,
 } from '@mastra/core/processors';
 import { formatDuration, intervalToDuration } from 'date-fns';
-import { z } from 'zod';
+import { attachFooter } from '../chat/activity';
 import { slack } from '../chat/client';
 import { wasStoppedByUser } from '../chat/commands/stop';
-import { feedbackBlock } from '../chat/feedback';
+import { postFooter } from '../chat/feedback';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
@@ -94,25 +94,14 @@ export const turnFooter = {
             { format: ['hours', 'minutes'] }
           )}`
         : '';
-    const text = `done in ${elapsed || 'under a second'}${wait}`;
-    const traceId = args.tracingContext?.currentSpan?.traceId;
-    try {
-      const { channel, threadTs } = slack.decodeThreadId(threadId);
-      await slack.webClient.chat.postMessage({
-        channel,
-        thread_ts: threadTs || undefined,
-        blocks: [
-          {
-            type: 'context',
-            elements: [{ type: 'mrkdwn', text: `_${text}_` }],
-          },
-          // buildFeedbackButtonsBlock is typed as a plain record.
-          z.looseObject({ type: z.string() }).parse(feedbackBlock(traceId)),
-        ],
-        text,
-      });
-    } catch (error) {
-      logger.warn('[turn-footer] failed to post', { threadId, error });
+    const footer = {
+      text: `done in ${elapsed || 'under a second'}${wait}`,
+      traceId: args.tracingContext?.currentSpan?.traceId,
+    };
+    // The open activity puts the footer on the last answer message once that
+    // message is final, which is after this runs.
+    if (!attachFooter({ footer, threadId })) {
+      await postFooter({ footer, threadId });
     }
     // Mastra skips its own clear while a plan edit is in flight, and Slack
     // only clears a status on a new message, so a stale "is …" could stay.

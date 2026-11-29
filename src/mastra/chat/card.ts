@@ -134,6 +134,7 @@ export function answerStream({
   };
 
   return {
+    hasCard: () => card !== undefined,
     push(chunk: string) {
       const complete = (buffer + chunk).split('\n');
       buffer = complete.pop() ?? '';

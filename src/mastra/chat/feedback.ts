@@ -3,6 +3,8 @@ import type { ActionEvent, ModalCloseEvent, ModalSubmitEvent } from 'chat';
 import { Modal, TextInput } from 'chat';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
+import type { TurnFooter } from '../types/thread';
+import { slack } from './client';
 import { getMastra } from './mastra-instance';
 
 export const feedbackIds = {
@@ -25,6 +27,34 @@ export function feedbackBlock(
     positiveValue: `up:${suffix}`,
     negativeValue: `down:${suffix}`,
   });
+}
+
+export function footerBlocks({ text, traceId }: TurnFooter) {
+  return [
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `_${text}_` }] },
+    // buildFeedbackButtonsBlock is typed as a plain record.
+    z.looseObject({ type: z.string() }).parse(feedbackBlock(traceId)),
+  ];
+}
+
+export async function postFooter({
+  footer,
+  threadId,
+}: {
+  footer: TurnFooter;
+  threadId: string;
+}): Promise<void> {
+  try {
+    const { channel, threadTs } = slack.decodeThreadId(threadId);
+    await slack.webClient.chat.postMessage({
+      channel,
+      thread_ts: threadTs || undefined,
+      blocks: footerBlocks(footer),
+      text: footer.text,
+    });
+  } catch (error) {
+    logger.warn('[feedback] failed to post the footer', { threadId, error });
+  }
 }
 
 async function recordFeedback({

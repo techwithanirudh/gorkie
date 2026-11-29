@@ -1,6 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDisplayFn } from '@mastra/core/channels';
-import type { Adapter, PlanModel, PlanModelTask, Thread } from 'chat';
+import type {
+  Adapter,
+  PlanModel,
+  PlanModelTask,
+  SentMessage,
+  Thread,
+} from 'chat';
 import { z } from 'zod';
 import { backgroundTasks, activity as config } from '../config';
 import { logger } from '../lib/logger';
@@ -12,11 +18,31 @@ import {
   activityTaskSchema,
   subagentStepPrefix,
 } from '../types/progress';
+import type { TurnFooter } from '../types/thread';
 import { threadJobs } from '../workspace/jobs';
 import { approvalCard } from './approval-card';
 import { answerStream } from './card';
+import { slack } from './client';
+import { footerBlocks, postFooter } from './feedback';
 import { getMastra } from './mastra-instance';
 import { addAction, toolLabel } from './status';
+
+const openAnswers = new Map<string, { footer?: TurnFooter }>();
+
+export function attachFooter({
+  footer,
+  threadId,
+}: {
+  footer: TurnFooter;
+  threadId: string;
+}): boolean {
+  const open = openAnswers.get(threadId);
+  if (!open) {
+    return false;
+  }
+  open.footer = footer;
+  return true;
+}
 
 interface Step extends PlanModelTask {
   completedAt?: number;
@@ -150,9 +176,12 @@ async function showActivity({
   interface Segment {
     done: boolean;
     queue: string[];
+    sent: string;
     wake?: () => void;
   }
-  const posts: Promise<unknown>[] = [];
+  const answer: { footer?: TurnFooter } = {};
+  openAnswers.set(thread.id, answer);
+  const posts: { segment: Segment; message: Promise<SentMessage> }[] = [];
   let segment: Segment | undefined;
   let segmentChars = 0;
   // A split inside a code block closes it here and reopens it in the next
@@ -162,6 +191,7 @@ async function showActivity({
     while (!open.done || open.queue.length > 0) {
       const next = open.queue.shift();
       if (next !== undefined) {
+        open.sent += next;
         yield next;
         continue;
       }
@@ -199,8 +229,8 @@ async function showActivity({
     if (segment) {
       segment.queue.push(chunk);
     } else {
-      segment = { done: false, queue: [] };
-      posts.push(thread.post(segmentText(segment)));
+      segment = { done: false, queue: [], sent: '' };
+      posts.push({ segment, message: thread.post(segmentText(segment)) });
       segment.queue.push(openFence ? `${openFence}\n${chunk}` : chunk);
     }
     for (const line of chunk.split('\n')) {
@@ -425,16 +455,43 @@ async function showActivity({
   } finally {
     await reply?.end();
     endSegment();
-    await Promise.all(
-      posts.map((post) =>
-        post.catch((error: unknown) => {
-          logger.warn('[activity] answer post failed', {
+    const sent = await Promise.all(
+      posts.map(({ message, segment: posted }) =>
+        message.then(
+          ({ id }) => ({ id, markdown: posted.sent }),
+          (error: unknown) => {
+            logger.warn('[activity] answer post failed', {
+              error,
+              threadId: thread.id,
+            });
+          }
+        )
+      )
+    );
+    if (openAnswers.get(thread.id) === answer) {
+      openAnswers.delete(thread.id);
+    }
+    const { footer } = answer;
+    // A card posts after the text, so the footer goes under it instead.
+    const last = reply?.hasCard() ? undefined : sent.at(-1);
+    if (footer && last) {
+      await slack
+        .appendBlocks({
+          blocks: footerBlocks(footer),
+          markdown: last.markdown,
+          messageId: last.id,
+          threadId: thread.id,
+        })
+        .catch(async (error: unknown) => {
+          logger.warn('[activity] could not add the footer to the answer', {
             error,
             threadId: thread.id,
           });
-        })
-      )
-    );
+          await postFooter({ footer, threadId: thread.id });
+        });
+    } else if (footer) {
+      await postFooter({ footer, threadId: thread.id });
+    }
     clearTimeout(updateTimer);
     updateTimer = undefined;
     completedAt ??= Date.now();

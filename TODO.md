@@ -329,6 +329,34 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   `noNestedPromises` error in `chat/handlers.ts` `startTurn` by chaining the
   two catches; same behaviour. Not tested live.
 
+- [x] Footer on the answer instead of its own message. `processors/turn-footer.ts`
+  used to post "done in Xs" plus the thumbs block as a separate message.
+  `processOutputResult` runs before the stream's `finish` chunk is enqueued
+  (`@mastra/core/dist/stream-DVy0Z-m0.js` ~7875 and ~8144), so the activity
+  that consumes the stream is still open then, and its last answer post is
+  not final yet. So the footer now hands off: `attachFooter` in
+  `chat/activity.ts` stores it on the thread's open answer (`openAnswers`,
+  set when `showActivity` starts, removed in its `finally`) and returns
+  false when none is open, in which case the processor posts it as before
+  (`postFooter` in `chat/feedback.ts`, which also owns `footerBlocks`). In
+  the `finally`, once every answer segment has posted, the last segment's
+  message gets the footer through `SlackAgentAdapter.appendBlocks`
+  (`chat/adapter.ts`): `chat.update` with the answer resent as a `markdown`
+  block, finalized through the adapter's own `resolveMessageMentions` and
+  `formatConverter.toSlackPayload` so mentions and emoji match the original
+  `markdown_text` post, then the context line and the thumbs. The Chat SDK
+  edit path could not do this, since `editMessage` sends either a card's
+  blocks or `markdown_text`, never both. Segment text is recorded as it is
+  yielded (`Segment.sent`). Falls back to a separate footer message when no
+  answer segment posted, the last one failed, a card was posted after the
+  text (`answerStream` now exposes `hasCard`, and the footer must stay
+  under the card), the finalized text is over 12,000 characters, or the
+  update fails. Timing text, the "after waiting N" rule and the
+  `endedOnPurpose` skips are unchanged. `TurnFooter` lives in
+  `types/thread.ts`. Not tested live: check a normal answer shows one
+  message with the footer, a long split answer puts it on the last part,
+  and a card answer still gets a separate footer.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
