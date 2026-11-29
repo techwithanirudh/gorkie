@@ -424,6 +424,17 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   dependency of express). Not tested live: read, write, edit, list and a
   10 MB+ read through the tools.
 
+- [x] Chat SDK logger from Mastra. Deleted `lib/logger/chat.ts`; `chat/client.ts`
+  passes `toChatLogger(logger, { component: 'chat' })` from
+  `@mastra/core/channels` (implementation `run-registry-Bx06ZIN_.js`
+  ~46708). Differences: the prefix moves from the message text (`[chat] ...`,
+  `[chat:child] ...`) into a `component` field (`chat`, `chat:child`), and the
+  old demotion of "Processing socket mode retry" from info to debug is gone,
+  because `toChatLogger` only takes a level floor (`minLevel`) and a
+  component, with no per-message hook. Raising `minLevel` to `warn` would hide
+  every other Chat SDK info line too, so it stays at the default and that
+  retry line now logs at info. Not tested live.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`

@@ -1,5 +1,6 @@
+import { toChatLogger } from '@mastra/core/channels';
 import { env } from '@/env';
-import { chatLogger } from '../lib/logger/chat';
+import { logger } from '../lib/logger';
 import { slackWebLogger } from '../lib/logger/slack';
 import { SlackAgentAdapter } from './adapter';
 import { content } from './content';
@@ -9,7 +10,7 @@ export const slack = new SlackAgentAdapter({
   agentView: true,
   appToken: env.SLACK_APP_TOKEN,
   botToken: env.SLACK_BOT_TOKEN,
-  logger: chatLogger,
+  logger: toChatLogger(logger, { component: 'chat' }),
   // Native streaming silently loses the whole reply when a long turn's
   // placeholder is expired by Slack (chat.stopStream -> message_not_found; the
   // buffered fallback posts nothing). Disabled until the adapter is patched to
