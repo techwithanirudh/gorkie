@@ -9,7 +9,7 @@ export const listScheduledTasksTool = createTool({
     display: { input: () => ({ summary: 'checking scheduled tasks' }) },
   },
   description:
-    'List recurring schedules belonging to the current Slack conversation resource.',
+    'List the scheduled tasks, repeating and one-off, belonging to the current Slack conversation resource.',
   inputSchema: input({}),
   outputSchema: output({ schedules: z.array(z.unknown()) }),
   execute: async (_input, context) => {

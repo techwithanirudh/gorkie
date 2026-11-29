@@ -38,13 +38,20 @@ export const createScheduledTaskTool = createTool({
   transform: { display: { input: () => ({ summary: 'scheduling a task' }) } },
   description:
     minMinutes > 0
-      ? `Create a schedule for the current Slack conversation. Use a valid cron expression and optional IANA timezone. For a single run at a set date and time, write that date as the cron and set once: true. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`
-      : 'Create a schedule for the current Slack conversation. Use a valid cron expression and optional IANA timezone. For a single run at a set date and time, write that date as the cron and set once: true. No minimum interval in this environment; any cadence is allowed.',
+      ? `Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`
+      : 'Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. No minimum interval in this environment; any cadence is allowed.',
   inputSchema: input({
     task: z.string().min(1).describe('Prompt to run on the schedule.'),
+    runAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        'For a single run: an ISO 8601 date-time with its UTC offset, such as 2026-12-01T09:00:00-05:00. Leave cron unset.'
+      ),
     cron: z
       .string()
       .min(1)
+      .optional()
       .describe(
         minMinutes > 0
           ? `Cron expression for when to run. Minimum interval: ${minMinutes} minutes between fires.`
@@ -61,15 +68,9 @@ export const createScheduledTaskTool = createTool({
       .min(1)
       .optional()
       .describe('IANA timezone, such as America/New_York.'),
-    once: z
-      .boolean()
-      .default(false)
-      .describe(
-        'Run a single time and then delete the schedule. A date cron such as "0 9 14 11 *" otherwise repeats every year.'
-      ),
   }),
   outputSchema: output({ schedule: z.unknown() }),
-  execute: async ({ task, cron, name, timezone, once }, context) => {
+  execute: async ({ task, cron, runAt, name, timezone }, context) => {
     const service = context.mastra?.schedules;
     const threadId = context.agent?.threadId;
     const resourceId = context.agent?.resourceId;
@@ -80,12 +81,20 @@ export const createScheduledTaskTool = createTool({
       throw new Error('No Mastra schedule service is available.');
     }
 
-    assertMinimumInterval({ cron, timezone });
+    if (Boolean(cron) === Boolean(runAt)) {
+      throw new Error('Set exactly one of cron (repeating) or runAt (once).');
+    }
+    if (runAt && Date.parse(runAt) <= Date.now()) {
+      throw new Error(`${runAt} is in the past. Pick a future time.`);
+    }
+    if (cron) {
+      assertMinimumInterval({ cron, timezone });
+    }
 
     return {
       schedule: await service.create({
         agentId: agentConfig.id,
-        cron,
+        ...(cron ? { cron } : { runAt: Date.parse(runAt ?? '') }),
         prompt: task,
         threadId,
         resourceId,
@@ -102,7 +111,6 @@ export const createScheduledTaskTool = createTool({
             },
           },
         },
-        ...(once ? { metadata: { kind: 'once' } } : {}),
         ...(name ? { name } : {}),
         ...(timezone ? { timezone } : {}),
       }),

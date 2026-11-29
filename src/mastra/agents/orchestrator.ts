@@ -244,8 +244,12 @@ const orchestrator = new Agent({
         textDisplay: 'show',
         toolDisplay,
         typingStatus: status,
+        // A provider out of money says so in its own words, with a billing
+        // link nobody in the channel can use.
         formatError: (error) =>
-          `*Oops, something went wrong.*\n\n> ${error.message}`,
+          /budget exceeded|insufficient credits|quota/i.test(error.message)
+            ? "*I can't answer right now.* My model provider is out of credit, so every reply fails until a maintainer tops it up."
+            : `*Oops, something went wrong.*\n\n> ${error.message}`,
       },
     },
     threadContext: { maxMessages: 0 },

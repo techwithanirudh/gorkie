@@ -364,6 +364,30 @@ Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where not
 - [ ] `package.json` and `bun.lock` (adding `pretty-ms` and `p-limit`) will be
   merged with the pending Mastra 1.86 bump branch afterwards.
 
+Mastra 1.86, runAt and the prod outage (2026-11-30):
+
+- [x] Merged `deps/mastra-1.86` (owner approved the `mastra_threads_metadata_gin_idx`
+  index `@mastra/pg` 1.38 builds concurrently on first start). Typecheck, Biome,
+  `bun run build` and the postbuild patch check pass. The first build failed
+  with `NoSpaceLeft`: the disk was at 100%, freed by removing the merged
+  bump worktree and research clones.
+- [x] One-off schedules use Mastra `runAt` (1.83). `wait` passes
+  `runAt: Date.now() + seconds * 1000` instead of a UTC date cron, so the
+  364-day cap is gone. `create_scheduled_task` takes `runAt` (ISO 8601 with an
+  offset, rejected if in the past) or `cron`, exactly one; the `once` flag is
+  gone. Mastra marks a fired `runAt` schedule `completed`, so
+  `schedule-hooks.ts` deletes only legacy rows (a cron with `metadata.kind`
+  `wait` or `once`), which would otherwise repeat next year; a `runAt`
+  one-shot still fires when the channel check errors. Not tested live.
+- [x] Prod outage 2026-11-29 from about 19:16 UTC: every turn failed. The AI
+  Gateway API key hit its budget ("Current spend: $20.77, limit: $20.00"), then
+  the ladder fell back to the Hack Club DeepSeek model, which has no credits,
+  and that error reached the thread with an OpenRouter billing link, followed
+  by the footer's own "Something went wrong" line. `formatError` in
+  `agents/orchestrator.ts` now says the provider is out of credit for budget,
+  credit and quota errors, and the footer skips `finishReason === 'error'`,
+  which channels already reported. Raising the key budget is an owner action.
+
 Status, bare pings and footer timing (2026-11-29):
 
 - [x] Early "is thinking…": built and reverted. It was set as soon as a

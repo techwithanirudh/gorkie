@@ -46,8 +46,10 @@ export const turnFooter = {
     }
     if (args.state.replySent !== true) {
       const { steps } = args.result;
+      // An errored turn already got channels' formatError message.
       const endedOnPurpose =
         args.result.finishReason === 'aborted' ||
+        args.result.finishReason === 'error' ||
         (await wasStoppedByUser({
           since: startTime ?? Date.now(),
           threadId,

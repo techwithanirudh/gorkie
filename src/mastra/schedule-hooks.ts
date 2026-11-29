@@ -23,16 +23,18 @@ export async function prepareScheduledFire({
   schedule,
 }: SchedulePrepareContext<Mastra>): Promise<null | undefined> {
   const current = await mastra.schedules.get(schedule.id);
-  const oneShot =
-    current?.metadata?.kind === 'wait' || current?.metadata?.kind === 'once';
-  // A cron has no year, so a single run is deleted as it fires or it repeats
-  // next year on the same date.
-  if (oneShot) {
-    await mastra.schedules.delete(schedule.id);
-  }
   if (!current) {
     return null;
   }
+  // Before runAt, a single run was a date cron, which has no year: those rows
+  // are deleted as they fire or they repeat next year on the same date.
+  const legacyOneShot =
+    Boolean(current.cron) &&
+    (current.metadata?.kind === 'wait' || current.metadata?.kind === 'once');
+  if (legacyOneShot) {
+    await mastra.schedules.delete(schedule.id);
+  }
+  const oneShot = legacyOneShot || current.runAt !== undefined;
   const context = requestContextSchema.safeParse(
     'ifIdle' in current
       ? current.ifIdle?.streamOptions?.requestContext
