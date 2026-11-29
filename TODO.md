@@ -435,6 +435,18 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   every other Chat SDK info line too, so it stays at the default and that
   retry line now logs at info. Not tested live.
 
+- [x] Summarizer input processor removed. `agents/summarizer.ts` ran
+  `ProviderHistoryCompat` with `moveToolImages`, but its only caller,
+  `tools/slack/summarize-thread.ts:99-108`, passes one plain string, and the
+  agent has no tools and no memory, so there is never a tool result or image
+  to move. Not tested live.
+- [ ] Skipped: the plaintext MCP token re-encryption in `db/index.ts`
+  `runMigrations` (lines 18-37) still runs on every boot. It is one indexed
+  `SELECT` that finds nothing once every row starts with `v1.`, and removing
+  it is only safe after confirming prod has no plaintext row left (`SELECT
+  count(*) FROM mcp_servers WHERE token IS NOT NULL AND token NOT LIKE
+  'v1.%'` returns 0). That was not checked, since no database was touched.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
