@@ -32,6 +32,7 @@ export const commandList = (userId: string) =>
       : []),
     '',
     'To ask me something, mention me. Custom instructions, GitHub, MCP servers and scheduled tasks live in the *Home* tab.',
+    'In a thread I follow, start a message with `##` or `--` to talk without pulling me in.',
   ].join('\n');
 
 export const help: SharedCommand = async ({ userId }) =>

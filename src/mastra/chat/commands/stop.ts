@@ -42,9 +42,11 @@ async function cancelBackgroundTasks(threadId: string): Promise<number> {
   return tasks.length;
 }
 
-async function stopThread(
-  threadId: string
-): Promise<'aborted' | 'cancelled' | 'idle'> {
+async function stopThread(threadId: string): Promise<{
+  outcome: 'aborted' | 'cancelled' | 'idle';
+  killed: number;
+  cancelled: number;
+}> {
   const orchestrator = getMastra().getAgentById(agentConfig.id);
   const killed = await killJobs(threadId);
   const threadMemory = await memoryThread({
@@ -52,7 +54,7 @@ async function stopThread(
     externalThreadId: threadId,
   });
   if (!threadMemory) {
-    return killed > 0 ? 'cancelled' : 'idle';
+    return { outcome: killed > 0 ? 'cancelled' : 'idle', killed, cancelled: 0 };
   }
   const scope = {
     threadId: threadMemory.id,
@@ -81,9 +83,13 @@ async function stopThread(
     await closeActivity(context).catch((error: unknown) => {
       logger.warn('[commands] could not close the plan', { error, threadId });
     });
-    return 'aborted';
+    return { outcome: 'aborted', killed, cancelled };
   }
-  return cancelled > 0 || killed > 0 ? 'cancelled' : 'idle';
+  return {
+    outcome: cancelled > 0 || killed > 0 ? 'cancelled' : 'idle',
+    killed,
+    cancelled,
+  };
 }
 
 // Slack's own stop button on an agent session. The adapter only aborts Chat
@@ -103,14 +109,23 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const outcome = await stopThread(thread.id);
+  const { outcome, killed, cancelled } = await stopThread(thread.id);
   if (outcome !== 'idle') {
-    await thread.post('_stopped._').catch((error: unknown) => {
-      logger.warn('[commands] Failed to post stop confirmation', {
-        error,
-        threadId: thread.id,
+    const what = [
+      outcome === 'aborted' ? 'the current turn' : '',
+      killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',
+      cancelled > 0
+        ? `${cancelled} background task${cancelled === 1 ? '' : 's'}`
+        : '',
+    ].filter(Boolean);
+    await thread
+      .post(`_stopped ${what.join(', ')}._`)
+      .catch((error: unknown) => {
+        logger.warn('[commands] Failed to post stop confirmation', {
+          error,
+          threadId: thread.id,
+        });
       });
-    });
     return;
   }
   await notify({

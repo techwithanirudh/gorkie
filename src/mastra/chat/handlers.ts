@@ -95,8 +95,13 @@ async function runTurn({
 // lock until this handler returns. Waiting would queue !stop behind the very run
 // it should stop.
 function startTurn(args: Parameters<typeof runTurn>[0]): void {
-  runTurn(args).catch((error: unknown) => {
+  runTurn(args).catch(async (error: unknown) => {
     logger.error('[chat] turn failed', { error, threadId: args.thread.id });
+    await args.thread
+      .post(
+        'Something went wrong and I stopped before answering. Mention me again to retry.'
+      )
+      .catch(() => undefined);
   });
 }
 
@@ -253,6 +258,13 @@ export async function onSubscribedMessage(
     return;
   }
   if (!(await isUserAllowed(message.author.userId))) {
+    if (mentioned) {
+      logger.info('[chat] mention from someone not opted in', {
+        threadId: thread.id,
+        userId: message.author.userId,
+      });
+      await offerOptIn({ thread, user: message.author });
+    }
     return;
   }
   if (

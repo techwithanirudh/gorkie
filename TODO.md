@@ -364,6 +364,40 @@ Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where not
 - [ ] `package.json` and `bun.lock` (adding `pretty-ms` and `p-limit`) will be
   merged with the pending Mastra 1.86 bump branch afterwards.
 
+Self-audit follow-ups (2026-11-30):
+
+gorkie's own audit of the 1.1 code was checked claim by claim against the
+current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
+
+- [x] `read_file` caps inlined media at 2 MB (`maxMediaBytes` in
+  `workspace/index.ts`): only PDFs reach it now that images go through
+  `view_image` and `moveToolImages`, and a PDF inlined whole is tokenized as
+  text (the ISSUES.md A1 overflow).
+- [x] A turn that throws posts the "Something went wrong" line (`startTurn`
+  in `chat/handlers.ts` only logged it).
+- [x] A mention in a followed thread from someone not opted in gets the
+  opt-in card and an info log, like direct mentions and DMs already did.
+- [x] Feedback scores carry `environment: env.NODE_ENV`
+  (`observability/langfuse-feedback.ts`); all 76 scores from November sat
+  under `default`, so filtering on `production` found none.
+- [x] `!stop` says what it stopped: the turn, N running commands, N
+  background tasks.
+- [x] `!help` explains the `##` / `--` side-comment markers.
+- [ ] Sandbox template is 2 CPUs and 1 GB (`workspace/build-template.ts`),
+  which explains heavy builds freezing; 4 CPUs and 4 GB needs a template
+  rebuild and costs more, so it waits on the owner.
+- [ ] Jobs live in memory and commands cap at 15 minutes
+  (`workspace/jobs.ts`, `config.ts`); rebuild the list from the sandbox's
+  process list on first lookup (about 15 lines), or persist it (schema change).
+- [ ] No total turn deadline (`maxSteps` 1000, per-call timeouts only); check
+  whether Mastra's `modelTimeout.totalMs` covers the whole run.
+- [ ] The forced first `status_update` step is a full model round trip (6.7s
+  in one prod trace), the real fixed cost at the start of a turn, not MCP
+  setup.
+- Already fixed, not to redo: images inlined as text (now real image parts),
+  the separate `toolActivity` label map (labels live on each tool), Slack's
+  native stop button, streamed uploads in `upload_file`, per-user limits.
+
 Mastra 1.86, runAt and the prod outage (2026-11-30):
 
 - [x] Merged `deps/mastra-1.86` (owner approved the `mastra_threads_metadata_gin_idx`

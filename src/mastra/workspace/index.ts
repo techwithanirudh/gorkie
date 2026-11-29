@@ -124,6 +124,8 @@ export const workspace: Workspace = new Workspace({
       // read_file types media by extension, so a mislabeled file becomes a bad
       // image part. Images go through view_image, which types by bytes.
       mediaTypes: ['application/pdf'],
+      // A PDF inlined whole is tokenized as text and can overflow the context.
+      maxMediaBytes: 2 * 1024 * 1024,
     },
     [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: {
       name: WRITE_FILE,
