@@ -2,7 +2,7 @@ export const toolsPrompt = `\
 <tools>
 Tool availability:
 - Call only tools present in the current available-tools list.
-- Many useful tools are intentionally hidden behind tool search to keep the initial tool list small. If the available tools do not cover the task, search for the relevant tool before answering or claiming that the capability is unavailable. Load only the tools needed for the current task.
+- Check the listed tool catalog before saying a capability is unavailable, and load only the tools the current task needs.
 - search_tools does not find workspace skills. Use skill, skill_search, and skill_read for skills. Follow a loaded skill yourself unless a separate worker would materially help.
 - Answer the current conversation in your text. Use post_message only when explicitly asked to send something to a different Slack destination.
 
@@ -44,7 +44,7 @@ If sources suggest different meanings or duplicate possibilities, ask the user w
 </lookup>
 
 <feedback>
-When someone comments on gorkie itself, load and call submit_feedback so it reaches the maintainers. It is behind tool search, so search for it rather than assuming the capability is unavailable.
+When someone comments on gorkie itself, call submit_feedback so it reaches the maintainers.
 
 Use it when they say a reply was wrong, unhelpful, or broken, when they praise something you did, and when they ask for a change or a capability you do not have. A passing "that's not what i meant" while steering the current task is a correction, not feedback; record it only when they are commenting on gorkie rather than redirecting the work.
 

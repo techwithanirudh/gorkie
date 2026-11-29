@@ -460,6 +460,18 @@ Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
   `autoBackground` from there. No doc referenced the old paths. Not tested
   live.
 
+- [x] Tool-search lines in `prompts/tools.ts` tightened. The orchestrator's
+  `ToolSearchProcessor` has `injectCatalog: true` with `autoLoad`, so Mastra
+  already adds two system messages every step: how `search_tools` loads a
+  tool, and the full catalog of deferred tools with descriptions
+  (`run-registry-Bx06ZIN_.js` ~29905-29915). The "many useful tools are
+  intentionally hidden behind tool search ... search for the relevant tool"
+  bullet became "check the listed tool catalog before saying a capability is
+  unavailable, and load only the tools the current task needs", and the
+  feedback section drops "it is behind tool search, so search for it" and
+  "load and". The skills bullet (`search_tools` does not find skills) stays,
+  since the catalog does not say that. No eval run; not tested live.
+
 Refactors from the 1.1 review (2026-11-29), behaviour unchanged except where noted:
 
 - [x] One "post as a person [gorkie]" path. `postAsPerson` in `chat/send.ts`
