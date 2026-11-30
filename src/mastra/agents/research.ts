@@ -7,6 +7,7 @@ import { InMemoryStore } from '@mastra/core/storage';
 import { Memory } from '@mastra/memory';
 import { agent as config, subagent } from '../config';
 import { defaultErrorProcessors } from '../lib/error-handling';
+import { modelBudget } from '../lib/model-key';
 import { lowQuota } from '../processors/low-quota';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
@@ -20,6 +21,10 @@ import { slackCodeMode, slackCodeModePrompt } from '../tools/code-mode/slack';
 import { fetchUrlTool } from '../tools/fetch-url';
 import { searchWebTool } from '../tools/search-web';
 import { slackTools } from '../tools/slack';
+
+const historyCompat = new ProviderHistoryCompat({
+  additionalRules: [moveToolImages],
+});
 
 export const researchAgent = new Agent({
   id: 'research',
@@ -45,23 +50,35 @@ export const researchAgent = new Agent({
     get_permalink: slackTools.get_permalink,
     summarize_thread: slackTools.summarize_thread,
   }),
-  inputProcessors: [
+  inputProcessors: async ({ requestContext }) => [
     wrapUp,
     lowQuota,
     new TokenLimiterProcessor({
-      limit: config.maxTokens.input,
+      limit: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: subagent.maxOutputTokens,
+          requestContext,
+        })
+      ).input,
       trimMode: 'contiguous',
     }),
-    new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
+    historyCompat,
   ],
-  defaultOptions: {
+  defaultOptions: async ({ requestContext }) => ({
     modelSettings: {
-      maxOutputTokens: 16_384,
+      maxOutputTokens: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: subagent.maxOutputTokens,
+          requestContext,
+        })
+      ).output,
       reasoning: 'medium',
       timeout: config.modelTimeout,
     },
     maxSteps: subagent.maxSteps,
     autoResumeSuspendedTools: true,
-  },
+  }),
   outputProcessors: [tokenUsage, sandbox, workingModel('research')],
 });

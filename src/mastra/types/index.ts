@@ -4,6 +4,7 @@ export * from './command';
 export * from './github';
 export * from './limits';
 export * from './mcp';
+export * from './model-key';
 export * from './moderation';
 export * from './tools';
 export * from './user';

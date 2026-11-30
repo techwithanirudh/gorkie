@@ -44,6 +44,17 @@ export const mcpServers = pgTable(
   ]
 );
 
+export const modelKeys = pgTable('model_keys', {
+  userId: text('user_id').primaryKey(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  apiKey: text('api_key').notNull(),
+  lastError: text('last_error'),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const userSettings = pgTable('user_settings', {
   userId: text('user_id').primaryKey(),
   instructions: text('instructions'),

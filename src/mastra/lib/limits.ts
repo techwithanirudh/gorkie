@@ -1,5 +1,6 @@
 import type { RequestContext } from '@mastra/core/request-context';
 import { limits, limitWindowHours } from '../config';
+import { hasModelKey } from '../db/queries/model-keys';
 import { addUsage, readUsage } from '../db/queries/usage';
 import type { LimitKind } from '../types';
 import { channelContext } from './context';
@@ -17,6 +18,13 @@ function resetsIn(windowStart: Date): string {
     : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+export async function sharedTokensSpent(userId: string): Promise<boolean> {
+  const row = (await readUsage(userId)).find(
+    (entry) => entry.kind === 'tokens'
+  );
+  return row !== undefined && row.used >= limits.tokens.max;
+}
+
 export async function overLimit({
   kind,
   userId,
@@ -25,6 +33,11 @@ export async function overLimit({
   userId: string;
 }): Promise<string | null> {
   const { max, noun } = limits[kind];
+  // Turns on the person's own key are not counted, so the token limit only
+  // decides whether the shared models may still answer for them.
+  if (kind === 'tokens' && (await hasModelKey(userId))) {
+    return null;
+  }
   if (
     kind !== 'tokens' &&
     (await addUsage({ amount: 1, ceiling: max, kind, userId }))

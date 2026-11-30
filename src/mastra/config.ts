@@ -47,6 +47,13 @@ export const agent = {
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
 };
 
+export const modelKey = {
+  catalogUrl: 'https://models.dev/api.json',
+  catalogTtl: 24 * 60 * 60 * 1000,
+  catalogTimeoutMs: 10_000,
+  probeTimeoutMs: 30_000,
+};
+
 export const exa = {
   timeoutMs: 30_000,
   livecrawlTimeoutMs: 15_000,
@@ -94,6 +101,7 @@ export const shutdown = {
 
 export const subagent = {
   maxSteps: 50,
+  maxOutputTokens: 16_384,
 };
 
 export const wrapUp = {

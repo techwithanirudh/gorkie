@@ -27,6 +27,7 @@ import { getInstructions } from '../db/queries/settings';
 import { channelContext } from '../lib/context';
 import { defaultErrorProcessors } from '../lib/error-handling';
 import { logger } from '../lib/logger';
+import { modelBudget } from '../lib/model-key';
 import { toolCall } from '../lib/tools';
 import { userMCPTools } from '../mcp/user-servers';
 import { autoBackground } from '../processors/auto-background';
@@ -49,6 +50,20 @@ import { deferredTools, orchestratorTools } from '../tools/toolsets';
 import { pauseSandbox, workspace } from '../workspace';
 import { exploreAgent } from './explore';
 import { researchAgent } from './research';
+
+// Built once: the input processors are resolved per turn, and only the token
+// limiter depends on who is asking.
+const toolSearch = new ToolSearchProcessor({
+  tools: deferredTools,
+  storage: 'context',
+  search: {
+    topK: 2,
+    autoLoad: true,
+  },
+});
+const historyCompat = new ProviderHistoryCompat({
+  additionalRules: [moveToolImages],
+});
 
 const orchestrator = new Agent({
   id: config.id,
@@ -91,10 +106,16 @@ const orchestrator = new Agent({
   model: agentModel,
   errorProcessors: defaultErrorProcessors(),
   maxProcessorRetries: config.maxProcessorRetries,
-  defaultOptions: ({ requestContext }) => ({
+  defaultOptions: async ({ requestContext }) => ({
     toolChoice: 'auto',
     modelSettings: {
-      maxOutputTokens: config.maxTokens.output,
+      maxOutputTokens: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: config.maxTokens.output,
+          requestContext,
+        })
+      ).output,
       topP: 0.95,
       reasoning: 'medium',
       timeout: config.modelTimeout,
@@ -132,7 +153,7 @@ const orchestrator = new Agent({
     },
   }),
   workspace,
-  inputProcessors: [
+  inputProcessors: async ({ requestContext }) => [
     autoBackground,
     {
       id: 'first-status',
@@ -143,19 +164,18 @@ const orchestrator = new Agent({
     },
     lowQuota,
     mcpStatus,
-    new ToolSearchProcessor({
-      tools: deferredTools,
-      storage: 'context',
-      search: {
-        topK: 2,
-        autoLoad: true,
-      },
-    }),
+    toolSearch,
     new TokenLimiterProcessor({
-      limit: config.maxTokens.input,
+      limit: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: config.maxTokens.output,
+          requestContext,
+        })
+      ).input,
       trimMode: 'contiguous',
     }),
-    new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
+    historyCompat,
   ],
   outputProcessors: [
     delegatedTools,
