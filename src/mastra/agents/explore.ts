@@ -7,6 +7,7 @@ import { InMemoryStore } from '@mastra/core/storage';
 import { Memory } from '@mastra/memory';
 import { agent as config, subagent } from '../config';
 import { defaultErrorProcessors } from '../lib/error-handling';
+import { modelBudget } from '../lib/model-key';
 import { lowQuota } from '../processors/low-quota';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
@@ -18,6 +19,10 @@ import { agentModel } from '../providers';
 import { fetchUrlTool } from '../tools/fetch-url';
 import { searchWebTool } from '../tools/search-web';
 import { workspace } from '../workspace';
+
+const historyCompat = new ProviderHistoryCompat({
+  additionalRules: [moveToolImages],
+});
 
 export const exploreAgent = new Agent({
   id: 'explore',
@@ -33,16 +38,22 @@ export const exploreAgent = new Agent({
     search_web: searchWebTool,
     fetch_url: fetchUrlTool,
   },
-  inputProcessors: [
+  inputProcessors: async ({ requestContext }) => [
     wrapUp,
     lowQuota,
     new TokenLimiterProcessor({
-      limit: config.maxTokens.input,
+      limit: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: subagent.maxOutputTokens,
+          requestContext,
+        })
+      ).input,
       trimMode: 'contiguous',
     }),
-    new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
+    historyCompat,
   ],
-  defaultOptions: {
+  defaultOptions: async ({ requestContext }) => ({
     activeTools: [
       'read_file',
       'write_file',
@@ -55,13 +66,19 @@ export const exploreAgent = new Agent({
       'fetch_url',
     ],
     modelSettings: {
-      maxOutputTokens: 16_384,
+      maxOutputTokens: (
+        await modelBudget({
+          input: config.maxTokens.input,
+          output: subagent.maxOutputTokens,
+          requestContext,
+        })
+      ).output,
       reasoning: 'medium',
       topP: 0.95,
       timeout: config.modelTimeout,
     },
     maxSteps: subagent.maxSteps,
     autoResumeSuspendedTools: true,
-  },
+  }),
   outputProcessors: [tokenUsage, sandbox, workingModel('explore')],
 });

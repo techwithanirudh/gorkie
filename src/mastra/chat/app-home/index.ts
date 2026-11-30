@@ -3,6 +3,7 @@ import { chat } from '../instance';
 import { registerConnect, registerSettings } from './github';
 import { registerCustomInstructions } from './instructions';
 import { registerMCPServers } from './mcp';
+import { registerModelKey } from './model-key';
 import { registerScheduledTasks } from './scheduled-tasks';
 import { publishHome } from './view';
 
@@ -16,5 +17,6 @@ export function registerAppHome(): void {
   registerConnect();
   registerSettings();
   registerMCPServers();
+  registerModelKey();
   registerScheduledTasks();
 }

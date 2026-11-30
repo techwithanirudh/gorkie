@@ -11,6 +11,7 @@ export default defineConfig({
   tablesFilter: [
     'github_credentials',
     'mcp_servers',
+    'model_keys',
     'moderation_events',
     'usage',
     'user_settings',

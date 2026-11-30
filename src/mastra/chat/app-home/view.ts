@@ -2,6 +2,7 @@ import { cardToBlockKit } from '@chat-adapter/slack';
 import { Card, Section } from 'chat';
 import { getGitHubCredential } from '../../db/queries/github';
 import { listMCPServers } from '../../db/queries/mcps';
+import { getModelKey } from '../../db/queries/model-keys';
 import { getGitHubSettings, getInstructions } from '../../db/queries/settings';
 import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
@@ -16,6 +17,7 @@ import { githubBlocks } from './github';
 import { customInstructionsBlocks } from './instructions';
 import { fitHome, type HomeSection } from './limit';
 import { mcpServersBlocks } from './mcp';
+import { modelKeyBlocks } from './model-key';
 import { scheduledTasksBlocks } from './scheduled-tasks';
 import { usageBlocks } from './usage';
 
@@ -64,6 +66,7 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
   const [
     instructions,
     mcpServers,
+    modelKey,
     { credential, unreadable },
     github,
     scheduled,
@@ -71,6 +74,7 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
   ] = await Promise.all([
     settled({ label: 'instructions', userId, work: getInstructions(userId) }),
     settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
+    settled({ label: 'model-key', userId, work: getModelKey(userId) }),
     credentialResult,
     settled({ label: 'settings', userId, work: getGitHubSettings(userId) }),
     settled({
@@ -114,6 +118,7 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
     },
     ...(usageRows ? [usageBlocks(usageRows)] : []),
     customInstructionsBlocks(instructions),
+    modelKeyBlocks(modelKey),
     githubBlocks({
       credential,
       installations,
