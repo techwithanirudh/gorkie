@@ -1,18 +1,12 @@
 import type { RequestContext } from '@mastra/core/request-context';
 import { getGitHubCredential } from '../../db/queries/github';
 import { getGitHubSettings } from '../../db/queries/settings';
-import type { GitHubCredential, GitHubPermission } from '../../types';
+import type {
+  GitHubAccess,
+  GitHubCredential,
+  GitHubPermission,
+} from '../../types';
 import { logger } from '../logger';
-
-type GitHubAccess =
-  | { state: 'unreadable' }
-  | { state: 'disconnected' }
-  | {
-      state: 'connected';
-      credential: GitHubCredential;
-      direct: boolean;
-      level: GitHubPermission;
-    };
 
 export function levelsFor(outsideDM: boolean): GitHubPermission[] {
   return outsideDM ? ['all', 'write'] : ['all', 'write', 'never'];

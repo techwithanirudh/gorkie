@@ -3,8 +3,9 @@ import type { ProcessHandle } from '@mastra/core/workspace';
 import type { E2BSandbox } from '@mastra/e2b';
 import { Sandbox } from 'e2b';
 import { env } from '@/env';
+import { sandbox as config } from '../config';
 import { logger } from '../lib/logger';
-import type { Job } from '../types/jobs';
+import type { Job, JobEnd } from '../types/jobs';
 import { getSandbox } from './index';
 
 const jobs = new Map<string, Map<string, Job>>();
@@ -14,22 +15,37 @@ export function trackJob({
   description,
   handle,
   threadId,
+  timeoutMs = config.executionTimeout,
 }: {
   description: string;
   handle: ProcessHandle;
   threadId: string;
+  timeoutMs?: number;
 }): void {
   const running = jobs.get(threadId) ?? new Map<string, Job>();
-  const done = handle.wait().then(
-    (result) => result.success,
-    () => false
-  );
-  running.set(handle.pid, {
+  const startedAt = Date.now();
+  // A kill and the timeout both end the command with a failure exit, so the
+  // job remembers a stop itself. startedAt is taken after the spawn, so a
+  // command killed at its timeout looks a few seconds younger than it is.
+  const ended = (success: boolean): JobEnd => {
+    if (success) {
+      return 'complete';
+    }
+    return job.stopped || Date.now() - startedAt >= timeoutMs - 5000
+      ? 'stopped'
+      : 'failed';
+  };
+  const job: Job = {
     description,
-    done,
+    done: handle.wait().then(
+      (result) => ended(result.success),
+      () => ended(false)
+    ),
     handle,
-    startedAt: Date.now(),
-  });
+    startedAt,
+    stopped: false,
+  };
+  running.set(handle.pid, job);
   jobs.set(threadId, running);
   const forget = () => {
     running.delete(handle.pid);
@@ -37,7 +53,7 @@ export function trackJob({
       jobs.delete(threadId);
     }
   };
-  done.then(forget, forget);
+  job.done.then(forget, forget);
 }
 
 // The map does not survive a restart, but the commands keep running in the
@@ -107,7 +123,10 @@ export async function killJobs(threadId: string): Promise<number> {
   }
   const running = threadJobs(threadId);
   const killed = await Promise.allSettled(
-    running.map((job) => job.handle.kill())
+    running.map((job) => {
+      job.stopped = true;
+      return job.handle.kill();
+    })
   );
   if (killed.some(({ status }) => status === 'rejected')) {
     logger.warn('[sandbox] some jobs failed to stop', { threadId });

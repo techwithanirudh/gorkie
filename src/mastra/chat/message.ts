@@ -1,10 +1,8 @@
 import type { Message } from 'chat';
-import { z } from 'zod';
-
-const slackRawText = z.looseObject({ text: z.string() });
+import { slackRawTextSchema } from '../types';
 
 export function rawText(message: Message): string {
-  const raw = slackRawText.safeParse(message.raw);
+  const raw = slackRawTextSchema.safeParse(message.raw);
   return raw.success ? raw.data.text : message.text;
 }
 

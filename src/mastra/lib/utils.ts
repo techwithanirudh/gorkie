@@ -8,11 +8,19 @@ export function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// Whole seconds only, and a sub-second span reads as 0s rather than in ms.
-export function formatDuration(ms: number): string {
-  return ms < 1000
-    ? '0s'
-    : prettyMilliseconds(Math.floor(ms / 1000) * 1000, {
-        secondsDecimalDigits: 0,
-      });
+// Verbose returns '' under a second so a caller can word that case itself.
+export function formatDuration({
+  ms,
+  verbose = false,
+}: {
+  ms: number;
+  verbose?: boolean;
+}): string {
+  if (ms < 1000) {
+    return verbose ? '' : '0s';
+  }
+  return prettyMilliseconds(Math.floor(ms / 1000) * 1000, {
+    secondsDecimalDigits: 0,
+    verbose,
+  });
 }

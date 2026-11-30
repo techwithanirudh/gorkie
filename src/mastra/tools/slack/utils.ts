@@ -32,13 +32,26 @@ export async function assertReadableChannel({
   throw new Error(notReadable);
 }
 
-export async function assertReadableResource({
-  channelIds,
+// A file shared only in a DM is listed under `ims`.
+export function fileChannels(
+  file: { channels?: string[]; groups?: string[]; ims?: string[] } | undefined
+): string[] {
+  return [
+    ...(file?.channels ?? []),
+    ...(file?.groups ?? []),
+    ...(file?.ims ?? []),
+  ];
+}
+
+export async function readableSlackFile({
   currentThreadId,
+  fileId,
 }: {
-  channelIds: string[];
   currentThreadId?: string;
-}): Promise<void> {
+  fileId: string;
+}) {
+  const { file } = await slack.webClient.files.info({ file: fileId });
+  const channelIds = fileChannels(file);
   if (channelIds.length === 0) {
     throw new Error('This Slack resource is not associated with a channel.');
   }
@@ -49,7 +62,7 @@ export async function assertReadableResource({
     )
   );
   if (checks.some((check) => check.status === 'fulfilled')) {
-    return;
+    return file;
   }
 
   const failed = checks.find(
@@ -70,26 +83,6 @@ export async function assertReadableResource({
   );
 }
 
-// A file shared only in a DM is listed under `ims`.
-export async function readableSlackFile({
-  currentThreadId,
-  fileId,
-}: {
-  currentThreadId?: string;
-  fileId: string;
-}) {
-  const { file } = await slack.webClient.files.info({ file: fileId });
-  await assertReadableResource({
-    channelIds: [
-      ...(file?.channels ?? []),
-      ...(file?.groups ?? []),
-      ...(file?.ims ?? []),
-    ],
-    currentThreadId,
-  });
-  return file;
-}
-
 export function slackDestination(target: Target): {
   channel?: string;
   label: string;
@@ -104,11 +97,15 @@ export function slackDestination(target: Target): {
     const channel = rawId(target.id);
     return { channel, label: `<#${channel}>` };
   }
-  const { channel, ts } = parseSlackId(target.id);
+  const { channel, threadTs, ts } = parseSlackId(target.id);
   if (!(channel && ts)) {
     throw new Error(`${target.id} is not a Slack thread id.`);
   }
-  return { channel, threadTs: ts, label: `a thread in <#${channel}>` };
+  return {
+    channel,
+    threadTs: threadTs ?? ts,
+    label: `a thread in <#${channel}>`,
+  };
 }
 
 export function assertCanPostTo({
@@ -172,9 +169,12 @@ export function slackThreadId({
   channelId?: string;
   threadId: string;
 }): string {
-  const { channel, ts } = parseSlackId(threadId, { channel: channelId });
-  return channel && ts
-    ? slack.encodeThreadId({ channel, threadTs: ts })
+  const { channel, threadTs, ts } = parseSlackId(threadId, {
+    channel: channelId,
+  });
+  const root = threadTs ?? ts;
+  return channel && root
+    ? slack.encodeThreadId({ channel, threadTs: root })
     : threadId;
 }
 

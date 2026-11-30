@@ -45,3 +45,55 @@ export const branchSchema = z
     (value) => !(value.startsWith('refs/') || value === 'HEAD'),
     'Pass the branch name without a refs/ prefix.'
   );
+
+export const pullRequestRefSchema = z.object({
+  owner: z.string(),
+  repo: z.string(),
+  base: z.string(),
+  head: z.string(),
+});
+
+export const updatePullRequestSchema = z.object({
+  owner: z.string(),
+  repo: z.string(),
+  pullNumber: z.number(),
+  title: z.string().optional(),
+  body: z.string().optional(),
+  state: z.string().optional(),
+  base: z.string().optional(),
+  draft: z.boolean().optional(),
+});
+
+export interface DeviceLogin {
+  deviceCode: string;
+  expiresIn: number;
+  interval: number;
+  userCode: string;
+  verificationUri: string;
+}
+
+export const oauthErrorSchema = z.object({
+  response: z.object({ data: z.object({ error: z.string() }) }),
+});
+
+export const refreshErrorSchema = z.object({
+  status: z.number().optional(),
+  response: z
+    .object({ data: z.object({ error: z.string().optional() }).optional() })
+    .optional(),
+});
+
+export type GitHubAccess =
+  | { state: 'unreadable' }
+  | { state: 'disconnected' }
+  | {
+      state: 'connected';
+      credential: GitHubCredential;
+      direct: boolean;
+      level: GitHubPermission;
+    };
+
+export interface GitHubSettings {
+  permission: GitHubPermission;
+  threads: boolean;
+}

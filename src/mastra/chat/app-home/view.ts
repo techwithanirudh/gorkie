@@ -5,18 +5,19 @@ import { listMCPServers } from '../../db/queries/mcps';
 import { getGitHubSettings, getInstructions } from '../../db/queries/settings';
 import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
-import { limitResetNote, usage, usageLine } from '../../lib/limits';
+import { usage } from '../../lib/limits';
 import { logger } from '../../lib/logger';
-import type { GitHubCredential } from '../../types';
+import type { GitHubCredential, HomeSection } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
-import { heading, note, section } from './blocks';
+import { heading, note } from './blocks';
 import { githubBlocks } from './github';
-import { customInstructionsBlocks } from './instructions/blocks';
-import { fitHome, type HomeSection } from './limit';
-import { mcpServersBlocks } from './mcp/blocks';
-import { scheduledTasksBlocks } from './scheduled-tasks/blocks';
+import { customInstructionsBlocks } from './instructions';
+import { fitHome } from './limit';
+import { mcpServersBlocks } from './mcp';
+import { scheduledTasksBlocks } from './scheduled-tasks';
+import { usageBlocks } from './usage';
 
 async function settled<T>({
   label,
@@ -111,18 +112,7 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
         { type: 'divider' },
       ],
     },
-    ...(usageRows
-      ? [
-          {
-            fixed: [
-              heading('Usage Limits'),
-              section(usageRows.map(usageLine).join('\n')),
-              note(limitResetNote),
-            ],
-            trailing: [{ type: 'divider' as const }],
-          },
-        ]
-      : []),
+    ...(usageRows ? [usageBlocks(usageRows)] : []),
     customInstructionsBlocks(instructions),
     githubBlocks({
       credential,

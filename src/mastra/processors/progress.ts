@@ -11,34 +11,15 @@ import { activity as config } from '../config';
 import { channelContext } from '../lib/context';
 import { deferredTools } from '../tools/toolsets';
 import {
-  type ActivityOutcome,
   type ActivityTask,
   activitySchema,
   delegationActivitySchema,
+  type Phase,
   subagentStepPrefix,
   subagentToolNames,
+  type Turn,
 } from '../types/progress';
 import { statusUpdateInputSchema } from '../types/tools/status-update';
-
-interface Phase {
-  actions: string[];
-  automatic: boolean;
-  current: boolean;
-  error: boolean;
-  id: string;
-  startedAt: number;
-  title: string;
-}
-
-interface Turn {
-  calls: Map<string, Phase>;
-  delegations: Map<string, Phase>;
-  outcome?: ActivityOutcome;
-  phases: Phase[];
-  replied: boolean;
-  startedAt: number;
-  tools?: Promise<Record<string, unknown>>;
-}
 
 const turns = new WeakMap<object, Turn>();
 
@@ -259,6 +240,19 @@ export const progress = {
     if (part.type === 'tool-call-approval') {
       advance({ title: 'waiting for your approval', automatic: false });
       turn.outcome = 'Asked for approval';
+    }
+    // One answer stream spans every step, and a step's text rarely ends on a
+    // newline, so text after a tool call would run into the sentence before it.
+    if (part.type === 'text-end' && turn.replied) {
+      turn.textEnded = true;
+    }
+    if (
+      part.type === 'text-delta' &&
+      turn.textEnded &&
+      part.payload.text.trim()
+    ) {
+      turn.textEnded = false;
+      part.payload.text = `\n\n${part.payload.text}`;
     }
     if (
       part.type === 'text-delta' &&

@@ -7,6 +7,7 @@ import { env } from '@/env';
 import { agentmail as config } from '../config';
 import { channelContext } from '../lib/context';
 import { formatBytes } from '../lib/media';
+import { dateRange } from '../types/tools/agentmail';
 import { requireSandbox } from '../workspace';
 import { confinePath } from '../workspace/path';
 
@@ -128,12 +129,6 @@ async function readAttachments({
     ),
   };
 }
-
-const isoDatetime = z.iso
-  .datetime({ offset: true })
-  .optional()
-  .describe('ISO datetime.');
-const dateRange = { before: isoDatetime, after: isoDatetime };
 
 const listThreadsTool = createTool({
   id: 'agentmail_list_threads',

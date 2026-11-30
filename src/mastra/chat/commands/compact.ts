@@ -23,9 +23,9 @@ async function compactThread(slackThreadId: string): Promise<string> {
   }
   const before = (await om.getRecord(threadId, resourceId))
     ?.observationTokenCount;
-  // observe() only folds in new messages once they pass the observation
-  // threshold; reflect() then condenses whatever the log already holds.
-  const observed = await om.observe({ threadId, resourceId });
+  // Without force, observe() skips a thread under the observation threshold,
+  // which is most of them; reflect() then condenses what the log holds.
+  const observed = await om.observe({ force: true, threadId, resourceId });
   const reflected = observed.reflected
     ? observed
     : await om.reflect(threadId, resourceId);

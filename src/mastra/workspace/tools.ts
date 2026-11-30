@@ -1,27 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Processor } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
-import type { ToolExecutionContext } from '@mastra/core/tools';
 import { createWorkspaceTools } from '@mastra/core/workspace';
-import { z } from 'zod';
 import { sandbox as config } from '../config';
 import { channelContext } from '../lib/context';
+import {
+  commandInput,
+  type ExecuteCommand,
+  executableSchema,
+  type WorkspaceTools,
+} from '../types';
 import { requireSandbox, workspace } from './index';
 import { restoreJobs, runningJobCount, trackJob } from './jobs';
 import { EXECUTE_COMMAND, GET_PROCESS_OUTPUT } from './tool-names';
-
-type WorkspaceTools = Awaited<ReturnType<typeof createWorkspaceTools>>;
-type ExecuteCommand = (
-  input: unknown,
-  context: ToolExecutionContext
-) => Promise<unknown>;
-
-const commandInput = z.looseObject({
-  background: z.boolean().nullish(),
-  description: z.string().nullish(),
-  tail: z.number().int().nullish(),
-  timeout: z.number().nullish(),
-});
 
 // Mastra can background a command but never does so by itself, so a hung
 // foreground command would block the turn until its timeout. Every command is
@@ -49,12 +40,9 @@ function runWithAutoBackground({
       );
     }
     const parsed = commandInput.parse(input);
+    const timeout = parsed.timeout ?? config.executionTimeout / 1000;
     const started = await execute(
-      {
-        ...parsed,
-        background: true,
-        timeout: parsed.timeout ?? config.executionTimeout / 1000,
-      },
+      { ...parsed, background: true, timeout },
       context
     );
     const pid = /PID: ([^)]+)\)/.exec(String(started))?.[1];
@@ -66,6 +54,7 @@ function runWithAutoBackground({
       description: parsed.description || 'Running a command',
       handle,
       threadId,
+      timeoutMs: timeout * 1000,
     });
     if (parsed.background) {
       return started;
@@ -94,9 +83,6 @@ function runWithAutoBackground({
   };
 }
 
-const executableSchema = z.looseObject({
-  execute: z.custom<ExecuteCommand>((value) => typeof value === 'function'),
-});
 const wrapped = new WeakSet<object>();
 
 // Code mode and the agent's workspace each build their own command tool, so

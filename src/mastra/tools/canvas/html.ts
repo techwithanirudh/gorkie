@@ -1,16 +1,39 @@
+import { stringifyMarkdown, toPlainText } from 'chat';
+import type { Element, ElementContent, RootContent, Text } from 'hast';
+import { fromHtml } from 'hast-util-from-html';
+import { defaultHandlers, type Options, toMdast } from 'hast-util-to-mdast';
+import type { Root } from 'mdast';
 import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };
-const voidTags = new Set(['br', 'col', 'hr', 'img']);
-const emojiImage = /^$|emoji\.slack-edge\.com|slack-imgs\.com/;
+const writableTags = new Set(
+  'a b blockquote br code col colgroup control del div em h1 h2 h3 hr i img li lnk ol p pre s section span strong table tbody td th thead tr ul'.split(
+    ' '
+  )
+);
+const mention = /(!\[\]\([@#][A-Z0-9]+\))/;
 
-interface ElementNode {
-  attrs: Record<string, string>;
-  children: CanvasNode[];
-  kind: 'element';
-  tag: string;
-}
-type CanvasNode = ElementNode | { kind: 'text'; text: string };
+const conversion: Options = {
+  handlers: {
+    // A Slack emoji renders as <img alt="name"> followed by its :name: text,
+    // which is what canvas markdown takes back.
+    img: () => undefined,
+    lnk: defaultHandlers.a,
+  },
+  nodeHandlers: {
+    // readCanvasHtml has already turned mentions into ![](@U123) text, which
+    // would otherwise be escaped on the way out.
+    text: (_state, node: Text) =>
+      node.value
+        .split(mention)
+        .filter((part) => part.length > 0)
+        .map((part) =>
+          mention.test(part)
+            ? { alt: '', type: 'image', url: part.slice(4, -1) }
+            : { type: 'text', value: part }
+        ),
+  },
+};
 
 function unsupported(tag: string): Error {
   return new Error(
@@ -18,244 +41,88 @@ function unsupported(tag: string): Error {
   );
 }
 
-function decodeEntities(value: string): string {
-  return value
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&apos;', "'")
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&amp;', '&');
-}
-
-function findTagEnd(html: string, start: number): number {
-  let quote: '"' | "'" | null = null;
-  for (let index = start; index < html.length; index += 1) {
-    const char = html[index];
-    if (quote) {
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      quote = char;
-      continue;
-    }
-    if (char === '>') {
-      return index;
-    }
-  }
-  return -1;
-}
-
-function parseAttributes(raw: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  for (const match of raw.matchAll(pattern)) {
-    const [, name, doubleQuoted, singleQuoted] = match;
-    if (name) {
-      attrs[name.toLowerCase()] = decodeEntities(
-        doubleQuoted ?? singleQuoted ?? ''
-      );
-    }
-  }
-  return attrs;
-}
-
-function pushText(parent: ElementNode | undefined, raw: string): void {
-  if (!parent || raw.length === 0) {
+function assertWritable(node: RootContent): void {
+  if (node.type !== 'element') {
     return;
   }
-  parent.children.push({ kind: 'text', text: decodeEntities(raw) });
-}
-
-function parseNodes(html: string): CanvasNode[] {
-  const root: ElementNode = {
-    attrs: {},
-    children: [],
-    kind: 'element',
-    tag: '#root',
-  };
-  const stack: ElementNode[] = [root];
-  let index = 0;
-
-  while (index < html.length) {
-    const tagStart = html.indexOf('<', index);
-    if (tagStart === -1) {
-      pushText(stack.at(-1), html.slice(index));
-      break;
-    }
-    if (tagStart > index) {
-      pushText(stack.at(-1), html.slice(index, tagStart));
-    }
-    if (html.startsWith('<!--', tagStart)) {
-      const commentEnd = html.indexOf('-->', tagStart);
-      if (commentEnd === -1) {
-        throw new Error('This canvas HTML has an unterminated comment.');
-      }
-      index = commentEnd + 3;
-      continue;
-    }
-    const tagEnd = findTagEnd(html, tagStart + 1);
-    if (tagEnd === -1) {
-      throw new Error('This canvas HTML has an unterminated tag.');
-    }
-    const raw = html.slice(tagStart + 1, tagEnd).trim();
-    index = tagEnd + 1;
-
-    if (raw.startsWith('!') || raw.startsWith('?')) {
-      continue;
-    }
-    if (raw.startsWith('/')) {
-      const closingTag = raw.slice(1).trim().toLowerCase();
-      for (let depth = stack.length - 1; depth > 0; depth -= 1) {
-        if (stack[depth]?.tag === closingTag) {
-          stack.length = depth;
-          break;
-        }
-      }
-      continue;
-    }
-
-    const selfClosing = raw.endsWith('/');
-    const body = selfClosing ? raw.slice(0, -1).trim() : raw;
-    const nameMatch = /^[a-zA-Z][-a-zA-Z0-9]*/.exec(body);
-    if (!nameMatch) {
-      continue;
-    }
-    const tag = nameMatch[0].toLowerCase();
-    const element: ElementNode = {
-      attrs: parseAttributes(body.slice(nameMatch[0].length)),
-      children: [],
-      kind: 'element',
-      tag,
-    };
-    stack.at(-1)?.children.push(element);
-    if (!(selfClosing || voidTags.has(tag))) {
-      stack.push(element);
-    }
+  if (!writableTags.has(node.tagName)) {
+    throw unsupported(node.tagName);
   }
-
-  return root.children;
-}
-
-function rawText(nodes: CanvasNode[]): string {
-  let out = '';
-  for (const node of nodes) {
-    out += node.kind === 'text' ? node.text : rawText(node.children);
+  if (
+    node.tagName === 'img' &&
+    !(
+      node.properties.alt &&
+      /^$|emoji\.slack-edge\.com|slack-imgs\.com/.test(
+        String(node.properties.src ?? '')
+      )
+    )
+  ) {
+    throw unsupported('img');
   }
-  return out;
-}
-
-function inlineText(nodes: CanvasNode[]): string {
-  let out = '';
-  for (const node of nodes) {
-    if (node.kind === 'text') {
-      out += node.text;
-      continue;
-    }
-    switch (node.tag) {
-      case 'b':
-      case 'strong':
-        out += `**${inlineText(node.children)}**`;
-        break;
-      case 'i':
-      case 'em':
-        out += `_${inlineText(node.children)}_`;
-        break;
-      case 's':
-      case 'del':
-        out += `~~${inlineText(node.children)}~~`;
-        break;
-      case 'code':
-        out += `\`${rawText(node.children)}\``;
-        break;
-      case 'a':
-      case 'lnk': {
-        const label = inlineText(node.children);
-        const { href } = node.attrs;
-        out += href ? `[${label}](${href})` : label;
-        break;
-      }
-      case 'span':
-      case 'control':
-        out += inlineText(node.children);
-        break;
-      case 'br':
-        out += '\n';
-        break;
-      case 'img':
-        // A Slack emoji renders as <img alt="name"> followed by its :name:
-        // text, which is what canvas markdown takes back.
-        if (!(node.attrs.alt && emojiImage.test(String(node.attrs.src)))) {
-          throw unsupported(node.tag);
-        }
-        break;
-      default:
-        throw unsupported(node.tag);
-    }
+  // Canvas markdown has no checklist syntax that round-trips the ticked state,
+  // so a checklist is refused rather than written back as a plain list.
+  if (String(node.properties.className ?? '').includes('checklist')) {
+    throw unsupported('checklist');
   }
-  return out;
-}
-
-function childElements(node: ElementNode, tag: string): ElementNode[] {
-  return node.children.filter(
-    (child): child is ElementNode =>
-      child.kind === 'element' && child.tag === tag
-  );
-}
-
-function tableRowElements(node: ElementNode): ElementNode[] {
-  const rows: ElementNode[] = [];
   for (const child of node.children) {
-    if (child.kind !== 'element') {
-      continue;
-    }
-    if (child.tag === 'tr') {
-      rows.push(child);
-    } else if (child.tag === 'thead' || child.tag === 'tbody') {
-      rows.push(...childElements(child, 'tr'));
-    } else if (child.tag !== 'colgroup' && child.tag !== 'col') {
-      throw unsupported(child.tag);
-    }
+    assertWritable(child);
   }
-  return rows;
+}
+
+function toMarkdownRoot({
+  cell = false,
+  nodes,
+}: {
+  cell?: boolean;
+  nodes: ElementContent[];
+}): Root {
+  const tree = toMdast(
+    { children: nodes, type: 'root' },
+    cell
+      ? {
+          ...conversion,
+          handlers: {
+            ...conversion.handlers,
+            br: () => ({ type: 'html', value: '\n' }),
+          },
+        }
+      : conversion
+  );
+  return tree.type === 'root' ? tree : { children: [], type: 'root' };
+}
+
+function markdown(tree: Root): string {
+  return stringifyMarkdown(tree, { bullet: '-', emphasis: '_' }).trim();
 }
 
 // Canvas markdown writes a cell's paragraphs and list items as lines joined
-// by <br>, so each comes back as one line here.
-function cellLines(node: CanvasNode): string[] {
-  if (node.kind === 'element' && node.tag === 'div') {
-    return node.children.flatMap(cellLines);
-  }
-  if (node.kind === 'element' && (node.tag === 'ul' || node.tag === 'ol')) {
-    return listBlock(node).items.map((item, index) =>
-      node.tag === 'ol' ? `${index + 1}. ${item}` : `- ${item}`
-    );
-  }
-  const text =
-    node.kind === 'element' && node.tag === 'p'
-      ? inlineText(node.children)
-      : inlineText([node]);
-  return text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim());
-}
-
-function cellText(cell: ElementNode): string {
-  return cell.children
-    .flatMap(cellLines)
+// by <br>, so each comes back as one line here. A list item's trailing <br>
+// carries nothing.
+function cellText(cell: Element): string {
+  return markdown(toMarkdownRoot({ cell: true, nodes: cell.children }))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0)
     .join('<br>');
 }
 
-function tableBlock(node: ElementNode): CanvasTableBlock {
-  const rows = tableRowElements(node).map((row) =>
-    row.children.filter(
-      (child): child is ElementNode =>
-        child.kind === 'element' && (child.tag === 'td' || child.tag === 'th')
+function tableBlock(node: Element): CanvasTableBlock {
+  const rows = node.children
+    .flatMap((child) =>
+      child.type === 'element' && /^t(head|body)$/.test(child.tagName)
+        ? child.children
+        : [child]
     )
-  );
+    .filter(
+      (child): child is Element =>
+        child.type === 'element' && child.tagName === 'tr'
+    )
+    .map((row) =>
+      row.children.filter(
+        (cell): cell is Element =>
+          cell.type === 'element' && /^t[dh]$/.test(cell.tagName)
+      )
+    );
   const [firstRow, ...bodyRows] = rows;
   if (!firstRow || firstRow.length === 0) {
     throw new Error(
@@ -274,76 +141,37 @@ function tableBlock(node: ElementNode): CanvasTableBlock {
   return { header, rows: body, type: 'table' };
 }
 
-function listBlock(node: ElementNode): Extract<CanvasBlock, { type: 'list' }> {
-  // Canvas markdown has no checklist syntax that round-trips the ticked state,
-  // so a checklist is refused rather than written back as a plain list.
-  if (
-    Object.hasOwn(node.attrs, 'class') &&
-    node.attrs.class.includes('checklist')
-  ) {
-    throw unsupported('checklist');
-  }
-  return {
-    items: childElements(node, 'li').map((item) =>
-      inlineText(item.children).replace(/\s+/g, ' ').trim()
-    ),
-    ordered: node.tag === 'ol',
-    type: 'list',
-  };
-}
-
-function blocksFrom(nodes: CanvasNode[]): CanvasBlock[] {
-  const blocks: CanvasBlock[] = [];
-  for (const node of nodes) {
-    if (node.kind === 'text') {
-      const text = node.text.trim();
-      if (text) {
-        blocks.push({ text, type: 'paragraph' });
-      }
-      continue;
+function blocksFrom(nodes: RootContent[]): CanvasBlock[] {
+  return nodes.flatMap((node): CanvasBlock[] => {
+    if (node.type === 'doctype' || node.type === 'comment') {
+      return [];
     }
-    switch (node.tag) {
-      case 'div':
-      case 'section':
-        blocks.push(...blocksFrom(node.children));
-        break;
-      case 'h1':
-      case 'h2':
-      case 'h3': {
-        const level = headingLevels[node.tag];
-        if (level) {
-          blocks.push({
+    if (node.type === 'element' && /^(div|section)$/.test(node.tagName)) {
+      return blocksFrom(node.children);
+    }
+    if (node.type === 'element' && node.tagName === 'table') {
+      return [tableBlock(node)];
+    }
+    const tree = toMarkdownRoot({ nodes: [node] });
+    const level =
+      node.type === 'element' ? headingLevels[node.tagName] : undefined;
+    return level
+      ? [
+          {
             level,
-            text: inlineText(node.children),
+            markdown: markdown(tree),
+            text: toPlainText(tree),
             type: 'heading',
-          });
-        }
-        break;
-      }
-      case 'p':
-        blocks.push({ text: inlineText(node.children), type: 'paragraph' });
-        break;
-      case 'hr':
-        blocks.push({ type: 'rule' });
-        break;
-      case 'pre':
-        blocks.push({ text: rawText(node.children), type: 'code' });
-        break;
-      case 'blockquote':
-        blocks.push({ text: inlineText(node.children), type: 'quote' });
-        break;
-      case 'ul':
-      case 'ol':
-        blocks.push(listBlock(node));
-        break;
-      case 'table':
-        blocks.push(tableBlock(node));
-        break;
-      default:
-        throw unsupported(node.tag);
-    }
-  }
-  return blocks;
+          },
+        ]
+      : // A paragraph that opens on a <br> would start with a lone hard break.
+        [
+          {
+            markdown: markdown(tree).replace(/^(\\\n)+/, ''),
+            type: 'markdown',
+          },
+        ];
+  });
 }
 
 function escapeCell(value: string): string {
@@ -362,42 +190,21 @@ function tableToMarkdown(block: CanvasTableBlock): string {
   return lines.join('\n');
 }
 
-function blockToMarkdown(block: CanvasBlock): string {
-  switch (block.type) {
-    case 'heading':
-      return `${'#'.repeat(block.level)} ${block.text}`;
-    case 'paragraph':
-      // A literal <br> is escaped in canvas markdown; a hard break is not.
-      return block.text.trim().replaceAll('\n', '  \n');
-    case 'rule':
-      return '---';
-    case 'code':
-      return ['```', block.text, '```'].join('\n');
-    case 'quote':
-      return block.text
-        .split('\n')
-        .map((line) => `> ${line}`)
-        .join('\n');
-    case 'list':
-      return block.items
-        .map((item, index) =>
-          block.ordered ? `${index + 1}. ${item}` : `- ${item}`
-        )
-        .join('\n');
-    case 'table':
-      return tableToMarkdown(block);
-    default:
-      return '';
-  }
-}
-
 export function canvasHtmlToBlocks(html: string): CanvasBlock[] {
-  return blocksFrom(parseNodes(html));
+  const tree = fromHtml(html, { fragment: true });
+  for (const node of tree.children) {
+    assertWritable(node);
+  }
+  return blocksFrom(tree.children);
 }
 
+// Hard breaks come out as backslash-newline, which canvas markdown renders
+// as <br>; a literal <br> outside a table cell would be escaped.
 export function blocksToMarkdown(blocks: CanvasBlock[]): string {
   return blocks
-    .map(blockToMarkdown)
+    .map((block) =>
+      block.type === 'table' ? tableToMarkdown(block) : block.markdown
+    )
     .filter((value) => value.length > 0)
     .join('\n\n');
 }

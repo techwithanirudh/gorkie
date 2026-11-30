@@ -5,7 +5,6 @@ import { logger } from '../lib/logger';
 import { gate as gateModels } from '../providers';
 import { isComment, rawText } from './message';
 
-const connectorFooter = /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/;
 function transcriptLine(message: Message): string {
   const author = message.author.isMe
     ? 'gorkie (bot)'
@@ -23,7 +22,10 @@ export async function shouldRespond({
   thread: Thread;
 }): Promise<boolean> {
   // Slack folds a connector's footer into text, which is not the sender mentioning anyone.
-  const body = rawText(message).replace(connectorFooter, '');
+  const body = rawText(message).replace(
+    /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/,
+    ''
+  );
   if (/<@[A-Z0-9_]+/.test(body)) {
     logger.debug('[chat] followed-thread message mentions someone else', {
       threadId: thread.id,

@@ -17,17 +17,10 @@ import { sandbox as config, file as fileLimits } from '../config';
 // nothing, and reads a file whole. This keeps the tools inside the work
 // directory and /tmp, and refuses reads that could exhaust host memory.
 export class E2BFilesystem extends E2BSandboxFilesystem {
-  readonly basePath: string;
+  readonly basePath = config.workdir;
 
-  constructor({
-    basePath = config.workdir,
-    sandbox,
-  }: {
-    basePath?: string;
-    sandbox: E2BSandbox;
-  }) {
+  constructor({ sandbox }: { sandbox: E2BSandbox }) {
     super(sandbox);
-    this.basePath = posix.normalize(basePath);
   }
 
   override async readFile(
@@ -109,8 +102,6 @@ export class E2BFilesystem extends E2BSandboxFilesystem {
 
   private resolve(path: string): string {
     const resolved = posix.resolve(this.basePath, path);
-    // /tmp too, since the shell and view_image already reach it and scripts
-    // routinely write there.
     if (
       ![this.basePath, '/tmp'].some(
         (root) => resolved === root || resolved.startsWith(`${root}/`)

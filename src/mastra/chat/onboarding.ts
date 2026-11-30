@@ -72,8 +72,6 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     }
   } catch (error) {
     logger.warn('[onboarding] failed to opt in', { error, userId });
-    // The allowlist is rebuilt from the channel's members, so someone the bot
-    // could not invite drops off it again and has to join by hand.
     await notify({
       messageId: event.messageId,
       text: env.OPT_IN_CHANNEL

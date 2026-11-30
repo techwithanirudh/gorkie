@@ -17,13 +17,29 @@ async function stateStore() {
   return store;
 }
 
-// Keyed by `${threadId}:${messageId}`. A turn adds itself before the run and
-// turn-footer flips it once the run answered, because channels catches every
-// run failure itself and the handler cannot tell a failed run from a good one.
+// Keyed by turnKey. A turn adds itself before the run and turn-footer flips it
+// once the run answered, because channels catches every run failure itself and
+// the handler cannot tell a failed run from a good one.
 export const answeredTurns = new Map<string, boolean>();
 
-// A cache miss only re-reads storage, and one entry is a few small fields, so
-// 5,000 covers every thread active in a day without growing with history.
+// The newest message handed to a run that is still going, per thread. A message
+// that arrives mid-turn backfills only what came after it, and the run that
+// ends answered moves lastSeenMessage up to it.
+export const inFlightMessages = new Map<string, string>();
+
+export function turnKey({
+  messageId,
+  threadId,
+}: {
+  messageId: string | undefined;
+  threadId: string | undefined;
+}): string {
+  return `${threadId}:${messageId}`;
+}
+
+export const stoppedBeforeAnswering =
+  'Something went wrong and I stopped before answering. Mention me again to retry.';
+
 const cache = new LRUCache<string, ThreadState>({ max: 5000 });
 const pendingWrites = new Map<string, Promise<void>>();
 

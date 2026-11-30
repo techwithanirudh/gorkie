@@ -13,10 +13,9 @@ function resetsIn(windowStart: Date): string {
         60_000
     )
   );
-  return formatDuration(minutes * 60_000);
+  return formatDuration({ ms: minutes * 60_000 });
 }
 
-// `charge: false` only checks, for a pre-check whose real charge comes later.
 export async function limitRefusal({
   charge = true,
   kind,

@@ -3,6 +3,7 @@ import type { ActionEvent, ModalCloseEvent, ModalSubmitEvent } from 'chat';
 import { Modal, TextInput } from 'chat';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
+import { feedbackMetadataSchema } from '../types';
 import type { TurnFooter } from '../types/thread';
 import { slack } from './client';
 import { getMastra } from './instance';
@@ -12,28 +13,17 @@ export const feedbackIds = {
   modal: 'message_feedback_modal',
 };
 
-const metadataSchema = z.object({
-  messageId: z.string().optional(),
-  threadId: z.string(),
-  traceId: z.string().optional(),
-});
-
-export function feedbackBlock(
-  traceId: string | undefined
-): Record<string, unknown> {
-  const suffix = traceId ?? '';
-  return buildFeedbackButtonsBlock({
-    actionId: feedbackIds.action,
-    positiveValue: `up:${suffix}`,
-    negativeValue: `down:${suffix}`,
-  });
-}
-
 export function footerBlocks({ text, traceId }: TurnFooter) {
   return [
     { type: 'context', elements: [{ type: 'mrkdwn', text: `_${text}_` }] },
     // buildFeedbackButtonsBlock is typed as a plain record.
-    z.looseObject({ type: z.string() }).parse(feedbackBlock(traceId)),
+    z.looseObject({ type: z.string() }).parse(
+      buildFeedbackButtonsBlock({
+        actionId: feedbackIds.action,
+        positiveValue: `up:${traceId ?? ''}`,
+        negativeValue: `down:${traceId ?? ''}`,
+      })
+    ),
   ];
 }
 
@@ -149,7 +139,7 @@ export async function recordFeedbackDetails({
   comment?: string;
   event: ModalCloseEvent | ModalSubmitEvent;
 }): Promise<void> {
-  const metadata = metadataSchema.safeParse(
+  const metadata = feedbackMetadataSchema.safeParse(
     JSON.parse(event.privateMetadata || '{}')
   );
   if (!metadata.success) {

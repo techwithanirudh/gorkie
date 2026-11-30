@@ -52,8 +52,6 @@ export const agent = {
 };
 
 export const userMCP = {
-  // Tool discovery runs on every turn, so one slow server must not hold the
-  // turn; its connect keeps going and a later turn can still use it.
   discoveryTimeoutMs: 10_000,
 };
 
@@ -79,6 +77,8 @@ export const scheduledTasks = {
 };
 
 export const limitWindowHours = 5;
+
+export const dayMs = 24 * 60 * 60 * 1000;
 
 export const limits = {
   tokens: { max: 3_000_000, noun: 'tokens' },
@@ -142,6 +142,7 @@ export const activity = {
   // Slack rejects markdown_text past 12,000 characters, so a long answer moves
   // to a new message at the first line break past answerSplitChars.
   answerSplitChars: 10_000,
+  maxMarkdownChars: 12_000,
   maxMessageChars: 11_500,
   maxTitleChars: 48,
   channelLookupMs: 1000,

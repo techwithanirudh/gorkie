@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { canvasIdSchema } from '../../types/tools/canvas';
 import { input, output } from '../../types/tools/index';
 import { readableSlackFile } from '../slack/utils';
-import { canvasIdSchema } from './utils';
 
 export const lookupCanvasSectionsTool = createTool({
   id: 'lookup_canvas_sections',
@@ -41,8 +41,6 @@ export const lookupCanvasSectionsTool = createTool({
       fileId: canvasId,
     });
 
-    // The refine guarantees one of the two, but Slack's Criteria type needs it
-    // narrowed, which the refine does not do.
     const criteria = sectionTypes
       ? {
           section_types: sectionTypes,

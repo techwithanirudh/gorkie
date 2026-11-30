@@ -1,17 +1,13 @@
-import { z } from 'zod';
+import { fetchSlackFile } from '@chat-adapter/slack/api';
 import { env } from '@/env';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
-import { assertSlackFileHost, readableSlackFile } from '../slack/utils';
-
-export const canvasIdSchema = z
-  .string()
-  .regex(
-    /^F[A-Z0-9]+$/,
-    'Must be a bare Slack file id (e.g. F0123ABCD), not a URL or permalink.'
-  )
-  .describe('Slack canvas id, e.g. F0123ABCD.');
+import {
+  assertSlackFileHost,
+  fileChannels,
+  readableSlackFile,
+} from '../slack/utils';
 
 export function assertCanManageChannel({
   channelId,
@@ -45,11 +41,7 @@ export async function canvasWriteNeedsApproval({
   const info = await slack.webClient.files
     .info({ file: canvasId })
     .catch(() => undefined);
-  const shared = [
-    ...(info?.file?.channels ?? []),
-    ...(info?.file?.groups ?? []),
-    ...(info?.file?.ims ?? []),
-  ];
+  const shared = fileChannels(info?.file);
   return !(
     channelId &&
     shared.length > 0 &&
@@ -72,12 +64,7 @@ export async function readCanvasHtml({
     );
   }
   assertSlackFileHost(url);
-  const response = await fetch(url, {
-    headers: { authorization: `Bearer ${env.SLACK_BOT_TOKEN}` },
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to read canvas ${canvasId}: ${response.status}`);
-  }
+  const response = await fetchSlackFile({ token: env.SLACK_BOT_TOKEN, url });
   // Slack renders a mention as <control><a>@U123</a></control>. Copied into
   // an edit as plain "@U123" it shows as text, so it comes back in the
   // syntax edits take. The line class carries nothing and costs tokens.

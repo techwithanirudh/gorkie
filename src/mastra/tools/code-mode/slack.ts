@@ -15,7 +15,7 @@ import { slackTools } from '../slack';
 
 const transport = new E2BCodeModeTransport();
 
-function codeTools(mcp: Awaited<ReturnType<typeof mcpTools>>) {
+function codeTools(mcp: Awaited<ReturnType<typeof mcpTools>>['tools']) {
   return {
     ...mcp,
     search_slack: slackTools.search_slack,
@@ -63,7 +63,8 @@ async function createCodeModeInstance({
 }: {
   workspaceAccess: boolean;
 }) {
-  const slackCodeTools = codeTools(await mcpTools());
+  const mcp = await mcpTools();
+  const slackCodeTools = codeTools(mcp.tools);
   const tools = workspaceAccess
     ? { ...slackCodeTools, ...(await getSandboxTools()) }
     : slackCodeTools;
@@ -134,10 +135,12 @@ async function createCodeModeInstance({
     return capResult(await execute(input, context));
   };
 
-  return mode;
+  return { complete: mcp.complete, mode };
 }
 
-type CodeModeInstance = Awaited<ReturnType<typeof createCodeModeInstance>>;
+type CodeModeInstance = Awaited<
+  ReturnType<typeof createCodeModeInstance>
+>['mode'];
 
 const instances = new Map<string, Promise<CodeModeInstance>>();
 
@@ -151,7 +154,17 @@ export function codeMode({
   if (existing) {
     return existing;
   }
-  const started = createCodeModeInstance({ workspaceAccess: files });
+  // An instance built from a failed MCP listing, or one that failed to build,
+  // is not kept, so the next turn builds it again.
+  const started = createCodeModeInstance({ workspaceAccess: files }).then(
+    ({ complete, mode }) => {
+      if (!complete) {
+        instances.delete(key);
+      }
+      return mode;
+    }
+  );
+  started.catch(() => instances.delete(key));
   instances.set(key, started);
   return started;
 }

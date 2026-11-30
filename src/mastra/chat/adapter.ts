@@ -42,9 +42,6 @@ export class SlackAgentAdapter extends SlackAdapter {
     string,
     ReturnType<SlackAdapter['lookupUser']>
   >();
-  // Ids that resolved to nobody, skipped for a minute. Mentions of bots and
-  // deleted users are few, so 1,000 is ample and stops a flood of fake ids
-  // from growing it.
   private readonly unresolved = new LRUCache<string, true>({
     max: 1000,
     ttl: 60_000,
@@ -123,7 +120,7 @@ export class SlackAgentAdapter extends SlackAdapter {
       await this.resolveMessageMentions({ markdown }, threadId)
     );
     const text = 'markdown_text' in payload ? payload.markdown_text : undefined;
-    if (!text || text.length > 12_000) {
+    if (!text || text.length > activity.maxMarkdownChars) {
       throw new Error('The answer does not fit in one markdown block.');
     }
     await slackEdit(async () =>

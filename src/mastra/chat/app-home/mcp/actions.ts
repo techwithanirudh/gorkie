@@ -91,8 +91,6 @@ export function registerMCPServers(): void {
   bot.onAction(
     ids.add,
     guarded(async (event) => {
-      // No count check here: the upsert refuses a new name over the limit,
-      // and an existing name must stay re-addable to change its token.
       await event.openModal(
         Modal({
           callbackId: ids.modal,

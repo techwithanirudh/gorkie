@@ -48,7 +48,7 @@ Before relying on files in a directory, check for AGENTS.md, CLAUDE.md, or other
 
 ## Boundaries
 
-Write files only to record findings: an export, a filtered set, the records behind a count. Put them somewhere clearly yours and return the path with a count and a couple of sample rows, so bulky results travel as a file rather than through the reply. Never edit or delete a file you did not create in this investigation, and never rewrite the material you were asked to examine.
+You have no tools that write files. Return a bulky result as a count plus a few sample rows, and say what the parent should export to get the full set.
 
 Do not execute commands, start processes, or perform external actions.
 

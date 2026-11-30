@@ -3,53 +3,10 @@ import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { slackError } from '../../lib/slack-error';
+import { canvasChangeSchema, canvasIdSchema } from '../../types/tools/canvas';
 import { input, output } from '../../types/tools/index';
 import { readableSlackFile } from '../slack/utils';
-import {
-  canvasIdSchema,
-  canvasReadOnlyMessage,
-  canvasWriteNeedsApproval,
-} from './utils';
-
-const markdownContentSchema = z.object({
-  type: z.literal('markdown').default('markdown'),
-  markdown: z
-    .string()
-    .min(1)
-    .describe(
-      'Markdown canvas content. Mentions use canvas-specific syntax, not regular message mentions: ![](@USER_ID) for a user, ![](#CHANNEL_ID) for a channel. <@U123> renders as literal plain text in a canvas.'
-    ),
-});
-
-const canvasChangeSchema = z.discriminatedUnion('operation', [
-  z.object({
-    operation: z.literal('insert_after'),
-    section_id: z.string().min(1),
-    document_content: markdownContentSchema,
-  }),
-  z.object({
-    operation: z.literal('insert_before'),
-    section_id: z.string().min(1),
-    document_content: markdownContentSchema,
-  }),
-  z.object({
-    operation: z.literal('insert_at_start'),
-    document_content: markdownContentSchema,
-  }),
-  z.object({
-    operation: z.literal('insert_at_end'),
-    document_content: markdownContentSchema,
-  }),
-  z.object({
-    operation: z.literal('replace'),
-    section_id: z.string().min(1).optional(),
-    document_content: markdownContentSchema,
-  }),
-  z.object({
-    operation: z.literal('delete'),
-    section_id: z.string().min(1),
-  }),
-]);
+import { canvasReadOnlyMessage, canvasWriteNeedsApproval } from './utils';
 
 export const editCanvasTool = createTool({
   id: 'edit_canvas',

@@ -2,9 +2,9 @@ import { formatSlackDate } from '@chat-adapter/slack/format';
 import { agent as agentConfig } from '../../../config';
 import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
+import type { HomeSection } from '../../../types';
 import { getMastra } from '../../instance';
 import { heading, note, section } from '../blocks';
-import type { HomeSection } from '../limit';
 import { ids } from './ids';
 
 export async function scheduledTasksBlocks(
@@ -14,7 +14,6 @@ export async function scheduledTasksBlocks(
     agentId: agentConfig.id,
     resourceId: chatChannelId(userId),
   });
-  // A `wait` is a one-off timer the agent set for itself, not a task.
   const tasks = schedules
     .filter(isAgentSchedule)
     .filter((task) => task.metadata?.kind !== 'wait');

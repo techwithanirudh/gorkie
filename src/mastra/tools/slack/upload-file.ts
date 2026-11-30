@@ -59,7 +59,7 @@ export const uploadFileTool = createTool({
         `${path} is ${Math.round(stat.size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit.`
       );
     }
-    const name = filename ?? path.split('/').pop() ?? 'file';
+    const name = filename ?? (posix.basename(path) || 'file');
 
     const ctx = channelContext(context.requestContext);
     const resolved =
@@ -138,12 +138,10 @@ export const uploadFileTool = createTool({
       initial_comment: comment && neutralizeBroadcasts(comment),
       thread_ts: destination.threadTs,
     });
-    const fileId = created.file_id;
-
     return {
       filename: name,
       path,
-      fileId,
+      fileId: created.file_id,
     };
   },
 });

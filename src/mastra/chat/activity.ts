@@ -1,5 +1,5 @@
 import type { ToolDisplayFn } from '@mastra/core/channels';
-import type { Adapter, PlanModel, PlanModelTask, Thread } from 'chat';
+import type { Adapter, PlanModel, Thread } from 'chat';
 import { activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
@@ -19,21 +19,56 @@ import { slack } from './client';
 import { footerBlocks, postFooter } from './feedback';
 import { followTask } from './follow-task';
 
+// Channels closes the activity on the last step-finish, so the answer has
+// usually ended before turn-footer runs: the finished answer waits here for
+// it. The open entry covers the other order.
 const openAnswers = new Map<string, { footer?: TurnFooter }>();
+const endedAnswers = new Map<string, { id: string; markdown: string }>();
 
-export function attachFooter({
+async function appendFooter({
+  answer,
+  footer,
+  threadId,
+}: {
+  answer: { id: string; markdown: string } | undefined;
+  footer: TurnFooter;
+  threadId: string;
+}): Promise<void> {
+  if (!answer) {
+    await postFooter({ footer, threadId });
+    return;
+  }
+  await slack
+    .appendBlocks({
+      blocks: footerBlocks(footer),
+      markdown: answer.markdown,
+      messageId: answer.id,
+      threadId,
+    })
+    .catch(async (error: unknown) => {
+      logger.warn('[activity] could not add the footer to the answer', {
+        error,
+        threadId,
+      });
+      await postFooter({ footer, threadId });
+    });
+}
+
+export async function attachFooter({
   footer,
   threadId,
 }: {
   footer: TurnFooter;
   threadId: string;
-}): boolean {
+}): Promise<void> {
   const open = openAnswers.get(threadId);
-  if (!open) {
-    return false;
+  if (open) {
+    open.footer = footer;
+    return;
   }
-  open.footer = footer;
-  return true;
+  const answer = endedAnswers.get(threadId);
+  endedAnswers.delete(threadId);
+  await appendFooter({ answer, footer, threadId });
 }
 
 async function showActivity({
@@ -51,6 +86,7 @@ async function showActivity({
   const postObject = adapter.postObject.bind(adapter);
   const editObject = adapter.editObject.bind(adapter);
   const steps = new Map<string, ActivityStep>();
+  const openedAt = Date.now();
   let title = 'Working';
   let startedAt = Date.now();
   let completedAt: number | undefined;
@@ -62,6 +98,7 @@ async function showActivity({
   let writes = Promise.resolve();
   const answer: { footer?: TurnFooter } = {};
   openAnswers.set(thread.id, answer);
+  endedAnswers.delete(thread.id);
   let reply: ReturnType<typeof answerStream> | undefined;
   const hasDetails = () =>
     [...steps.values()].some(
@@ -73,7 +110,7 @@ async function showActivity({
   const withTime = (text: string, from: number, to: number | undefined) =>
     to === undefined
       ? sentenceCase(text)
-      : `${sentenceCase(text)} · ${formatDuration(to - from)}`;
+      : `${sentenceCase(text)} · ${formatDuration({ ms: to - from })}`;
   const render = async () => {
     const model: PlanModel & { gorkieActivity: true } = {
       title: withTime(title, startedAt, completedAt),
@@ -153,23 +190,31 @@ async function showActivity({
       });
     }
     enqueue();
-    let failed = false;
+    const ends = new Set<string>();
     Promise.all(
       running.map(async (job) => {
-        const succeeded = await job.done;
+        const end = await job.done;
         const step = steps.get(`job-${job.handle.pid}`);
         if (step) {
-          step.status = succeeded ? 'complete' : 'error';
-          step.details = succeeded ? 'Done' : 'Exited with an error';
+          step.status = end === 'complete' ? 'complete' : 'error';
+          step.details = {
+            complete: 'Done',
+            failed: 'Exited with an error',
+            stopped: 'Stopped',
+          }[end];
           step.completedAt = Date.now();
         }
-        failed ||= !succeeded;
+        ends.add(end);
         schedule();
       })
     ).finally(() => {
       // Slack shows a warning icon on the whole plan when any row failed, so
       // the title says so instead of reading as a clean finish.
-      title = failed ? 'Background job failed' : outcomeTitle;
+      if (ends.has('failed')) {
+        title = 'Background job failed';
+      } else {
+        title = ends.has('stopped') ? 'Stopped' : outcomeTitle;
+      }
       return finish();
     });
   };
@@ -184,8 +229,6 @@ async function showActivity({
       step.completedAt = undefined;
     }
     enqueue();
-    // Settled, not all: one follower that throws must not end the plan while
-    // the others are still polling and editing it.
     Promise.allSettled(
       delegated.map((step) => followTask({ step, onChange: schedule }))
     ).then((results) => {
@@ -263,42 +306,27 @@ async function showActivity({
       openAnswers.delete(thread.id);
     }
     const { footer } = answer;
-    if (footer && last) {
-      await slack
-        .appendBlocks({
-          blocks: footerBlocks(footer),
-          markdown: last.markdown,
-          messageId: last.id,
-          threadId: thread.id,
-        })
-        .catch(async (error: unknown) => {
-          logger.warn('[activity] could not add the footer to the answer', {
-            error,
-            threadId: thread.id,
-          });
-          await postFooter({ footer, threadId: thread.id });
-        });
-    } else if (footer) {
-      await postFooter({ footer, threadId: thread.id });
+    if (footer) {
+      await appendFooter({ answer: last, footer, threadId: thread.id });
+    } else if (last) {
+      endedAnswers.set(thread.id, last);
     }
     clearTimeout(updateTimer);
     updateTimer = undefined;
     completedAt ??= Date.now();
     title = outcome ?? 'Stopped';
     // Slack draws a pending step with a spinner, which reads as still running.
-    const endStatus: Record<string, PlanModelTask['status']> = {
-      Stopped: 'error',
-      Failed: 'error',
-    };
-    const unfinished = endStatus[title] ?? 'complete';
+    const failed = title === 'Stopped' || title === 'Failed';
     for (const step of steps.values()) {
       if (step.status !== 'complete' && step.status !== 'error') {
-        step.status = unfinished;
+        step.status = failed ? 'error' : 'complete';
       }
       step.completedAt ??= completedAt;
     }
-    const running =
-      title === 'Stopped' || title === 'Failed' ? [] : threadJobs(thread.id);
+    // Only this turn's jobs: a job from an earlier turn already has its plan.
+    const running = failed
+      ? []
+      : threadJobs(thread.id).filter((job) => job.startedAt >= openedAt);
     if (title === 'Handed off') {
       followDelegations();
     } else if (running.length > 0) {

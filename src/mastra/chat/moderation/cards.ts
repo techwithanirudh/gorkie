@@ -1,6 +1,6 @@
 import { formatSlackDate, formatSlackUser } from '@chat-adapter/slack/format';
 import { Actions, Button, Card, CardText, Field, Fields } from 'chat';
-import { formatDuration, intervalToDuration } from 'date-fns';
+import { formatDuration } from '../../lib/utils';
 import type { BanStatus, ModerationEvent } from '../../types';
 
 export const moderationIds = {
@@ -67,12 +67,11 @@ export function decisionCard({
                 label: 'Duration',
                 value: event.expiresAt
                   ? `${
-                      formatDuration(
-                        intervalToDuration({
-                          start: event.createdAt,
-                          end: event.expiresAt,
-                        })
-                      ) || 'under a minute'
+                      formatDuration({
+                        ms:
+                          event.expiresAt.getTime() - event.createdAt.getTime(),
+                        verbose: true,
+                      }) || 'under a minute'
                     }, until ${formatBanExpiry(event.expiresAt)}`
                   : 'Permanent',
               }),

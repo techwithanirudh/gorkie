@@ -1,8 +1,8 @@
 import { createTool } from '@mastra/core/tools';
-import { formatDuration, intervalToDuration } from 'date-fns';
 import { z } from 'zod';
 import { agent as agentConfig } from '../config';
 import { channelContext } from '../lib/context';
+import { formatDuration } from '../lib/utils';
 import { output } from '../types/tools/index';
 import { isAgentSchedule } from './scheduled-tasks/queries';
 
@@ -21,7 +21,7 @@ export const waitTool = createTool({
   transform: {
     display: {
       input: ({ input }) => ({
-        summary: `waiting ${formatDuration(intervalToDuration({ start: 0, end: (input?.seconds ?? 0) * 1000 })) || 'a moment'}`,
+        summary: `waiting ${formatDuration({ ms: (input?.seconds ?? 0) * 1000, verbose: true }) || 'a moment'}`,
       }),
       output: ({ input, output }) => ({
         summary: `waiting ${output?.seconds ?? 0} seconds for ${input?.reason ?? 'the next check'}`,

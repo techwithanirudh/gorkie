@@ -1,8 +1,9 @@
 import { userMCP } from '../../config';
 import { listMCPServers, setMCPServerError } from '../../db/queries/mcps';
 import { logger } from '../../lib/logger';
+import { annotatedTool } from '../../types';
 import { describeMCPError } from '../errors';
-import { annotatedTool, coverageKey, unlabelledServers } from './approval';
+import { coverageKey, unlabelledServers } from './approval';
 import { dropClient, resolveClient } from './client';
 
 export async function userMCPTools({
@@ -44,7 +45,6 @@ export async function userMCPTools({
         const error = details
           ? await describeMCPError({ server, details })
           : null;
-        // A write per server per turn otherwise, almost always unchanged.
         if (error !== (server.lastError ?? null)) {
           await setMCPServerError({ userId, name: server.name, error });
         }

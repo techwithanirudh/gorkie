@@ -1,7 +1,7 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
 import { isComment, rawText, withoutLeadingMentions } from './message';
-import { threadState } from './state';
+import { inFlightMessages, threadState } from './state';
 
 export async function withHistory({
   message,
@@ -15,18 +15,21 @@ export async function withHistory({
   if (thread.isDM) {
     return message;
   }
-  const barePing = /^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i.test(
-    withoutLeadingMentions(rawText(message))
-  );
+  const barePing =
+    message.attachments.length === 0 &&
+    /^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i.test(
+      withoutLeadingMentions(rawText(message))
+    );
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
   const state = await threadState(thread);
+  const inFlight = inFlightMessages.get(thread.id);
   const lines: string[] = [];
   let scanned = 0;
   let comments = 0;
   let truncated = false;
   for await (const previous of thread.messages) {
-    if (previous.id === state?.lastSeenMessage) {
+    if (previous.id === state?.lastSeenMessage || previous.id === inFlight) {
       break;
     }
     if (scanned >= 60) {

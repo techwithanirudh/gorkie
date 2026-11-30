@@ -132,9 +132,6 @@ export async function repoAccess({
   if ('error' in body) {
     return body;
   }
-  // `private` decides whether the clone needs the credential window at all: a
-  // public repo clones anonymously. Treat an absent `private` as private, so
-  // anything we can't positively confirm public stays gated and credentialed.
   const parsed = z
     .object({
       private: z.boolean().optional(),

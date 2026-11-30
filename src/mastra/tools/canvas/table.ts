@@ -4,35 +4,20 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
-import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
+import {
+  type CanvasBlock,
+  type CanvasTableBlock,
+  canvasIdSchema,
+  type TableMatch,
+  tableMatchSchema,
+} from '../../types/tools/canvas';
 import { input, output } from '../../types/tools/index';
 import { blocksToMarkdown, canvasHtmlToBlocks, tableBlocks } from './html';
 import {
-  canvasIdSchema,
   canvasReadOnlyMessage,
   canvasWriteNeedsApproval,
   readCanvasHtml,
 } from './utils';
-
-const tableMatchSchema = z.discriminatedUnion('by', [
-  z.object({
-    by: z.literal('index'),
-    index: z.number().int().min(0).describe('Zero-based table position.'),
-  }),
-  z.object({
-    by: z.literal('section'),
-    header: z
-      .string()
-      .min(1)
-      .describe('Text of the heading the table sits under.'),
-  }),
-  z.object({
-    by: z.literal('firstCell'),
-    text: z.string().min(1).describe('Text of the first data cell.'),
-  }),
-]);
-
-type TableMatch = z.infer<typeof tableMatchSchema>;
 
 function headingAbove({
   blocks,
@@ -50,14 +35,15 @@ function headingAbove({
   return '';
 }
 
-function findTableIndex({
+function findTable({
   blocks,
   match,
+  tables,
 }: {
   blocks: CanvasBlock[];
   match: TableMatch;
-}): number {
-  const tables = tableBlocks(blocks);
+  tables: { block: CanvasTableBlock; index: number }[];
+}): { block: CanvasTableBlock; index: number } {
   if (tables.length === 0) {
     throw new Error('This canvas has no tables to update.');
   }
@@ -69,41 +55,28 @@ function findTableIndex({
         `This canvas has ${tables.length} table(s), so index ${match.index} doesn't exist.`
       );
     }
-    return target.index;
+    return target;
   }
 
-  if (match.by === 'section') {
-    const wanted = match.header.trim().toLowerCase();
-    const target = tables.find(
-      (table) =>
-        headingAbove({ blocks, index: table.index }).trim().toLowerCase() ===
-        wanted
-    );
-    if (!target) {
-      const headings = tables
-        .map((table) => headingAbove({ blocks, index: table.index }))
-        .filter((heading) => heading.length > 0);
-      throw new Error(
-        `No table sits under a heading called "${match.header}". Tables sit under: ${headings.length > 0 ? headings.join(', ') : 'no headings at all'}.`
-      );
-    }
-    return target.index;
-  }
-
-  const wanted = match.text.trim().toLowerCase();
-  const target = tables.find((table) => {
-    const first = table.block.rows[0]?.[0];
-    return first?.trim().toLowerCase() === wanted;
-  });
+  const key = (table: { block: CanvasTableBlock; index: number }) =>
+    match.by === 'section'
+      ? headingAbove({ blocks, index: table.index })
+      : table.block.rows[0]?.[0];
+  const wanted = (match.by === 'section' ? match.header : match.text)
+    .trim()
+    .toLowerCase();
+  const target = tables.find(
+    (table) => key(table)?.trim().toLowerCase() === wanted
+  );
   if (!target) {
-    const firstCells = tables
-      .map((table) => table.block.rows[0]?.[0])
-      .filter((cell) => cell !== undefined);
+    const found = tables.map(key).filter(Boolean).join(', ');
     throw new Error(
-      `No table starts with the first cell "${match.text}". Tables start with: ${firstCells.length > 0 ? firstCells.join(', ') : 'no data rows at all'}.`
+      match.by === 'section'
+        ? `No table sits under a heading called "${match.header}". Tables sit under: ${found || 'no headings at all'}.`
+        : `No table starts with the first cell "${match.text}". Tables start with: ${found || 'no data rows at all'}.`
     );
   }
-  return target.index;
+  return target;
 }
 
 function patchTable({
@@ -214,13 +187,12 @@ export const updateCanvasTableTool = createTool({
       first?.type === 'heading' && first.level === 1 && first.text === title
         ? parsed.slice(1)
         : parsed;
-    const tableIndex = findTableIndex({ blocks, match });
-    const current = blocks[tableIndex];
-    if (current?.type !== 'table') {
-      throw new Error(
-        `Block ${tableIndex} in canvas ${canvasId} is not a table.`
-      );
-    }
+    const tables = tableBlocks(blocks);
+    const { block: current, index: tableIndex } = findTable({
+      blocks,
+      match,
+      tables,
+    });
 
     const next = patchTable({ table: current, header, rows });
     const markdown = blocksToMarkdown(
@@ -257,7 +229,7 @@ export const updateCanvasTableTool = createTool({
       canvasId,
       currentThreadId: ctx.threadId,
       expected: next,
-      tablesBefore: tableBlocks(blocks).length,
+      tablesBefore: tables.length,
     });
     return result;
   },

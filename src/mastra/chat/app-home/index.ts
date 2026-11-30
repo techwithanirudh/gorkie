@@ -1,8 +1,8 @@
 import { chat } from '../instance';
 import { registerConnect, registerSettings } from './github';
-import { registerCustomInstructions } from './instructions/actions';
-import { registerMCPServers } from './mcp/actions';
-import { registerScheduledTasks } from './scheduled-tasks/actions';
+import { registerCustomInstructions } from './instructions';
+import { registerMCPServers } from './mcp';
+import { registerScheduledTasks } from './scheduled-tasks';
 import { refreshHome } from './view';
 
 export function registerAppHome(): void {

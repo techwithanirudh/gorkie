@@ -1,39 +1,11 @@
 import { streamCard } from '@json-render/chat';
-import type { SentMessage, Thread } from 'chat';
-import { z } from 'zod';
+import type { Thread } from 'chat';
 import { activity as config } from '../config';
 import { logger } from '../lib/logger';
+import { button, linkButton, patchLine, type Segment } from '../types/answer';
 import { neutralizeBroadcasts } from './message';
 
 export const followUpActionPrefix = 'follow_up:';
-
-const patchLine = z
-  .string()
-  .transform((line, ctx) => {
-    try {
-      return JSON.parse(line);
-    } catch {
-      ctx.addIssue({ code: 'custom', message: 'Not a JSON line.' });
-      return z.NEVER;
-    }
-  })
-  .pipe(
-    z.looseObject({
-      op: z.enum(['add', 'remove', 'replace', 'move', 'copy', 'test']),
-      path: z.string(),
-      value: z.unknown().optional(),
-    })
-  );
-
-const button = z.looseObject({
-  type: z.literal('Button'),
-  props: z.looseObject({ label: z.string() }),
-});
-
-const linkButton = z.looseObject({
-  type: z.literal('LinkButton'),
-  props: z.looseObject({ url: z.string() }),
-});
 
 // Strings reach Slack through props and through $state, so every string in a
 // patch is neutralized, whatever path it lands on.
@@ -50,14 +22,6 @@ function neutralized(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [key, neutralized(entry)])
   );
-}
-
-interface Segment {
-  close: () => void;
-  enqueue: (text: string) => void;
-  message: Promise<SentMessage>;
-  openedAt: number;
-  text: string;
 }
 
 // The answer text as Slack messages: prose streams into a message that moves
@@ -142,8 +106,6 @@ export function answerStream({ thread }: { thread: Thread }) {
     segmentChars += chunk.length;
   };
   const pushText = (text: string) => {
-    // Text arrives a line at a time, so one line longer than a message is
-    // split hard, by code point.
     if (text.length > config.maxMessageChars) {
       for (const piece of text.match(
         new RegExp(`[\\s\\S]{1,${config.answerSplitChars}}`, 'gu')
@@ -226,8 +188,6 @@ export function answerStream({ thread }: { thread: Thread }) {
     });
   };
 
-  // A segment whose stream post failed is posted again whole, or its text
-  // would be lost.
   const settle = async ({ message, openedAt, text }: Segment) => {
     try {
       const { id } = await message;
@@ -257,7 +217,6 @@ export function answerStream({ thread }: { thread: Thread }) {
         line(text);
       }
     },
-    // Resolves to the message a footer can be added to, if there is one.
     async end(): Promise<{ id: string; markdown: string } | undefined> {
       if (buffer) {
         line(buffer);

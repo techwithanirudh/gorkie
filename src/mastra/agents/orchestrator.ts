@@ -35,7 +35,11 @@ import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
 import { progress } from '../processors/progress';
 import { sandbox } from '../processors/sandbox';
-import { chargeMemoryUsage, tokenUsage } from '../processors/token-usage';
+import {
+  chargeMemoryUsage,
+  chargeSteps,
+  tokenUsage,
+} from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
 import { instructions } from '../prompts';
@@ -111,7 +115,9 @@ const orchestrator = new Agent({
     maxSteps: config.maxSteps,
     stopWhen: [toolCall('skip'), toolCall('wait')],
     autoResumeSuspendedTools: true,
-    onAbort: async () => {
+    onAbort: async ({ steps }) => {
+      // Mastra skips output processors on most aborts, token-usage included.
+      await chargeSteps({ requestContext, steps });
       const { messageId, threadId } = channelContext(requestContext);
       if (
         threadId &&
@@ -140,8 +146,6 @@ const orchestrator = new Agent({
   workspace,
   inputProcessors: [
     autoBackground,
-    // Step 0 must call a tool, and only these: a silent turn skips or reacts
-    // straight away, every other turn opens with its status.
     {
       id: 'first-status',
       processInputStep: ({ steps }) =>
@@ -156,7 +160,6 @@ const orchestrator = new Agent({
     mcpStatus,
     new ToolSearchProcessor({
       tools: deferredTools,
-      // The model could not ask for a tool it did not know existed.
       injectCatalog: true,
       storage: 'context',
       search: {
@@ -252,7 +255,7 @@ const orchestrator = new Agent({
           // The error can arrive serialized, so it is matched by its message
           // rather than by MastraTimeoutError.
           if (/timeout\.totalMs/.test(error.message)) {
-            return `*I stopped after ${formatDuration(config.turnTimeoutMs)}*, the longest one turn can run. What I finished is saved, so mention me to carry on.`;
+            return `*I stopped after ${formatDuration({ ms: config.turnTimeoutMs })}*, the longest one turn can run. What I finished is saved, so mention me to carry on.`;
           }
           return /budget exceeded|insufficient credits|quota/i.test(
             error.message

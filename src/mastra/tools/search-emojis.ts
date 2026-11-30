@@ -2,13 +2,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { emoji } from '../config';
 import { logger } from '../lib/logger';
-import { input, output } from '../types/tools/index';
-
-const searchResponse = z.object({
-  results: z.array(
-    z.looseObject({ name: z.string(), summary: z.string().optional() })
-  ),
-});
+import { emojiSearchResponseSchema, input, output } from '../types/tools/index';
 
 export const searchEmojisTool = createTool({
   id: 'search_emojis',
@@ -45,7 +39,9 @@ export const searchEmojisTool = createTool({
       if (!response.ok) {
         throw new Error(`Emoji search returned ${response.status}.`);
       }
-      const { results } = searchResponse.parse(await response.json());
+      const { results } = emojiSearchResponseSchema.parse(
+        await response.json()
+      );
       return {
         emojis: results.map(({ name, summary }) => ({
           name: name.replaceAll(':', ''),

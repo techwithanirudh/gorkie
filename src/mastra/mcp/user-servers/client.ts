@@ -37,7 +37,6 @@ async function buildClient({
   servers: MCPServerConfig[];
   stale: Promise<MCPClient> | undefined;
 }): Promise<MCPClient> {
-  // A previous build that failed has nothing to disconnect.
   const staleClient = await stale?.catch(() => undefined);
   if (staleClient) {
     await staleClient.disconnect().catch((error: unknown) => {
@@ -89,7 +88,6 @@ async function buildClient({
       valid.map((server) => [
         server.name,
         {
-          // findMCPUrlError above already rejected any URL that does not parse.
           ...serverConnection({ server, url: new URL(server.url) }),
           requireToolApproval: approvalFor(server.permission),
         },

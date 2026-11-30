@@ -1,25 +1,14 @@
-import { z } from 'zod';
+import { dayMs } from '../config';
 import { rawId } from '../lib/ids';
 import { logger } from '../lib/logger';
-import type { UserProfile } from '../types';
+import {
+  profileFieldsSchema,
+  type UserProfile,
+  userInfoSchema,
+} from '../types';
 import { slack } from './client';
 import { chat } from './instance';
 
-const profileFieldsSchema = z.record(
-  z.string(),
-  z.looseObject({ label: z.string().optional(), value: z.string().optional() })
-);
-const userInfoSchema = z.looseObject({
-  user: z
-    .looseObject({
-      name: z.string().optional(),
-      real_name: z.string().optional(),
-      tz: z.string().optional(),
-      tz_label: z.string().optional(),
-      profile: z.looseObject({ email: z.string().optional() }).optional(),
-    })
-    .optional(),
-});
 export async function resolveUserProfile(id: string): Promise<UserProfile> {
   const userId = rawId(id);
   const cacheKey = `slack:user-profile:v4:${userId}`;
@@ -83,7 +72,7 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
   if (info) {
     await bot
       .getState()
-      .set(cacheKey, profile, 86_400_000)
+      .set(cacheKey, profile, dayMs)
       .catch(() => undefined);
   }
   return profile;

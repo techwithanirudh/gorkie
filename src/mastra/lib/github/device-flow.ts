@@ -1,15 +1,10 @@
 import { createDeviceCode, exchangeDeviceCode } from '@octokit/oauth-methods';
-import { z } from 'zod';
 import { env } from '@/env';
-import type { GitHubCredential } from '../../types';
-
-export interface DeviceLogin {
-  deviceCode: string;
-  expiresIn: number;
-  interval: number;
-  userCode: string;
-  verificationUri: string;
-}
+import {
+  type DeviceLogin,
+  type GitHubCredential,
+  oauthErrorSchema,
+} from '../../types';
 
 export async function startDeviceLogin(): Promise<DeviceLogin> {
   const { data } = await createDeviceCode({
@@ -24,10 +19,6 @@ export async function startDeviceLogin(): Promise<DeviceLogin> {
     verificationUri: data.verification_uri,
   };
 }
-
-const oauthErrorSchema = z.object({
-  response: z.object({ data: z.object({ error: z.string() }) }),
-});
 
 function oauthError(error: unknown): string | undefined {
   return oauthErrorSchema.safeParse(error).data?.response.data.error;

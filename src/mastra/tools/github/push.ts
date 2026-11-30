@@ -39,8 +39,6 @@ export const pushTool = ({
       const path = clonePath(checkout ?? repository);
       const remote = `https://github.com/${repository}.git`;
 
-      // Checked before the credential window opens, so a missing checkout or
-      // branch fails with what to do instead of a bare git error.
       const missing = await git({
         command: `if [ ! -d ${sh(`${path}/.git`)} ]; then echo checkout; elif ! git -C ${sh(path)} rev-parse --verify --quiet ${sh(`refs/heads/${branch}`)} >/dev/null; then echo branch; fi`,
         sandbox,

@@ -295,6 +295,103 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+Round 4 fixes (2026-11-30). Typecheck, `npx biome check src scripts` and
+`verify-mastra-patch` pass; `check:spelling` did not run (cspell needs Node
+>=22.18, host has 22.17). Not tested live.
+
+- [x] Bare ping with files. `chat/history.ts`: a mention that is empty or
+  "this"/"look"/"^" but carries attachments was told it had no request. The
+  bare-ping test now also requires `message.attachments.length === 0`.
+- [x] Footer never attached to the answer. Verified in
+  `@mastra/core` dist `run-registry-Bx06ZIN_.js:48457`
+  (`ChatChannelOutputProcessor.processOutputStream`): the queue closes and the
+  driver is awaited on the last `step-finish` with `isContinued !== true`, so
+  `showActivity`'s `finally` (`chat/activity.ts`) ended the reply and deleted
+  `openAnswers` before `turn-footer` ran from `runOutputProcessors` on finish.
+  `attachFooter` returned false and every footer was a separate message.
+  Now `showActivity` records the ended answer (`{ id, markdown }` from
+  `answerStream.end()`) in `endedAnswers` when no footer has arrived, and
+  `attachFooter` (now async, owns the fallback) takes and clears it and calls
+  `slack.appendBlocks`, posting separately when there is none or the edit
+  fails. The open-answer path still covers a footer that arrives first.
+  `answerStream.end()` still returns nothing for a card, a rotated stream or
+  an empty answer, and `appendBlocks` still throws over the markdown limit, so
+  those keep the separate footer. The entry is cleared when the next activity
+  opens, so a turn that never footers cannot leave a stale target.
+- [x] Mid-turn backlog repeats. Verified `dispatchInboundMessage`
+  (`run-registry-Bx06ZIN_.js:49643`): a message during a run is delivered into
+  the running run (`sendMessage` with `ifIdle: wake`) and `defaultHandler`
+  returns. `chat/state.ts` `inFlightMessages` holds the newest message handed
+  to a run per thread, set in `handlers.ts` `runTurn` after `withHistory` and
+  before `defaultHandler`; `withHistory` stops at it as well as at
+  `lastSeenMessage`. An answered turn advances `lastSeenMessage` to that newest
+  message, not only its own. Cleared when the thread's last running turn ends.
+  Known gap: a separate concurrent run that fails after another answered keeps
+  no backlog for its message.
+- [x] Footer on a failed turn. `processors/turn-footer.ts`: `aborted` or
+  `error` with a reply already sent now clears the status and returns before
+  building "done in Xs".
+- [x] Steps glued together. Confirmed: `runStreamingDriver` pushes every
+  `text-delta` string into one activity session and ignores `text-end` and
+  `step-finish` under `toolDisplay: 'grouped'`; `showActivity` only sees
+  strings and plan/task objects, and `answerStream` joins them, flushing only
+  on newline. `processors/progress.ts` now marks `text-end` after the first
+  reply text (`Turn.textEnded`) and prefixes the next non-blank `text-delta`
+  with a blank line. Done in the processor because no step signal reaches
+  `answer.ts`.
+- [x] Background jobs re-followed. `chat/activity.ts` follows only jobs with
+  `startedAt` at or after the activity opened. `workspace/jobs.ts`: `Job.done`
+  resolves to `JobEnd` (`complete`/`failed`/`stopped`); `killJobs` (`!stop`)
+  sets `job.stopped`, and a failure at or past the command's timeout (passed
+  from `workspace/tools.ts`, 5 s slack since `startedAt` is taken after the
+  spawn) counts as stopped. The E2B handle reports no kill flag
+  (`@mastra/e2b` `CommandsApiProcessHandle.wait`), hence the job-side record.
+  A stopped row reads "Stopped" and the plan title "Stopped", not "Background
+  job failed". Not covered: `kill_process` from a later turn still reads as
+  failed.
+- [x] `get_slack_file` overwrites. Default name is `<fileId>-<name>`, so two
+  `image.png` pastes and their `.part` files no longer collide. File id match
+  is now `/\bF[A-Z0-9]{6,}\b/`, so `/files/U0F.../F.../` no longer matches
+  inside the user id.
+- [x] Reply permalinks read one message. `lib/ids.ts` `parseSlackId` also
+  returns `threadTs` from `thread_ts=` (`SlackId` in `types/channel.ts`).
+  `slackThreadId` and the thread target in `slackDestination`
+  (`tools/slack/utils.ts`) use it; `react`, `get_permalink` and `call_slack_api`
+  keep the message `ts`.
+- [x] Stopped turns not charged. Verified the loop calls `onAbort({ steps })`
+  with the finished steps before every `abort` chunk
+  (`run-registry-Bx06ZIN_.js:100131` and the sites after it), and the durable
+  path calls it on an abort finish (`:71533`). `processors/token-usage.ts`
+  exports `chargeSteps` (per-step sum through `stepUsageSchema` in
+  `types/limits.ts`, since `onAbort` types steps as `any[]`), called from the
+  orchestrator's `onAbort`. `processOutputResult` skips charging when
+  `finishReason === 'aborted'`, so a run whose processors still run is not
+  charged twice. The in-flight step's usage is still not counted.
+- [x] Research prompt: dropped the two-minute token rule, the single-batch rule
+  and `searchedAs`. It now says `search_slack` needs a live message and does
+  not run on scheduled or woken turns (`search-slack.ts` throws without
+  `messageId`), and that search runs as a workspace-wide public identity.
+- [x] Sandbox prompt: removed `gh` and the brokered-credential line; it now says
+  the sandbox has no GitHub credential and only `github_checkout` and
+  `github_push_branch` get one.
+- [x] context7 retry. `mcp/index.ts` `mcpTools()` returns `{ complete, tools }`;
+  `tools/code-mode/slack.ts` `codeMode` drops the cached instance when the
+  listing was incomplete or the build rejected, so the next turn rebuilds.
+- [x] Explore prompt no longer tells it to write files (it has only read
+  tools); bulky results come back as counts plus samples with what the parent
+  should export.
+- [x] Code-mode prompt: removed the read-before-overwrite rule
+  (`requireReadBeforeWrite` is off in `workspace/index.ts`).
+- [x] `!compact` on small threads. `om.observe` returns early under the
+  threshold unless `force` (`@mastra/memory` `src-C6oJP8WI.js:40380`);
+  `chat/commands/compact.ts` passes `force: true`.
+- [x] Configure GitHub modal acks late. `chat/app-home/github/settings.ts` uses
+  `refreshHome` after saving instead of awaiting `publishHome`.
+- [x] Failed GitHub sign-in modal loops. `@chat-adapter/slack` always adds a
+  submit button (`index.js:878`, defaults to "Submit"), so `failedModal` now
+  uses its own `ids.failedModal` callback with no handler; Chat SDK acks an
+  unhandled submit with an empty body and Slack closes the modal.
+
 Round 3 fixes (2026-11-30):
 
 Group A, GitHub (85 production errors classified 7 to 29 Nov). Typecheck, biome
@@ -1138,9 +1235,49 @@ YSWS eval round 2 and dev mock tests (2026-11-30):
   about $2), with single hours up to 19.6M on 11-16. Limits went live with
   1.1 on 2026-11-29 around 19:00 UTC; since then the top user used 3.4M
   over about 17 hours, so the 3M per 5 hours limit holds. Nothing to fix.
+- [x] Cleanup round 4. `/no-comments` deleted 28 what-comments across 23
+  files. Zod schemas and types outside `src/mastra/types/` moved into it
+  with inferred types exported beside them: one `channelContextSchema` in
+  `types/channel.ts` replaces three copies (`lib/context.ts`,
+  `observability/slack-identity.ts`, `schedule-hooks.ts`), plus new
+  `types/answer.ts`, `types/app-home.ts`, `types/feedback.ts`,
+  `types/tools/agentmail.ts`, and one `functionSchema<T>()` for the three
+  `z.custom` function checks. Single-use constants and regexes inlined
+  (Biome's `useTopLevelRegex` is off in `biome.jsonc`). One duration
+  formatter (`lib/utils.ts` `formatDuration({ ms, verbose })`, pretty-ms)
+  replaces date-fns durations; footers past a day now include days, which
+  date-fns' format list dropped. Shared values: `turnKey()`,
+  `stoppedBeforeAnswering`, `channelRenderKey`, `config.dayMs`,
+  `activity.maxMarkdownChars`, `agentmail.inbox`. `admitTurn` replaces the
+  repeated admission chain in `chat/handlers.ts`; `findTable` in
+  `tools/canvas/table.ts` returns `{ block, index }`; `readCanvasHtml` uses
+  `fetchSlackFile`. Restored after review: the
+  `chat/app-home/{instructions,mcp,scheduled-tasks}/index.ts` barrels and
+  `chat/app-home/usage.ts`, which earlier rounds had deleted; this repo
+  keeps a barrel per folder and small per-concern files, so cleanup must
+  not delete them to save lines. `clean` in `chat/status/index.ts` keeps its
+  name (a rename to `sanitizeLabel` was reverted). Not done: `formatBytes`
+  for the two hand-written MB messages (changes wording).
+- [x] Canvas HTML parsing uses `hast-util-from-html` 2.1.0 and
+  `hast-util-to-mdast` 10.1.3 (new dependencies), and non-table content is
+  written with `chat`'s `stringifyMarkdown`; the hand-written tokenizer,
+  entity decoding and block builders are gone (`tools/canvas/html.ts` 415 to
+  222 lines). Custom handlers cover Slack's emoji `img`, `lnk`, and mention
+  text; tables are read from the hast tree so header-less tables work and
+  rows stay `string[][]`. Checked against Slack with the dev bot: the
+  #free-ai canvas and its copy parse to identical tables (9x6 9x9 10x2 5x2
+  8x4 6x7) with all 25 mentions; two no-op replaces leave the copy
+  identical; literal `a_b*c` and `x | y` survive a write and re-read in a
+  paragraph and a cell; checklists, non-emoji images and iframes are still
+  refused. The model now sees escaped cell text such as `a\_b\*c`, which
+  Slack renders plain.
+- [x] Not fixed on purpose: `chat/answer.ts` recurses without end on a
+  single line of about 1,500 or more astral-plane characters (emoji),
+  because the length check counts UTF-16 units and the split regex counts
+  code points. No realistic reply has such a line.
 - [ ] Live dev tests that need the bot running: relevance gate, bare pings,
-  footer, YSWS in Slack, and `update_canvas_table` through the model on
-  `F0CMURX7CRL`.
+  footer on the answer message (the round 4 handoff fix), YSWS in Slack,
+  and `update_canvas_table` through the model on `F0CMURX7CRL`.
 
 Self-audit follow-ups (2026-11-30):
 

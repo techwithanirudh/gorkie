@@ -24,7 +24,5 @@ export const slackWebLogger: SlackLogger = {
     // pino owns the level; the WebClient must not override it.
   },
   getLevel: () => LogLevel.DEBUG,
-  setName: () => {
-    // Name is already stamped via the [slack:web-api] prefix.
-  },
+  setName: () => undefined,
 };

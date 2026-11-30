@@ -9,8 +9,6 @@ import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';
 
-// A stop writes dropMessagesBefore before it aborts, so the abort notice and
-// the turn footer can tell a stop someone asked for from a failure.
 export async function wasStoppedByUser({
   since,
   threadId,

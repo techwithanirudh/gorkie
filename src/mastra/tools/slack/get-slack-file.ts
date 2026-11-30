@@ -52,7 +52,7 @@ export const getSlackFileTool = createTool({
       });
     }
 
-    const fileId = /(F[A-Z0-9]{6,})/.exec(file)?.[1];
+    const fileId = /\bF[A-Z0-9]{6,}\b/.exec(file)?.[0];
     if (!fileId) {
       throw new Error(
         `Not a Slack file id: "${file}". Pass a Slack file id like F0123ABCD (or a Slack file permalink that contains one). get_slack_file only downloads Slack files; use fetch_url for arbitrary web URLs.`
@@ -71,7 +71,8 @@ export const getSlackFileTool = createTool({
         `Could not resolve a download URL for Slack file ${fileId}. It may have been deleted, or the bot may not have access to it.`
       );
     }
-    const defaultName = fileInfo?.name ?? fileId;
+    // Slack names every pasted screenshot image.png, so the id keeps them apart.
+    const defaultName = fileInfo?.name ? `${fileId}-${fileInfo.name}` : fileId;
     const sanitized = (filename ?? defaultName).replace(/[^\w.-]+/g, '_');
     const name =
       sanitized === '' || sanitized === '.' || sanitized === '..'
@@ -88,77 +89,12 @@ export const getSlackFileTool = createTool({
       mimeType: fileInfo?.mimetype,
       size,
     });
-    const writeResponseBody = async (
-      body: ReadableStream<Uint8Array>,
-      targetPath: string
-    ) => {
-      let downloaded = 0;
-      // Not wrapped in retryOnDead: a ReadableStream is single-use, so a retry
-      // would re-pipe an already-locked stream (and double-count `downloaded`).
-      // A dead sandbox mid-download surfaces as an error; the next call resumes
-      // from the `.part` file instead.
-      await sandbox.e2b.files.write(
-        targetPath,
-        body.pipeThrough(
-          new TransformStream<Uint8Array, Uint8Array>({
-            transform(chunk, controller) {
-              context.abortSignal?.throwIfAborted();
-              downloaded += chunk.byteLength;
-              controller.enqueue(chunk);
-            },
-          })
-        ),
-        { signal: context.abortSignal, useOctetStream: true }
-      );
-      context.abortSignal?.throwIfAborted();
-      return downloaded;
-    };
     const commitDownload = async () => {
       await sandbox.retryOnDead(async () => {
         await sandbox.e2b.files.remove(path).catch(() => undefined);
         await sandbox.e2b.files.rename(partPath, path);
         await sandbox.e2b.files.remove(nextPath).catch(() => undefined);
         await sandbox.e2b.files.remove(mergePath).catch(() => undefined);
-      });
-    };
-    const mergeDownload = async () => {
-      await sandbox
-        .retryOnDead(() =>
-          sandbox.e2b.commands.run(
-            `cat ${sh(partPath)} ${sh(nextPath)} > ${sh(mergePath)} && mv ${sh(mergePath)} ${sh(partPath)} && rm -f ${sh(nextPath)}`
-          )
-        )
-        .catch((error: unknown) => {
-          const exit = commandExitSchema.safeParse(error);
-          if (!exit.success) {
-            throw error;
-          }
-          throw new Error(
-            `Failed to merge resumed download: ${exit.data.stderr}`,
-            { cause: error }
-          );
-        });
-    };
-    const fetchResponse = (resumeOffset?: number) => {
-      const fetchWithRange = Object.assign(
-        (input: URL | RequestInfo, init?: RequestInit) => {
-          const requestHeaders = new Headers(init?.headers);
-          if (resumeOffset !== undefined) {
-            requestHeaders.set('range', `bytes=${resumeOffset}-`);
-          }
-          return fetch(input, {
-            ...init,
-            headers: requestHeaders,
-            signal: context.abortSignal,
-          });
-        },
-        { preconnect: fetch.preconnect }
-      );
-
-      return fetchSlackFile({
-        fetch: fetchWithRange,
-        token: env.SLACK_BOT_TOKEN,
-        url,
       });
     };
     assertSlackFileHost(url);
@@ -209,23 +145,70 @@ export const getSlackFileTool = createTool({
 
     const resumeOffset =
       expectedSize !== undefined && resumeAt < expectedSize ? resumeAt : 0;
-    const response = await fetchResponse(
-      resumeOffset > 0 ? resumeOffset : undefined
-    );
-    if (!(response.ok && (resumeOffset === 0 || response.status === 206))) {
+    const response = await fetchSlackFile({
+      fetch: Object.assign(
+        (input: URL | RequestInfo, init?: RequestInit) => {
+          const requestHeaders = new Headers(init?.headers);
+          if (resumeOffset > 0) {
+            requestHeaders.set('range', `bytes=${resumeOffset}-`);
+          }
+          return fetch(input, {
+            ...init,
+            headers: requestHeaders,
+            signal: context.abortSignal,
+          });
+        },
+        { preconnect: fetch.preconnect }
+      ),
+      token: env.SLACK_BOT_TOKEN,
+      url,
+    });
+    // fetchSlackFile throws on a non-2xx, but a server that ignores the range
+    // answers 200 with the whole file, which must not be appended.
+    if (resumeOffset > 0 && response.status !== 206) {
       throw new Error(`Failed to download Slack file: ${response.status}`);
     }
     if (!response.body) {
       throw new Error('Slack file response did not include a body.');
     }
 
-    const downloadedSize = await writeResponseBody(
-      response.body,
-      resumeOffset > 0 ? nextPath : partPath
+    let downloadedSize = 0;
+    // Not wrapped in retryOnDead: a ReadableStream is single-use, so a retry
+    // would re-pipe an already-locked stream (and double-count the size). A
+    // dead sandbox mid-download surfaces as an error; the next call resumes
+    // from the `.part` file instead.
+    await sandbox.e2b.files.write(
+      resumeOffset > 0 ? nextPath : partPath,
+      response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            context.abortSignal?.throwIfAborted();
+            downloadedSize += chunk.byteLength;
+            controller.enqueue(chunk);
+          },
+        })
+      ),
+      { signal: context.abortSignal, useOctetStream: true }
     );
+    context.abortSignal?.throwIfAborted();
 
     if (resumeOffset > 0) {
-      await mergeDownload();
+      await sandbox
+        .retryOnDead(() =>
+          sandbox.e2b.commands.run(
+            `cat ${sh(partPath)} ${sh(nextPath)} > ${sh(mergePath)} && mv ${sh(mergePath)} ${sh(partPath)} && rm -f ${sh(nextPath)}`
+          )
+        )
+        .catch((error: unknown) => {
+          const exit = commandExitSchema.safeParse(error);
+          if (!exit.success) {
+            throw error;
+          }
+          throw new Error(
+            `Failed to merge resumed download: ${exit.data.stderr}`,
+            { cause: error }
+          );
+        });
     }
 
     const finalPart = await sandbox.retryOnDead(() =>

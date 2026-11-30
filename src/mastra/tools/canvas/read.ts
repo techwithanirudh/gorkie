@@ -2,8 +2,9 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { canvasIdSchema } from '../../types/tools/canvas';
 import { input, output } from '../../types/tools/index';
-import { canvasIdSchema, readCanvasHtml } from './utils';
+import { readCanvasHtml } from './utils';
 
 export const readCanvasTool = createTool({
   id: 'read_canvas',

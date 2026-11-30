@@ -1,11 +1,6 @@
 import type { CompatRule } from '@mastra/core/processors';
 import { image as imageLimits } from '../config';
-
-interface MediaPart {
-  data: string;
-  mediaType: string;
-  type: 'media';
-}
+import type { MediaPart } from '../types';
 
 function byteLength(base64: string): number {
   return Math.ceil((base64.length * 3) / 4);
@@ -78,8 +73,6 @@ export const moveToolImages: CompatRule = {
         }
         let keptImage = false;
         let droppedImage = false;
-        // view_image puts "<path> (<type>)" first, so each attached image can
-        // be matched to the file it came from.
         const label =
           part.output.value.find((item) => item.type === 'text')?.text ??
           part.toolName;

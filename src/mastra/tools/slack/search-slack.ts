@@ -8,99 +8,14 @@ import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
-import { input, output } from '../../types/tools/index';
-
-const contextMessageSchema = z
-  .looseObject({
-    channel_id: z.string().optional(),
-    text: z.string().optional(),
-    ts: z.string().optional(),
-    user_id: z.string().optional(),
-  })
-  .transform((message) => ({
-    text: message.text ?? '',
-    ts: message.ts,
-    userId: message.user_id,
-    channelId: message.channel_id
-      ? chatChannelId(message.channel_id)
-      : undefined,
-  }));
-
-const searchResponseSchema = z.looseObject({
-  response_metadata: z
-    .looseObject({ next_cursor: z.string().optional() })
-    .optional(),
-  results: z
-    .looseObject({
-      messages: z
-        .array(
-          z
-            .looseObject({
-              author_name: z.string().optional(),
-              author_user_id: z.string().optional(),
-              channel_id: z.string().optional(),
-              channel_name: z.string().optional(),
-              content: z.string().optional(),
-              context_messages: z
-                .looseObject({
-                  after: z.array(contextMessageSchema).optional(),
-                  before: z.array(contextMessageSchema).optional(),
-                })
-                .optional(),
-              permalink: z.string().optional(),
-              team_id: z.string().optional(),
-            })
-            .transform((message) => ({
-              author: message.author_name,
-              userId: message.author_user_id,
-              channelId: message.channel_id
-                ? chatChannelId(message.channel_id)
-                : undefined,
-              channelName: message.channel_name,
-              text: (message.content ?? '').slice(0, 1200),
-              before: (message.context_messages?.before ?? []).slice(-3),
-              after: (message.context_messages?.after ?? []).slice(0, 3),
-              permalink: message.permalink,
-            }))
-        )
-        .optional(),
-      channels: z
-        .array(
-          z
-            .looseObject({
-              name: z.string().optional(),
-              permalink: z.string().optional(),
-              purpose: z.string().optional(),
-              topic: z.string().optional(),
-            })
-            .transform((channel) => {
-              // Slack sends no id field for a channel result, only the permalink.
-              const id = channel.permalink?.match(
-                /\/archives\/([CG][A-Z0-9]+)/
-              )?.[1];
-              return {
-                channelId: id ? chatChannelId(id) : undefined,
-                name: channel.name,
-                topic: channel.topic || undefined,
-                purpose: channel.purpose || undefined,
-                permalink: channel.permalink,
-              };
-            })
-        )
-        .optional(),
-    })
-    .optional(),
-});
-
-const authTestSchema = z.looseObject({
-  response_metadata: z
-    .looseObject({ scopes: z.array(z.string()).optional() })
-    .optional(),
-});
-
-const rateLimitSchema = z.looseObject({
-  retryAfter: z.number().optional(),
-});
+import {
+  authTestSchema,
+  input,
+  output,
+  rateLimitSchema,
+  type SearchResponse,
+  searchResponseSchema,
+} from '../../types/tools/index';
 
 // On a 429 the shared client pauses its whole queue for Slack's retry-after, so
 // one search stalls every Slack call in the process for minutes. This client
@@ -147,8 +62,6 @@ function searchFailure(error: unknown): Error {
     { cause: error }
   );
 }
-
-type SearchResponse = z.infer<typeof searchResponseSchema>;
 
 let verifiedToken: string | undefined;
 

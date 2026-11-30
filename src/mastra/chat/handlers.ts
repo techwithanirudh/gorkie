@@ -20,7 +20,14 @@ import { banStatus } from './moderation/gate';
 import { notify } from './notify';
 import { offerOptIn } from './onboarding';
 import { postAsPerson } from './send';
-import { answeredTurns, setThreadState, threadState } from './state';
+import {
+  answeredTurns,
+  inFlightMessages,
+  setThreadState,
+  stoppedBeforeAnswering,
+  threadState,
+  turnKey,
+} from './state';
 import { liveStatus } from './status';
 
 type DefaultHandler = (thread: Thread, message: Message) => Promise<void>;
@@ -72,28 +79,35 @@ async function runTurn({
       logger.debug('[chat] could not set the first status', { error });
     });
   }
-  const turnKey = `${thread.id}:${message.id}`;
-  answeredTurns.set(turnKey, false);
+  const key = turnKey({ messageId: message.id, threadId: thread.id });
+  answeredTurns.set(key, false);
   let answered = false;
+  let newest = message.id;
   try {
-    await defaultHandler(
+    const delivered = await withHistory({
+      message: attachments(message),
+      skipped,
       thread,
-      await withHistory({ message: attachments(message), skipped, thread })
-    );
+    });
+    inFlightMessages.set(thread.id, message.id);
+    await defaultHandler(thread, delivered);
   } finally {
-    answered = answeredTurns.get(turnKey) === true;
-    answeredTurns.delete(turnKey);
+    answered = answeredTurns.get(key) === true;
+    answeredTurns.delete(key);
+    newest = inFlightMessages.get(thread.id) ?? newest;
     const left = (runningTurns.get(thread.id) ?? 1) - 1;
     if (left > 0) {
       runningTurns.set(thread.id, left);
     } else {
       runningTurns.delete(thread.id);
+      inFlightMessages.delete(thread.id);
     }
   }
   // defaultHandler resolves even when the run failed, so a failed or stopped
-  // run keeps the cursor and the next turn sees the same backfill again.
+  // run keeps the cursor and the next turn sees the same backfill again. A
+  // message sent mid-turn reaches the running run, so the cursor moves past it.
   if (answered && !thread.isDM) {
-    await setThreadState({ thread, patch: { lastSeenMessage: message.id } });
+    await setThreadState({ thread, patch: { lastSeenMessage: newest } });
   }
 }
 
@@ -104,9 +118,7 @@ function startTurn(args: Parameters<typeof runTurn>[0]): void {
   runTurn(args)
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: args.thread.id });
-      return args.thread.post(
-        'Something went wrong and I stopped before answering. Mention me again to retry.'
-      );
+      return args.thread.post(stoppedBeforeAnswering);
     })
     .catch(() => undefined);
 }
@@ -203,6 +215,60 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
   return following;
 }
 
+// The admission chain every message path shares: a ban refuses, someone not
+// opted in is offered it, a command or the usage limit consumes the message.
+async function admitTurn({
+  afterAdmit,
+  defaultHandler,
+  logOptIn = false,
+  message,
+  shouldStart,
+  skipped,
+  tellUser,
+  thread,
+}: {
+  afterAdmit?: () => Promise<void>;
+  defaultHandler: DefaultHandler;
+  logOptIn?: boolean;
+  message: Message;
+  shouldStart?: () => Promise<boolean>;
+  skipped: readonly Message[];
+  tellUser: boolean;
+  thread: Thread;
+}): Promise<void> {
+  if (
+    await refusedByBan({
+      author: message.author,
+      messageId: message.id,
+      tellUser,
+      thread,
+    })
+  ) {
+    return;
+  }
+  if (!(await isUserAllowed(message.author.userId))) {
+    if (!tellUser) {
+      return;
+    }
+    if (logOptIn) {
+      logger.info('[chat] mention from someone not opted in', {
+        threadId: thread.id,
+        userId: message.author.userId,
+      });
+    }
+    await offerOptIn({ thread, user: message.author });
+    return;
+  }
+  await afterAdmit?.();
+  if (await consumedWithoutTurn({ message, skipped, tellUser, thread })) {
+    return;
+  }
+  if (shouldStart && !(await shouldStart())) {
+    return;
+  }
+  startTurn({ defaultHandler, message, skipped, thread });
+}
+
 export async function onMention(
   thread: Thread,
   message: Message,
@@ -217,28 +283,22 @@ export async function onMention(
   if (![...skipped, message].some(({ isMention }) => isMention)) {
     return;
   }
-  if (
-    await refusedByBan({
-      author: message.author,
-      messageId: message.id,
-      tellUser: true,
-      thread,
-    })
-  ) {
-    return;
-  }
-  if (!(await isUserAllowed(message.author.userId))) {
-    await offerOptIn({ thread, user: message.author });
-    return;
-  }
-  const { threadTs } = slack.decodeThreadId(message.threadId);
-  if ([...skipped, message].some(({ id }) => id === threadTs)) {
-    await setThreadState({ thread, patch: { respondOnThreadMessages: true } });
-  }
-  if (await consumedWithoutTurn({ message, skipped, tellUser: true, thread })) {
-    return;
-  }
-  startTurn({ defaultHandler, message, skipped, thread });
+  await admitTurn({
+    afterAdmit: async () => {
+      const { threadTs } = slack.decodeThreadId(message.threadId);
+      if ([...skipped, message].some(({ id }) => id === threadTs)) {
+        await setThreadState({
+          thread,
+          patch: { respondOnThreadMessages: true },
+        });
+      }
+    },
+    defaultHandler,
+    message,
+    skipped,
+    tellUser: true,
+    thread,
+  });
 }
 
 export async function onSubscribedMessage(
@@ -264,35 +324,16 @@ export async function onSubscribedMessage(
   if (!(isFollowingThread || mentioned)) {
     return;
   }
-  if (
-    await refusedByBan({
-      author: message.author,
-      messageId: message.id,
-      tellUser: mentioned,
-      thread,
-    })
-  ) {
-    return;
-  }
-  if (!(await isUserAllowed(message.author.userId))) {
-    if (mentioned) {
-      logger.info('[chat] mention from someone not opted in', {
-        threadId: thread.id,
-        userId: message.author.userId,
-      });
-      await offerOptIn({ thread, user: message.author });
-    }
-    return;
-  }
-  if (
-    await consumedWithoutTurn({ message, skipped, tellUser: mentioned, thread })
-  ) {
-    return;
-  }
-  if (!(mentioned || (await shouldRespond({ message, skipped, thread })))) {
-    return;
-  }
-  startTurn({ defaultHandler, message, skipped, thread });
+  await admitTurn({
+    defaultHandler,
+    logOptIn: true,
+    message,
+    shouldStart: async () =>
+      mentioned || (await shouldRespond({ message, skipped, thread })),
+    skipped,
+    tellUser: mentioned,
+    thread,
+  });
 }
 
 export async function onDirectMessage(
@@ -305,24 +346,13 @@ export async function onDirectMessage(
   if (isFromBot(message)) {
     return;
   }
-  if (
-    await refusedByBan({
-      author: message.author,
-      messageId: message.id,
-      tellUser: true,
-      thread,
-    })
-  ) {
-    return;
-  }
-  if (!(await isUserAllowed(message.author.userId))) {
-    await offerOptIn({ thread, user: message.author });
-    return;
-  }
-  if (await consumedWithoutTurn({ message, skipped, tellUser: true, thread })) {
-    return;
-  }
-  startTurn({ defaultHandler, message, skipped, thread });
+  await admitTurn({
+    defaultHandler,
+    message,
+    skipped,
+    tellUser: true,
+    thread,
+  });
 }
 
 async function sendFollowUp(event: ActionEvent): Promise<void> {

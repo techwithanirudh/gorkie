@@ -8,7 +8,6 @@ import {
   Workspace,
 } from '@mastra/core/workspace';
 import { E2BSandbox } from '@mastra/e2b';
-import { sandbox as config } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { E2BFilesystem } from './filesystem';
@@ -83,6 +82,8 @@ export async function pauseSandbox(
 export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
 
+const unscopedThread = '__unscoped__';
+
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',
   name: 'Workspace',
@@ -91,7 +92,7 @@ export const workspace: Workspace = new Workspace({
     // Mastra can resolve workspace instructions before a thread is bound, and
     // a scheduled or idle wake may arrive without channel context. Throwing
     // here fails the turn on every fallback model.
-    return createSandbox(threadId ?? '__unscoped__');
+    return createSandbox(threadId ?? unscopedThread);
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
@@ -99,13 +100,10 @@ export const workspace: Workspace = new Workspace({
       throw new Error('No E2B sandbox available for filesystem.');
     }
 
-    return new E2BFilesystem({
-      sandbox,
-      basePath: config.workdir,
-    });
+    return new E2BFilesystem({ sandbox });
   },
   sandboxCacheKey: ({ requestContext }) =>
-    channelContext(requestContext).threadId ?? '__unscoped__',
+    channelContext(requestContext).threadId ?? unscopedThread,
   skillSource: new LocalSkillSource({
     basePath:
       [

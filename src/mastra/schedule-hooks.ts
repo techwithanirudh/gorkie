@@ -1,21 +1,14 @@
 import type { Mastra } from '@mastra/core/mastra';
 import type { SchedulePrepareContext } from '@mastra/core/schedules';
-import { z } from 'zod';
 import { slack } from './chat/client';
 import { banStatus } from './chat/moderation/gate';
 import { isChannelMember } from './chat/send';
 import { isUserAllowed } from './lib/allowed-users';
+import { channelContext } from './lib/context';
 import { rawId } from './lib/ids';
 import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
 import { slackUserIdSchema } from './types';
-
-const requestContextSchema = z.object({
-  channel: z.object({
-    channelId: z.string().optional(),
-    userId: slackUserIdSchema,
-  }),
-});
 
 // Only `null` skips a fire; `undefined` fires it with the row's defaults.
 export async function prepareScheduledFire({
@@ -35,13 +28,13 @@ export async function prepareScheduledFire({
     await mastra.schedules.delete(schedule.id);
   }
   const oneShot = legacyOneShot || current.runAt !== undefined;
-  const context = requestContextSchema.safeParse(
+  const context = channelContext(
     'ifIdle' in current
       ? current.ifIdle?.streamOptions?.requestContext
       : undefined
-  ).data?.channel;
+  );
   const creator =
-    context?.userId ??
+    slackUserIdSchema.safeParse(context.userId).data ??
     slackUserIdSchema.safeParse(
       current.resourceId ? rawId(current.resourceId) : undefined
     ).data;
@@ -68,7 +61,7 @@ export async function prepareScheduledFire({
     });
     return null;
   }
-  const channel = context?.channelId && rawId(context.channelId);
+  const channel = context.channelId && rawId(context.channelId);
   if (!channel || channel.startsWith('D')) {
     return;
   }

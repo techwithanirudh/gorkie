@@ -2,6 +2,7 @@ import { formatSlackUser } from '@chat-adapter/slack/format';
 import type { ActionEvent } from 'chat';
 import { z } from 'zod';
 import { env } from '@/env';
+import { dayMs } from '../../config';
 import {
   activeBan,
   getModerationEvent,
@@ -92,7 +93,7 @@ async function onReport(event: ActionEvent): Promise<void> {
   const { channel } = slack.decodeThreadId(event.threadId);
   const key = `report:${event.user.userId}:${channel}:${event.messageId}`;
   const state = chat().getState();
-  if (!(await state.setIfNotExists(key, true, 24 * 60 * 60 * 1000))) {
+  if (!(await state.setIfNotExists(key, true, dayMs))) {
     await tell('You already reported this one.');
     return;
   }
@@ -125,8 +126,6 @@ async function onReport(event: ActionEvent): Promise<void> {
   await tell('Thanks, the gorkie moderators have it.');
 }
 
-// An older card keeps its Unban button, so a click lifts the ban only while it
-// is still the live one this card is about.
 async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
   if (!isModerator(event.user.userId)) {
     await notify({

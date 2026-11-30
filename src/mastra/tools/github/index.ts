@@ -8,18 +8,15 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { z } from 'zod';
 import { githubAccess, githubAccessToken } from '../../lib/github';
 import { logger } from '../../lib/logger';
-import { asksBefore } from '../../types';
+import {
+  asksBefore,
+  pullRequestRefSchema,
+  updatePullRequestSchema,
+} from '../../types';
 import { ALLOWLIST, isWriteTool } from './allowlist';
 import { checkoutTool } from './checkout';
 import { handoff } from './handoff';
 import { pushTool } from './push';
-
-const pullRequestRefSchema = z.object({
-  owner: z.string(),
-  repo: z.string(),
-  base: z.string(),
-  head: z.string(),
-});
 
 // Without this, the bare GitHub message ("Not Found", "Resource not accessible
 // by integration") is all the model gets, and it guesses at the cause.
@@ -57,19 +54,6 @@ function explainGithubError({
   }
   return error;
 }
-
-const issueTypeQualifier = /\b(?:is|type):(?:issue|pr|pull-request)\b/i;
-
-const updatePullRequestSchema = z.object({
-  owner: z.string(),
-  repo: z.string(),
-  pullNumber: z.number(),
-  title: z.string().optional(),
-  body: z.string().optional(),
-  state: z.string().optional(),
-  base: z.string().optional(),
-  draft: z.boolean().optional(),
-});
 
 // The SDK always sends the REST PATCH, and GitHub rejects an empty one ("Body
 // should be a JSON object"), so a draft-only change goes straight to GraphQL.
@@ -185,7 +169,7 @@ export async function githubTools({
             if (
               name === 'searchIssues' &&
               search &&
-              !issueTypeQualifier.test(search.query)
+              !/\b(?:is|type):(?:issue|pr|pull-request)\b/i.test(search.query)
             ) {
               return await execute(
                 { ...search, query: `${search.query} is:issue` },

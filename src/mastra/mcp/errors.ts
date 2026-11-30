@@ -2,21 +2,8 @@ import {
   discoverOAuthProtectedResourceMetadata,
   type MCPDiscoveryErrorDetails,
 } from '@mastra/mcp';
-import { z } from 'zod';
-import type { MCPServerConfig } from '../types';
+import { errorBodySchema, type MCPServerConfig } from '../types';
 import { findMCPUrlError } from './security';
-
-const errorBodySchema = z.object({
-  error: z
-    .union([
-      z.string(),
-      z.object({ message: z.string(), code: z.number().optional() }),
-    ])
-    .optional(),
-  error_description: z.string().optional(),
-  message: z.union([z.string(), z.array(z.string())]).optional(),
-  messages: z.array(z.string()).optional(),
-});
 
 function upstreamMessage({ line }: { line: string }): {
   text: string;

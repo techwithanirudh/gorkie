@@ -1,17 +1,11 @@
 import { RequestContext } from '@mastra/core/request-context';
-import { z } from 'zod';
-import type { ChannelContext } from '../types';
+import { type ChannelContext, channelContextSchema } from '../types';
 import { logger } from './logger';
 
-const channelSchema = z.looseObject({
-  botUserId: z.string().optional(),
-  channelId: z.string().optional(),
-  isDM: z.boolean().optional(),
-  messageId: z.string().optional(),
-  threadId: z.string().optional(),
-  userId: z.string().optional(),
-  userName: z.string().optional(),
-});
+// Mastra stashes its live channel render context under this key. Mirrors
+// `@mastra/core`'s CHAT_CHANNEL_RENDER_CONTEXT_KEY, which is not re-exported
+// from a public entry point.
+export const channelRenderKey = '__mastra_chat_channel_render';
 
 // Tool approval predicates get a plain-object view of the request context.
 export function channelContext(
@@ -34,7 +28,7 @@ export function channelContext(
       return {};
     }
   }
-  const parsed = channelSchema.safeParse(value);
+  const parsed = channelContextSchema.safeParse(value);
   if (!parsed.success) {
     logger.warn('[context] channel context did not match its shape', {
       issues: parsed.error.issues,
