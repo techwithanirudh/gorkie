@@ -1,5 +1,6 @@
 import type { Processor } from '@mastra/core/processors';
 import { z } from 'zod';
+import { setThreadState, threadState } from '../chat/state';
 import {
   addAction,
   liveStatus,
@@ -194,10 +195,7 @@ export const progress = {
       const parsed = activitySchema.safeParse(part.data);
       if (parsed.success) {
         const label = parsed.data.status;
-        const phase =
-          delegatedPhase ??
-          current() ??
-          advance({ title: label, automatic: true });
+        const phase = current() ?? advance({ title: label, automatic: true });
         phase.actions = addAction({ actions: phase.actions, label });
         chunks.push(taskUpdate({ phase, calls: turn.calls }));
       }
@@ -240,6 +238,23 @@ export const progress = {
     if (part.type === 'tool-call-approval') {
       advance({ title: 'waiting for your approval', automatic: false });
       turn.outcome = 'Asked for approval';
+      const { threadId, userId } = channelContext(requestContext);
+      if (threadId && userId) {
+        const requesters = (await threadState({ id: threadId }))
+          ?.approvalRequesters;
+        await setThreadState({
+          thread: { id: threadId },
+          patch: {
+            // Keep the newest 20; older cards were answered long ago.
+            approvalRequesters: Object.fromEntries(
+              [
+                ...Object.entries(requesters ?? {}),
+                [part.payload.toolCallId, userId],
+              ].slice(-20)
+            ),
+          },
+        });
+      }
     }
     // One answer stream spans every step, and a step's text rarely ends on a
     // newline, so text after a tool call would run into the sentence before it.

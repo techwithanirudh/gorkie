@@ -1,9 +1,13 @@
 import type { Message } from 'chat';
 import { slackRawTextSchema } from '../types';
 
+// Slack folds a connector app's "Sent using" footer into the message text.
 export function rawText(message: Message): string {
   const raw = slackRawTextSchema.safeParse(message.raw);
-  return raw.success ? raw.data.text : message.text;
+  return (raw.success ? raw.data.text : message.text).replace(
+    /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/,
+    ''
+  );
 }
 
 export function withoutLeadingMentions(text: string): string {

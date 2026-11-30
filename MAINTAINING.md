@@ -1,0 +1,1446 @@
+# Maintaining gorkie
+
+This is the operator's manual: how the bot works inside, where its state
+lives, how to find out why something went wrong, and how to deploy, roll back,
+rotate keys and upgrade. [README.md](./README.md) covers first-time setup.
+[CODING_STANDARDS.md](./CODING_STANDARDS.md) covers how code is written.
+
+Paths below are relative to `src/mastra/` unless they start with `src/`,
+`scripts/`, `patches/`, `docs/` or another top-level folder.
+
+Sections marked **FILL IN** hold facts the code cannot tell you. Replace each
+one with the real answer.
+
+## Contents
+
+1. [How a Slack message becomes a turn](#1-how-a-slack-message-becomes-a-turn)
+2. [Where state lives](#2-where-state-lives)
+3. [How a turn ends](#3-how-a-turn-ends)
+4. [The activity card](#4-the-activity-card)
+5. [How limits are charged](#5-how-limits-are-charged)
+6. [Models and failover](#6-models-and-failover)
+7. [Reading logs and Langfuse traces](#7-reading-logs-and-langfuse-traces)
+8. [The sandbox](#8-the-sandbox)
+9. [GitHub](#9-github)
+10. [Rotating a key](#10-rotating-a-key)
+11. [Deploy and roll back](#11-deploy-and-roll-back)
+12. [Upgrading Mastra, Chat SDK and AI SDK](#12-upgrading-mastra-chat-sdk-and-ai-sdk)
+13. [Slack quirks encoded in code](#13-slack-quirks-encoded-in-code)
+14. [Schedules and waits](#14-schedules-and-waits)
+15. [Moderation and opt-in](#15-moderation-and-opt-in)
+16. [Tools](#16-tools)
+17. [App Home](#17-app-home)
+18. [MCP servers](#18-mcp-servers)
+19. [Changing a prompt safely](#19-changing-a-prompt-safely)
+- [Reliance on Mastra and Chat SDK internals](#reliance-on-mastra-and-chat-sdk-internals)
+- [Slack checklist](#slack-checklist)
+- [Upgrade checklist](#upgrade-checklist)
+
+## Quick reference
+
+```bash
+bun run typecheck
+bun run check              # Biome/ultracite
+bun run check:spelling
+bun run check-deps         # patch markers and upstream strings gorkie depends on
+bun run smoke              # typecheck, Biome, check-deps, drizzle check, build
+bun scripts/smoke.ts --no-build --api --url=http://localhost:4111   # also probe a running server
+bun scripts/smoke.ts --model   # also send one prompt to vmc/gorkie through the gateway
+bun run db:generate        # new drizzle migration after editing db/schema.ts
+bun run build:template     # rebuild the E2B image named in config.ts sandbox.template
+```
+
+Never start a second instance of the bot against the same Slack app. Two
+Socket Mode connections race for events and the result is hard to diagnose.
+`scripts/smoke.ts` never starts a server; `--api` only probes one that is
+already running.
+
+A healthy start logs, in order: four `[self-check] <name>: pass` lines
+(`slack`, `postgres`, `langfuse`, `e2b`), `[allowlist] opt-in cache built`
+when `OPT_IN_CHANNEL` is set, then `[agent] online`. A failure logs
+`[agent] initialization failed` and the process exits with status 1.
+
+## 1. How a Slack message becomes a turn
+
+**What to know.** One Mastra agent (`orchestrator`) serves Slack through
+Mastra's built-in `channels`. Channels owns the Socket Mode connection, the
+per-thread lock, message batching and the reply stream. gorkie controls it
+through the handlers in `chat/handlers.ts`.
+
+The path of one message:
+
+1. **Socket Mode event.** `chat/client.ts` builds `SlackAgentAdapter`
+   (`chat/adapter.ts`), a subclass of the Chat SDK `SlackAdapter`.
+   `handleMessageEvent` drops a message before Chat SDK sees it when it starts
+   with `<>` anywhere, or with `##` outside a DM, unless it mentions the bot.
+2. **Batching.** Channels groups messages that arrive in one thread within
+   500 ms (`config.ts` `agent.batchWindowMs`, strategy `burst`). The handler
+   gets the newest message plus the earlier ones as `skipped`.
+3. **Handler.** One of `onMention`, `onSubscribedMessage`, `onDirectMessage`,
+   `onSlashCommand` (`chat/commands/slash.ts`) or `onAction`. Each message
+   handler first calls `restoreLiveStatus`, because any new message clears
+   Slack's assistant status.
+   - `onMention` ignores bots and batches with no mention in them. When the
+     thread root is in the batch, it sets `respondOnThreadMessages: true`.
+   - `onSubscribedMessage` ignores bots and side comments (lines starting
+     with `##`, `--`, or an em dash), and messages older than
+     `dropMessagesBefore` (set by `!stop`). It continues only if the thread is
+     followed (`respondOnThreadMessages`, or the root mentions the bot) or the
+     batch mentions the bot. An unmentioned message also has to pass the
+     relevance gate.
+   - `onDirectMessage` ignores bots and admits everything else.
+4. **Admission** (`admitTurn` in `chat/handlers.ts`), in this order:
+   ban check, opt-in check, `afterAdmit`, commands (`!stop`, `!limits` and the
+   rest, from `chat/commands/index.ts`; earlier batched messages first), the
+   token limit, then the relevance gate when one applies. Any of these can
+   consume the message without a turn.
+5. **Relevance gate** (`chat/gate.ts`). Only for unmentioned messages in a
+   followed thread. It says no at once if the message mentions someone else.
+   Otherwise it asks a model `yes` or `no` (`providers.ts` `gate`, tried in
+   order). If every model fails it stays quiet and logs
+   `[chat] every relevance model failed, staying quiet`.
+6. **Detached turn.** `startTurn` does not await `runTurn`. Channels holds the
+   thread lock until the handler returns, so awaiting would queue `!stop`
+   behind the run it should stop.
+7. **History backfill** (`chat/history.ts` `withHistory`, not in DMs). It
+   prepends the thread messages the bot has not seen yet: everything newer
+   than `lastSeenMessage` (or the message an in-flight turn already has), at
+   most 60 scanned and 30 included. Channels' own backfill is off
+   (`threadContext: { maxMessages: 0 }` in `agents/orchestrator.ts`).
+8. **Agent run.** `defaultHandler` (Mastra) runs the orchestrator. Input
+   processors, in order: `autoBackground`, `first-status` (forces a
+   `status_update`, `skip`, `react` or `search_emojis` call on step 0),
+   `lowQuota`, `mcpStatus`, `ToolSearchProcessor`, `TokenLimiterProcessor`,
+   `ProviderHistoryCompat`. Output processors, in order: `delegatedTools`,
+   `progress`, `sandbox`, `tokenUsage`, `turnFooter`.
+9. **Reply.** See [the activity card](#4-the-activity-card).
+10. **Cursor.** In `runTurn`'s `finally`, a turn that answered moves
+    `lastSeenMessage` to the newest message it handled. A failed or stopped
+    turn leaves it, so the next turn sees the same backfill.
+
+**Files.** `chat/client.ts`, `chat/adapter.ts`, `chat/handlers.ts`,
+`chat/history.ts`, `chat/gate.ts`, `chat/message.ts`, `chat/commands/`,
+`agents/orchestrator.ts`.
+
+**Logs.** `[chat] turn started` (with author, text and attachments),
+`[chat] relevance check` (with `respond`), `[chat] message refused for a ban`,
+`[chat] message limit reached`, `[chat] mention from someone not opted in`,
+`[chat] turn failed`.
+
+## 2. Where state lives
+
+**Postgres, managed by Mastra.** `@mastra/pg` creates and alters these tables
+itself on start. drizzle does not touch them (`drizzle.config.ts`
+`tablesFilter`).
+
+| Table | Holds |
+|---|---|
+| `mastra_threads` | One row per memory thread. `metadata->>'channel_externalThreadId'` is the Slack thread id; `channel_subscribed` marks a subscribed thread |
+| `mastra_messages` | Conversation messages, by `thread_id`. Image bytes are stripped before save (`db/client.ts`, `db/messages.ts`) |
+| `mastra_observational_memory` | Observational Memory records (thread scope) |
+| `mastra_thread_state` | gorkie's per-thread state, `type = 'gorkie:chat'` (`chat/state.ts`, shape in `types/thread.ts`) |
+| `mastra_schedules`, `mastra_schedule_triggers` | Scheduled tasks and waits |
+| `mastra_background_tasks` | Background `research` and `explore` runs |
+| `mastra_workflow_snapshot` and others | Mastra internals |
+
+**Postgres, managed by gorkie** (`db/schema.ts`, migrations in `drizzle/`):
+
+| Table | Key | Holds |
+|---|---|---|
+| `github_credentials` | `user_id` | Encrypted GitHub user token and refresh token |
+| `mcp_servers` | `user_id`, `name` | Per-user MCP servers, encrypted bearer token |
+| `user_settings` | `user_id` | Custom instructions, GitHub permission and thread setting |
+| `usage` | `user_id`, `kind` | Usage counters per limit window |
+| `moderation_events` | `id` | Append-only bans and unbans |
+
+User ids in these tables are raw Slack ids (`U...`). Thread ids are Chat SDK
+ids: `slack:<channel>:<thread ts>`.
+
+Useful queries:
+
+```sql
+-- gorkie's state for one thread
+select value, "updatedAt" from mastra_thread_state
+where type = 'gorkie:chat' and "threadId" = 'slack:C0123:1700000000.000100';
+
+-- the memory thread behind a Slack thread
+select id, "resourceId", title, metadata from mastra_threads
+where metadata->>'channel_externalThreadId' = 'slack:C0123:1700000000.000100';
+
+-- last messages in it
+select role, type, left(content, 200), "createdAt" from mastra_messages
+where thread_id = '<id from above>' order by "createdAt" desc limit 20;
+
+-- background subagent runs still open
+select id, tool_name, status, thread_id from mastra_background_tasks
+where status in ('pending', 'running', 'suspended');
+```
+
+`mastra_thread_state.value` holds `lastSeenMessage`, `respondOnThreadMessages`,
+`dropMessagesBefore` (ms epoch of the last `!stop`) and `approvalRequesters`
+(tool call id to Slack user, newest 20). Deleting the row resets the thread to
+"never seen".
+
+**Chat SDK state.** Channels' `MastraStateAdapter` persists only thread
+subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps the
+opt-in allowlist (`lib/allowed-users.ts`), moderation report dedup keys (24
+hours) and the user profile cache (`chat/names.ts`, key
+`slack:user-profile:v4:<id>`, 24 hours) there, so all three are rebuilt or
+forgotten on restart.
+
+**In-process memory, lost on restart:**
+
+| Where | What | Effect of a restart |
+|---|---|---|
+| `chat/handlers.ts` `runningTurns` | Turns running per thread | None once the turn is gone |
+| `chat/state.ts` `answeredTurns`, `inFlightMessages` | Whether a turn answered, its newest message | The killed turn does not move the cursor |
+| `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
+| `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
+| `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
+| `processors/token-usage.ts` `requesters` | Who to charge for memory model calls | Memory calls go uncharged until the thread's next turn ends |
+| `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
+| `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
+| `mcp/index.ts` `listed` | The built-in MCP server's tool list | Listed again on next use |
+| `tools/code-mode/slack.ts` `instances` | Built code-mode tools | Rebuilt on next use |
+| `tools/github/git.ts` `windows`, `lib/github/token.ts` `refreshes` | Credential windows, token refreshes | None, they are per call |
+| `chat/app-home/github/connect.ts` `polling` | Device-flow sign-ins in progress | The person has to start the GitHub sign-in again |
+
+**E2B.** One sandbox per Slack thread. `workspace/sandbox.ts` gives it the
+id `gorkie-` plus the first 32 hex characters of the SHA-256 of the thread id.
+That is a Mastra logical id, stored on the sandbox as metadata
+`mastra-sandbox-id`. It is not the E2B sandbox id, so E2B's CLI and API do not
+accept it. E2B assigns the real id. The sandbox also carries metadata
+`thread-id`, the Slack thread id as is, and that is the way to find it. With
+`E2B_API_KEY` in the environment, from the repo root:
+
+```bash
+bun -e "import { Sandbox } from 'e2b';
+const items = await Sandbox.list({ query: { metadata: { 'thread-id': 'slack:C0123:1700000000.000100' } } }).nextItems();
+console.log(items.map((s) => [s.sandboxId, s.state, s.startedAt]));"
+```
+
+Use the `sandboxId` it prints with `Sandbox.kill(id)` or the E2B dashboard.
+More than one row for a thread means a resume failed (item 8).
+
+## 3. How a turn ends
+
+**What to know.** Mastra skips output processors (`sandbox`, `tokenUsage`,
+`turnFooter`) on most aborts and on thrown errors. That is why charging,
+sandbox pausing and plan closing are repeated in `onAbort`, `onError` and
+`stopThread`. A stop that lands while an input processor runs sends the plan
+no abort chunk and skips both `onAbort` and `processOutputResult`; `stopThread`
+closes the plan itself through `runContexts` for that case.
+
+| Ending | What the user sees | What runs |
+|---|---|---|
+| Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
+| `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
+| `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
+| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`) |
+| Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
+| Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved |
+| `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, kills sandbox jobs, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, closes the plan. `onAbort` charges tokens and pauses the sandbox |
+| Slack stop button | Plan closes | `onAgentSessionStopped`: same as `!stop`, no confirmation message |
+| Other abort | `_that turn stopped before I finished. ask again to pick it back up._` | `onAbort` posts this when the stop was not by a user |
+| Ended with no reply | `Something went wrong and I stopped before answering. Mention me again to retry.` | `turnFooter` posts it and logs `[turn-footer] turn ended without a reply`. `runTurn` throwing posts the same text and logs `[chat] turn failed` |
+| Shutdown | The abort notice above, for turns still running | `chat/turn-drain.ts` (see item 11) |
+
+**Files.** `processors/turn-footer.ts`, `agents/orchestrator.ts` (`onAbort`,
+`onError`, `formatError`, `stopWhen`), `chat/commands/stop.ts`,
+`chat/turn-drain.ts`, `lib/tools.ts`.
+
+`lib/tools.ts` counts a `skip` or `wait` only if it was called in the current
+step, because Observational Memory can move the previous turn's last message
+into this turn's response messages.
+
+## 4. The activity card
+
+**What to know.** Each turn shows a Slack plan block (phases and their
+actions), then the answer, then a footer. This is the part of gorkie that
+depends on the local `@mastra/core` patch (item 12). The data path:
+
+1. `processors/progress.ts` turns stream chunks into phases and writes them
+   onto every chunk as `metadata.gorkieActivity`.
+2. The patched `runStreamingDriver` in `@mastra/core` sees that metadata,
+   switches into its transient activity mode, and emits `task_update`,
+   `plan_update` and `activity_end` pieces.
+3. The patched session hands that piece stream to `toolDisplay.activity`, a
+   property attached with `Object.assign` in `chat/activity.ts`.
+4. `showActivity` (`chat/activity.ts`) parses each piece with Zod
+   (`types/progress.ts`) and drives plan edits, the answer stream
+   (`chat/answer.ts`), background-job rows, subagent rows and the footer.
+
+Phases come from `status_update` calls and tool labels (`chat/status/index.ts`
+`toolLabel`). Outcomes: Completed, Waiting, Asked for approval, Failed,
+Stopped, Skipped, Handed off (a background subagent took over).
+
+Numbers in `config.ts` `activity`:
+
+- Edits share one throttle of 2 per 3 seconds (40 a minute) across every
+  thread, because Slack refuses the bot past about 50 `chat.update` calls a
+  minute (`chat/adapter.ts` `slackEdit`).
+- The answer stream edits every 2 s (`editIntervalMs`).
+- A plan holds at most 8 phases, 32 actions per phase, and Slack's cap of
+  50 tasks.
+- An answer moves to a new message at the first line break past 10,000
+  characters; Slack rejects `markdown_text` past 12,000.
+- `streamSegmentMaxAgeMs` (240 s) mirrors a private constant in the Slack
+  adapter. `check-deps` fails if they drift apart.
+
+Native Slack streaming is off (`nativeStreaming: false` in `chat/client.ts`)
+because the adapter loses the whole reply when Slack expires a long stream's
+placeholder.
+
+The footer is added to the answer message with `chat.update`
+(`SlackAgentAdapter.appendBlocks`). If that fails it is posted on its own
+(`[activity] could not add the footer to the answer`). `openAnswers` and
+`endedAnswers` exist because the answer and `turnFooter` can finish in either
+order.
+
+A fenced `spec` block in an answer becomes a card through `@json-render/chat`
+(`chat/answer.ts`, which documents two library defects it works around).
+Card follow-up buttons post as the person and start a new turn
+(`sendFollowUp` in `chat/handlers.ts`).
+
+**Files.** `processors/progress.ts`, `chat/activity.ts`, `chat/answer.ts`,
+`chat/status/index.ts`, `chat/feedback.ts`, `chat/approval-card.ts`,
+`processors/turn-footer.ts`, `types/progress.ts`.
+
+## 5. How limits are charged
+
+**What to know.** Three limits per person, in `config.ts` `limits`:
+
+| Kind | Max per window | Charged |
+|---|---|---|
+| `tokens` | 3,000,000 | After the run |
+| `web` | 300 lookups | Before each `search_web` or `fetch_url` call |
+| `send` | 50 messages | Before each `post_message` send, refunded if the send fails |
+
+A window is 5 hours (`limitWindowHours`) and starts at the first use. The
+`usage` table has one row per person and kind; `addUsage`
+(`db/queries/usage.ts`) resets `used` and `window_start` when the window has
+expired.
+
+Tokens are uncached input plus output, summed per step. They are charged in
+three places, because Mastra skips output processors on abort:
+
+1. `tokenUsage.processOutputResult` (`processors/token-usage.ts`) for a run
+   that ended normally.
+2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`) for an aborted run.
+3. `chargeMemoryUsage` from Observational Memory's `onObservationEnd` and
+   `onReflectionEnd` hooks. These need the in-memory `requesters` LRU, which
+   is empty after a restart and during a thread's first turn.
+
+Tokens are checked, not charged, before a turn (`refusedByLimit` in
+`chat/handlers.ts`), before a follow-up button, and before a scheduled fire
+(`schedule-hooks.ts`). Web and send are charged up front with a ceiling
+(`limitRefusal` and `assertWithinLimit` in `lib/limits.ts`); a refusal comes
+back to the model as a tool error. `processors/low-quota.ts` tells the model
+once when a limit passes 80%, 90% and 100%.
+
+People see their usage with `!limits` or `/gorkie limits`, and in App Home.
+
+```sql
+select kind, used, window_start, window_start + interval '5 hours' as resets
+from usage where user_id = 'U0123ABC';
+
+-- reset one person
+delete from usage where user_id = 'U0123ABC';
+
+-- heaviest token users in open windows
+select user_id, used from usage
+where kind = 'tokens' and window_start > now() - interval '5 hours'
+order by used desc limit 10;
+```
+
+**Logs.** `[limits] could not count tokens`, `[limits] could not count memory
+tokens`, `[limits] could not read usage`, `[chat] message limit reached`.
+
+## 6. Models and failover
+
+**What to know.** `providers.ts` holds every model:
+
+| Use | Ladder |
+|---|---|
+| Orchestrator, `research`, `explore` (`agentModel`) | `vercel/vmc/gorkie` through the Vercel AI Gateway, then `deepseek/deepseek-v4.1-flash` through the Hack Club proxy; 3 retries each |
+| Relevance gate (`gate`) | Gateway `vmc/gorkie`, then Hack Club `google/gemini-3.5-flash-lite` |
+| Observational Memory (`summarizer`) | `vercel/vmc/gorkie`, then Hack Club `google/gemini-3.5-flash-lite` |
+| Images | Hack Club `google/gemini-3.1-flash-image` |
+
+Rules that hold the ladder together:
+
+- Every model must accept at least 1M input tokens. The three agents share
+  one ladder, so a short-context model breaks whichever agent fails over onto
+  it mid-thread. Check models.dev before adding one.
+- `agent.maxTokens.output` (64,000) must stay under the smallest output cap in
+  use. `TokenLimiterProcessor` trims input at 800,000 estimated tokens.
+
+Retries (`lib/error-handling.ts`): `modelErrors` runs first and logs every
+provider failure. Then `StreamErrorRetryProcessor` retries unknown errors
+twice after 3 s, never retries "unknown model", "insufficient credits" or any
+HTTP 400 (those fall through to the next model), backs off on connection resets,
+and waits 3 s on upstream rate limits.
+
+Stock Mastra advances to the next model only when the model call throws. An
+error delivered inside the stream returns normally, so the patch's fallback
+hunk (item 12) makes it advance with a fresh retry budget. Without that hunk,
+gateway errors delivered in-stream never reach Hack Club.
+
+`formatError` turns "budget exceeded", "insufficient credits" or "quota" into
+`*I can't answer right now.* My model provider is out of credit.`
+
+**Files.** `providers.ts`, `lib/error-handling.ts`,
+`observability/model-errors.ts`, `config.ts` `agent`.
+
+**Logs.** `[model] provider call failed` with `statusCode`, `host`,
+`retryCount`, `stepNumber`.
+
+## 7. Reading logs and Langfuse traces
+
+**Logs** are Pino JSON on stdout (`lib/logger/index.ts`, level `info`). Request
+bodies, response bodies, Octokit requests, client secrets and refresh tokens
+are redacted. Every gorkie line starts with a prefix naming the subsystem:
+
+| Prefix | Source |
+|---|---|
+| `[agent]` | Startup result (`index.ts`) |
+| `[self-check]` | Startup checks (`lib/self-check.ts`) |
+| `[process]` | Unhandled rejections and exceptions (`index.ts`) |
+| `[chat]` | Handlers, gate, thread state |
+| `[commands]` | `!stop`, `!compact`, slash commands |
+| `[activity]`, `[answer]`, `[card]`, `[names]` | Activity card and answer rendering |
+| `[turn-footer]`, `[feedback]` | Footer and thumbs |
+| `[model]` | Provider errors |
+| `[limits]` | Usage accounting |
+| `[sandbox]` | E2B lifecycle and jobs |
+| `[github]` | GitHub access, token refresh, credential window |
+| `[mcp]`, `[mcp-status]` | MCP servers. A failure to list all of a person's servers logs at `debug`, so it is not in production logs (item 18) |
+| `[schedules]` | Scheduled fire checks |
+| `[shutdown]` | Turn drain on SIGTERM |
+| `[moderation]`, `[allowlist]`, `[onboarding]` | Bans, reports, opt-in |
+| `[app-home]`, `[events]`, `[send]`, `[slack]`, `[emoji]`, `[context]`, `[orchestrator]` | Smaller subsystems |
+
+To list every log call for a prefix: `grep -rn "'\[sandbox\]" src`.
+
+**Langfuse.** Traces go to Langfuse in every environment (`index.ts`
+observability block). In development they are also written to
+`observability.duckdb` at `PROJECT_ROOT`; DuckDB is single-writer, so query
+it read-only while the dev server is stopped.
+
+- **Session** = the Slack thread id (`slack:<channel>:<thread ts>`). Every
+  turn in a thread is one trace in that session. `observability/slack-identity.ts`
+  copies `sessionId`, `userId`, `userName`, `channelId`, `messageId`, `isDM`
+  and `eventType` onto the root agent span's metadata.
+- **Environment** is `NODE_ENV` (`production` or `development`), on traces
+  and scores alike. Filter by it first.
+- **Failures.** A failed provider call shows as a child span named
+  `model error <status>` under the agent run, even when a retry recovered.
+- **Missing span types.** `MAPPING`, `MEMORY_OPERATION`, `MODEL_STEP`,
+  `PROCESSOR_RUN`, `SKILL_ACTION` and `WORKSPACE_ACTION` are excluded to keep
+  traces and memory small.
+- **Feedback.** The footer thumbs carry the trace id in the button value
+  (`up:<traceId>`). A click becomes a Langfuse score named `thumbs`, value 1
+  or -1, with any comment from the follow-up modal
+  (`observability/langfuse-feedback.ts`). The log line
+  `[feedback] recorded` has `traceId`, `threadId` and `userId`.
+- **Killed processes.** Production exports in batches (`realtime: false`),
+  so a process killed without a graceful stop loses its buffered spans, and
+  the turn it was running has no trace. Look at the logs instead.
+
+To investigate "the bot went silent at 14:02 in this thread":
+
+1. Get the thread id from the Slack permalink (`/archives/<channel>/p<ts>`,
+   ts is the 10 digits, a dot, then the last 6).
+2. Search the logs for that `threadId` around the time. Look for
+   `[chat] turn started`, `[chat] relevance check` with `respond: false`,
+   `[chat] message refused for a ban`, `[chat] message limit reached`,
+   `[turn-footer] turn ended without a reply`, `[shutdown]`.
+3. Open the Langfuse session with that id and read the last trace's error and
+   `model error` spans.
+4. Read `mastra_thread_state` for the thread (item 2): a recent
+   `dropMessagesBefore` means someone ran `!stop`, and
+   `respondOnThreadMessages: false` means the bot does not follow it.
+
+## 8. The sandbox
+
+**What to know.** User and agent code runs only in E2B, one sandbox per
+thread. Model keys, Slack tokens and database credentials never enter it; the
+sandbox env holds only git identity and certificate settings
+(`workspace/sandbox.ts`). It has no network rules except during a GitHub
+credential window (item 9), and general outbound traffic is open (see the
+residual risk in [docs/brokered-git.md](./docs/brokered-git.md)).
+
+Lifecycle:
+
+- **Create or resume** on the first workspace tool call in a thread
+  (`workspace/index.ts` `requireSandbox`). On a reconnect, `onStart` clears all
+  network rules, in case a crash left a GitHub credential rule behind. It runs
+  only when a new `E2BSandbox` object starts: after a pause (which drops the
+  object from the cache) or a process restart, not while a cached object is
+  still marked running.
+- **Extend** to 16 minutes (`config.ts` `sandbox.timeout`) after each workspace
+  tool result (`processors/sandbox.ts`).
+- **Pause** at the end of a turn, unless a sandbox job or a background task is
+  still running. Three paths do this, because Mastra skips output processors
+  on abort and error: the `sandbox` output processor, `onAbort`, `onError`.
+- **Kill** only through the `kill_sandbox` tool (`tools/kill-sandbox.ts`),
+  which calls E2B's API so it works on a hung VM. It also clears the workspace
+  cache and the thread's job list. Files are lost.
+
+Commands (`workspace/tools.ts`): every `execute_command` is spawned as a
+background process. One still running after 2 minutes
+(`sandbox.autoBackgroundMs`) is handed back with its PID and tracked as a job
+(`workspace/jobs.ts`, at most 3, each up to 15 minutes). `!stop` kills jobs.
+File tools are confined to `/home/user` and `/tmp` by the `resolve` check in
+`workspace/filesystem.ts`, and `read_file` is capped at 10 MB. The check is
+lexical: `realpath` returns the path unchanged, so a symlink under
+`/home/user` that points elsewhere passes. The sandbox is the real boundary,
+and the size cap still holds because `stat` runs on the same path.
+`workspace/path.ts` `confinePath` is a second, narrower check (`/home/user`
+only) used only by AgentMail attachments.
+
+Rebuilding the image: edit `src/mastra/workspace/build-template.ts`, bump the
+tag in `config.ts` `sandbox.template` (now `gorkie-workspace:2.0`), run
+`bun run build:template`, then deploy. The startup check `[self-check] e2b`
+fails, without stopping the bot, if the template name is not found. It checks
+the name without the tag, so it passes when the name exists and the new tag
+does not.
+
+**Two copies of `e2b`.** The root `e2b` is 2.36.1 and `@mastra/e2b` carries
+its own nested 2.63.0. The runtime sandbox (`sandbox.e2b`) is a 2.63.0 object.
+`workspace/jobs.ts` (`Sandbox.list`), `workspace/build-template.ts` and
+`lib/self-check.ts` import the root 2.36.1. When reading E2B types or docs for
+the running sandbox, read
+`node_modules/@mastra/e2b/node_modules/e2b/dist/index.d.ts`. Because of the
+two copies, `CommandExitError` is matched by shape (`types/sandbox.ts`), not
+with `instanceof`.
+
+### A sandbox that will not resume
+
+`@mastra/e2b` catches a failed connect to the existing sandbox and creates a
+new one (`findExistingSandbox`). So the symptom is not an error. It is "my
+files are gone", or `cwd ... does not exist`, and two sandboxes carry the same
+`mastra-sandbox-id`. Which one the next start picks is the first of an
+unordered list.
+
+1. List the thread's sandboxes by `thread-id` (item 2).
+2. Keep the one with the files, or none, and kill the rest by E2B id.
+3. From Slack, `kill_sandbox` kills only the attached one.
+
+A VM that runs but hangs: run `!stop` first, since `killJobs` talks to the VM,
+then `kill_sandbox`, or kill it by id.
+
+### A failed template build
+
+- Always bump the tag before `bun run build:template`, so a failed build
+  leaves the old tag serving.
+- If the bot runs with a tag that was never built, the self-check still
+  passes (it checks the name only), and every sandbox start fails with a 404.
+  There is no fallback template. Set the tag back and restart.
+- Likely causes: an unpinned package moved (`npm install -g agent-browser
+  wrangler`, the pip list and `cloakbrowser` are not pinned), the NodeSource
+  or GitHub CLI apt repository is unreachable, or `agent-browser install
+  --with-deps` changed its prompts.
+- Existing sandboxes keep the image they were created from. Only new threads
+  get the new one.
+- The build uses the root `e2b` 2.36.1; the runtime uses 2.63.0.
+
+**Logs.** `[sandbox] failed to extend lifetime`, `[sandbox] failed to pause`,
+`[sandbox] killing on request`, `[sandbox] could not list running commands`,
+`[sandbox] some jobs failed to stop`.
+
+## 9. GitHub
+
+**What to know.** People connect GitHub from App Home with the device flow
+(`chat/app-home/github/connect.ts`, `lib/github/device-flow.ts`). Tokens are
+stored encrypted in `github_credentials` and refreshed with
+`GITHUB_APP_CLIENT_SECRET` when they expire (`lib/github/token.ts`). Each
+person picks a permission level in App Home (`all`, `write`, or `never`,
+which is allowed only in DMs) and whether threads may use their account
+(`lib/github/access.ts`).
+
+The sandbox never holds a token. `github_checkout` and `github_push_branch`
+open a credential window (`tools/github/git.ts`): an E2B network rule injects
+the token on egress to `github.com` for one git command, then the rule is
+dropped. Only one window per sandbox is open at a time. If dropping fails
+after retries, the sandbox is killed, because the rule would otherwise
+outlive the turn.
+
+When the window fails to close you see `[github] failed to drop the
+credential`, then either success on retry or
+`[github] failed to kill a credentialed sandbox`. In the last case, see "A
+stuck credential window" below.
+
+`updateNetwork` replaces the whole network config: fields left out are
+cleared. Any change to the sandbox's network options must be repeated at all
+four `updateNetwork` calls (three in `tools/github/git.ts`, one in
+`workspace/sandbox.ts` `onStart`), or the first git command or resume
+silently resets it.
+
+### A stuck credential window
+
+- **Symptom.** `[github] failed to kill a credentialed sandbox`, or the host
+  died between opening and dropping the rule.
+- **What limits the damage.** The injected token expires within 8 hours. The
+  sandbox pauses 16 minutes after its last extension. The next start of that
+  thread's sandbox from a new `E2BSandbox` object drops all rules
+  (`onStart`).
+- **What to do.** List the thread's sandboxes by `thread-id` (item 2) and
+  kill the running one by E2B id. The error logs carry no sandbox or thread
+  id, so find the thread from the surrounding log lines. If in doubt, have the
+  person press Disconnect in App Home and then revoke the app at
+  <https://github.com/settings/apps/authorizations>. Disconnect deletes the
+  stored row but does not revoke the token at GitHub.
+- **What does not help.** Restarting the bot alone. `onStart` runs only when
+  that thread uses its sandbox again.
+
+### Token lifecycle
+
+- An access token lasts 8 hours and is refreshed when under 5 minutes remain
+  (`lib/github/token.ts`).
+- `bad_refresh_token` deletes the row, and the person must connect again.
+- Any other refresh failure keeps the old token and logs
+  `[github] token refresh failed` with status and code only. So a wrong
+  `GITHUB_APP_CLIENT_SECRET` shows up as that line about 8 hours after the
+  change, not at start.
+- The device flow needs the process to stay up. Sign-ins in progress are in
+  memory (`chat/app-home/github/connect.ts` `polling`); a restart mid sign-in
+  shows "Gorkie restarted while waiting".
+- Never log a refresh error whole: an Octokit refresh error carries the
+  client secret and refresh token. The same goes for an error from opening
+  the credential window, which can echo the request body.
+
+**Docs.** [docs/github-app.md](./docs/github-app.md) (creating the app and its
+permissions), [docs/brokered-git.md](./docs/brokered-git.md) (credential
+window design and residual risk).
+
+**Files.** `lib/github/*`, `tools/github/*`, `chat/app-home/github/*`,
+`db/queries/github.ts`.
+
+## 10. Rotating a key
+
+Every variable is validated at startup by `src/env.ts`; a missing or malformed
+one stops the process before it connects. Every change needs a restart. Where
+production keeps its env: see item 11.
+
+| Variable | Issued at | While it is wrong |
+|---|---|---|
+| `SLACK_BOT_TOKEN` | Slack app, OAuth & Permissions (reinstall to reissue) | `[self-check] slack: fail`, the bot does not start |
+| `SLACK_APP_TOKEN` | Slack app, Basic Information, App-Level Tokens (`connections:write`) | Socket Mode cannot connect |
+| `SLACK_USER_TOKEN` | A user OAuth token with `search:read.public` only, see [docs/slack-search.md](./docs/slack-search.md) | Slack search fails. The bot refuses a token that also grants `search:read.im`, `.mpim` or `.private` |
+| `AI_GATEWAY_API_KEY` | Vercel AI Gateway | Every turn falls back to Hack Club; the gate and memory too |
+| `HACKCLUB_API_KEY` | Hack Club AI | No fallback model, no image generation |
+| `DATABASE_URL` | Postgres host | `[self-check] postgres: fail`, the bot does not start |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Langfuse project settings, API keys | Traces and scores are dropped. Both are required to start |
+| `E2B_API_KEY` | E2B dashboard | `[self-check] e2b: fail`; every sandbox tool fails |
+| `EXA_API_KEY` | Exa dashboard | `search_web` and `fetch_url` fail |
+| `GITHUB_APP_CLIENT_SECRET` | GitHub App settings | Token refresh fails, so connections stop working as tokens expire |
+| `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG` | GitHub App settings | App Home sign-in and install links break |
+| `AGENTMAIL_API_KEY` | AgentMail (optional) | Unset: the `agentmail_*` tools are not registered and the prompt does not mention the inbox. Wrong: the tools are registered and every call fails |
+| `EMOJI_PROXY_TOKEN` | Hack Club emoji proxy (optional) | `upload_emoji` fails |
+
+**`CREDENTIALS_KEY` is different.** It encrypts stored GitHub and MCP tokens
+with AES-256-GCM (`lib/crypto.ts`, values start with `v1.`). There is no
+re-encryption tool. After a change, every stored token fails to decrypt:
+GitHub shows as unreadable (`[github] could not read the connection`) and MCP
+servers fail. Rotating it means everyone reconnects. Clear the old rows so
+App Home shows them as disconnected:
+
+```sql
+delete from github_credentials;
+update mcp_servers set token = null where token is not null;
+```
+
+Generate a new key with `openssl rand -base64 32`.
+
+Order matters:
+
+1. Stop the bot.
+2. Run the two statements above.
+3. Set the new key.
+4. Start the bot.
+
+If the bot runs with the new key before the rows are cleared, GitHub shows
+"Unavailable" in App Home, and one undecryptable MCP token makes the whole
+list fail for that person (item 18). The key is read once at import
+(`lib/crypto.ts`), so every change needs a restart. The `v1.` prefix carries
+no key id, so two keys cannot be live at once, and a token saved while a wrong
+key was live is unreadable after switching back.
+
+## 11. Deploy and roll back
+
+**What the code tells you.**
+
+- **Runtime.** Production runs on Bun. `mastra start` runs
+  `.mastra/output/index.mjs` with whatever runtime runs the Mastra CLI, and
+  the CLI's shebang is `node`. So `bun run start` can start Node, not Bun,
+  unless Bun is told to ignore shebangs (`bun --bun run start`). Running
+  `bun index.mjs` from `.mastra/output` avoids the question. The `ToolStream`
+  patch hunk exists because of a Bun memory leak (item 12).
+- **Build.** `bun run build` runs `mastra build`, which writes
+  `.mastra/output/`. Then `postbuild` copies `patches/`, `drizzle/`,
+  `bun.lock` and `patchedDependencies` into the output, runs `bun install`
+  there (which applies the core patch), and runs `scripts/check-deps.ts`
+  against the output. A build whose output lacks the patch fails here.
+  The lockfile copy exists because the output's install once resolved newer
+  Mastra packages than dev and crash-looped (`scripts/postbuild.ts`).
+- **Paths.** Migrations are read from `PROJECT_ROOT/drizzle`; `PROJECT_ROOT`
+  defaults to the working directory. Workspace skills are found in
+  `workspace/skills` relative to the working directory or two levels above
+  the bundle, so the output has to stay inside the repo checkout.
+  `src/env.ts` loads `.env` from the working directory (`dotenv/config`), so
+  a server started in `.mastra/output` needs its env from the process manager
+  or a `.env` in that folder.
+- **Env.** `NODE_ENV=production` turns off DuckDB, turns on batched Langfuse
+  export, sets the 120 s drain and the 30-minute minimum schedule interval.
+  `HOST` defaults to `127.0.0.1`. Keep it on loopback: the Mastra API has no
+  auth and accepts large request bodies. Socket Mode needs no inbound port.
+- **Migrations at startup.** `db/index.ts` `runMigrations` applies
+  `drizzle/` with drizzle's migrator before Slack connects, then encrypts any
+  plaintext MCP token. Applied migrations are recorded in
+  `drizzle.__drizzle_migrations`. A failing migration stops the start.
+  Mastra creates and alters its own tables when `PostgresStore` initializes.
+- **Migrations are forward-only.** drizzle has no down migrations. Rolling
+  code back does not roll the schema back. Older code usually ignores added
+  columns or tables; a dropped column or table is gone. A newer `@mastra/pg`
+  may also have changed Mastra's tables in ways an older one does not expect.
+  Take a database backup before deploying a change that adds a migration or
+  upgrades `@mastra/pg`.
+- **Shutdown.** On SIGTERM Mastra drains with `drainTimeout` = 120 s in
+  production (`config.ts` `shutdown.drainTimeoutMs`, 10 s in dev).
+  `TurnDrainWorker` (`chat/turn-drain.ts`) waits for running turns (it skips
+  ones suspended for approval), aborts the rest 10 s before the deadline, and
+  logs `[shutdown] waiting for turns to finish` and
+  `[shutdown] aborting turns still running`. Mastra can spend the drain time
+  twice, so the process manager's stop timeout must be more than 240 s, or
+  turns are killed with no notice and their spans are lost.
+- **Single instance.** Only one process may hold the Slack app token. A
+  rolling deploy that starts the new process before stopping the old one
+  runs two.
+
+**What only the operator knows.** Earlier entries in `IMPLEMENTED.md`
+(2026-10 and 2026-11) describe production as a VPS running a systemd unit
+`gorkie.service` that runs `bun index.mjs` in `.mastra/output` with
+`EnvironmentFile=.env`, `NODE_ENV=production` set on the command line,
+`TimeoutStopSec=300` and `Restart=always`, watched by a
+`gorkie-monitor.service` health check. Confirm or correct each point below.
+
+> **FILL IN: host.** Provider, machine, OS, and how to log in.
+>
+> **FILL IN: start command.** The exact unit file or command, working
+> directory, and runtime (`bun index.mjs` or other). Include any systemd
+> drop-ins.
+>
+> **FILL IN: env.** Where the production env file lives, who can read it, and
+> how `NODE_ENV=production` is set.
+>
+> **FILL IN: stop timeout.** The process manager's stop timeout (must be over
+> 240 s) and restart policy.
+>
+> **FILL IN: health monitor.** What checks the process, what it does on
+> failure, and how to pause it during maintenance.
+>
+> **FILL IN: logs.** Where stdout goes and the command to read it (for
+> example, the systemd journal for the unit).
+>
+> **FILL IN: database.** Postgres host, how backups are taken, and how to
+> restore one.
+>
+> **FILL IN: deploy steps.** The exact commands from a clean checkout to a
+> running new version.
+>
+> **FILL IN: rollback.** The exact commands, and how to find the previous
+> good version (tag or commit).
+
+A deploy written from the code alone, to adapt once the above is filled in:
+
+```bash
+git fetch && git checkout <tag or commit>
+bun install --frozen-lockfile     # postinstall runs check-deps
+bun scripts/smoke.ts --no-build       # optional: typecheck, lint, check-deps, drizzle check
+bun run build                     # mastra build, postbuild, check-deps on the output
+# restart the service, then watch for [self-check] lines and [agent] online
+```
+
+Rollback is the same with the previous good tag or commit. Check whether the
+version being left added a migration (`git diff <old>..<new> -- drizzle/`).
+If it did, the schema stays at the newer version.
+
+After any deploy, run the parts of the [Slack checklist](#slack-checklist)
+that touch what changed, and watch Langfuse for errors for an hour.
+
+## 12. Upgrading Mastra, Chat SDK and AI SDK
+
+**What to know.** `bun.lock` records the exact installed versions, so
+`bun install --frozen-lockfile` reproduces them. `@mastra/core` 1.86.0 carries a local patch,
+`patches/@mastra+core@1.86.0.patch` (about 355 lines, ESM bundle only), listed
+in `patchedDependencies`. The patch never applies to a new version, because it
+edits bundle files whose names carry a content hash. It has to be re-ported by
+hand.
+
+`scripts/check-deps.ts` (`bun run check-deps`) is the guard. It runs on
+`postinstall`, after `postbuild` against `.mastra/output`, and in CI (the
+"Mastra patch" job in `.github/workflows/ci.yml`). It checks:
+
+- the patch markers in `dist/run-registry-Bx06ZIN_.js`;
+- strings gorkie parses from upstream: the `(PID: ...)` text of a background
+  command, `channel_externalThreadId`, the `tool_approve:` and `tool_deny:`
+  button ids, the `timeout.totalMs` error text;
+- that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
+- that the Slack adapter's `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` matches
+  `config.ts`;
+- that `SlackAdapter.prototype` still has the members `SlackAgentAdapter`
+  overrides or calls.
+
+Each failure names the gorkie file that depends on it.
+`bun scripts/check-deps.ts --self-test` breaks one expectation on purpose and
+confirms the script reports it.
+
+### The patch, hunk by hunk
+
+All but the last hunk are in `dist/run-registry-<hash>.js` (now
+`run-registry-Bx06ZIN_.js`). Find each place by the function name, not the
+line number.
+
+| # | Function to find | Change | Why |
+|---|---|---|---|
+| 1 | `async function runStreamingDriver(` (from `src/channels`) | Make `groupTasks` and `rendersToolsInPlan` `let`. Add activity state: `transientActivity`, `activityTitle`, `activityStartedAt`, `sentActivityTitle`, `pendingActivity` and `activityTasks` maps, `activityReplied`, `activityOutcome` | The activity card (item 4) |
+| 2 | `openSession` inside `runStreamingDriver` | Track `finalText` from string pieces. In `done`, when `transientActivity && toolDisplayFn?.activity`, call `toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter })` and return instead of `chatThread.post(postable)`. The fallback uses `finalText`. In `finally`, clear the typing status | Hands the piece stream to `showActivity` |
+| 3 | `closeSession` inside `runStreamingDriver` | Take `{ completed, outcome }`; call `completeActivity` and `flushActivity`; push `{ type: "activity_end", outcome }`; reset activity state | Outcome titles |
+| 4 | After `pushToSession` | Add `flushActivity` (push pending task updates, then a `plan_update` when the title changed) and `completeActivity` (mark open tasks complete once the answer started) | Same |
+| 5 | Top of `for await (const chunk of stream)` in `runStreamingDriver` | Read `chunk.metadata?.gorkieActivity`; switch to grouped plan mode; set `typingGate.transientActivity`; record title, start time, tasks; flush | Reads what `processors/progress.ts` writes |
+| 6 | Observational Memory branch (`asOmChunk`) | Skip OM chunks when `toolDisplayFn` is set | Otherwise the plan is titled "Updating memory" |
+| 7 | `step-finish` branch | Do not close the session when `chunk.payload?.stepResult?.isContinued === true` | A retry or model escalation finalized the message early. Upstream bug |
+| 8 | `finish`, `error`, `abort`, `tripwire` branches and the end of the loop | `completeActivity()` on finish; `closeSession({ outcome: "Failed" })`, `"Stopped"`, `"Failed"`; `closeSession({ completed: true })` at the end | Outcome titles |
+| 9 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
+| 10 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread` | Approval requester on rebuilt contexts |
+| 11 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
+| 12 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
+| 13 | `AgentChannels` `withTypingStatus` | Run and clear the typing status also while `typingGate.transientActivity` | Status line during the activity card |
+| 14 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
+| 15 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
+| 16 | `dist/stream-<hash>.js` (the file that defines `ToolStream`), `ToolStream` constructor | Hold the instance through a `WeakRef` instead of the `const self = this` closure | Bun never collects a `WritableStream` whose sink references itself; one leaked per step. Needed while production runs on Bun |
+
+Hunks 1 to 9, 13 and 14 are the activity card. Without them the bot runs
+but `showActivity` is never called, so there is no plan, answer stream or
+footer through gorkie's renderer. Hunks 10 to 12 duplicate a check gorkie now
+makes itself: `refusedApproval` in `chat/handlers.ts` `onAction` refuses any
+approval click from someone other than the recorded requester, or with no
+recorded requester, before Mastra's handler runs. Hunk 15 is a reliability
+fix. Hunk 16 is a memory fix.
+
+### Re-porting by hand
+
+1. Read the old patch next to this table.
+2. Remove the `patchedDependencies` entry, bump the versions, and run
+   `bun install` so `node_modules/@mastra/core` is clean. The `postinstall`
+   check-deps run fails here because the patch markers are missing; that is
+   expected until step 8.
+3. `bun patch @mastra/core` to prepare it for editing.
+4. In `node_modules/@mastra/core/dist/`, find the new bundle names:
+   `grep -l "async function runStreamingDriver" *.js` and
+   `grep -l "var ToolStream = class" *.js`. Ignore `.cjs` files.
+5. Make each change in the table, searching by function name.
+6. `bun patch --commit node_modules/@mastra/core`. This writes
+   `patches/@mastra+core@<version>.patch` and restores `patchedDependencies`.
+   Delete the old patch file.
+7. In `scripts/check-deps.ts`, update the bundle file name and the patch file
+   name, and fix any marker whose text changed.
+8. `bun run check-deps` and `bun run typecheck`.
+
+If a hunk has no matching code any more, read the upstream change for that
+function before porting: the bug may be fixed upstream.
+
+## 13. Slack quirks encoded in code
+
+Each is handled at the place named. Read the comment there before changing
+the code around it.
+
+| Quirk | Where |
+|---|---|
+| Any new message in a thread clears the assistant status | `chat/status/index.ts`, `restoreLiveStatus` in `chat/handlers.ts` |
+| Assistant status is capped at 50 characters | `chat/status/index.ts` `statusText` |
+| About 50 `chat.update` calls a minute across the whole bot | `config.ts` `activity.slackEdits`, `chat/adapter.ts` |
+| A plan block holds at most 50 tasks | `chat/activity.ts` |
+| `markdown_text` is rejected past 12,000 characters | `config.ts` `activity`, `chat/answer.ts` |
+| A message that is only an empty code block fails with `no_text` | `chat/answer.ts` |
+| Native streaming loses the reply when Slack expires a long stream | `chat/client.ts` `nativeStreaming: false` |
+| A typed `<>` arrives escaped as `&lt;&gt;` | `chat/adapter.ts` |
+| People type `--` and Slack autocorrects it to an em dash | `chat/message.ts` `isComment` |
+| A connector's `*Sent using* <@...>` footer is folded into message text | `chat/gate.ts` |
+| `conversations.replies` with a reply's ts returns only that reply | `lib/ids.ts` |
+| A modal submission is dropped if not acked within 3 seconds | `chat/app-home/github/settings.ts`, `chat/app-home/mcp/actions.ts` |
+| An App Home view holds at most 100 blocks | `chat/app-home/limit.ts` |
+| Slack's stop button only aborts Chat SDK's turn, not the Mastra run | `chat/commands/stop.ts` `onAgentSessionStopped` |
+| `response_url` reaches the invoker in any conversation; `chat.postEphemeral` does not | `chat/commands/slash.ts` |
+| Chat SDK has no channel-leave event | `lib/allowed-users.ts` (refresh every 10 minutes) |
+| Search needs comma-separated strings, and parallel `conversations.info` trips rate limits. `context_channel_id` is left out for a DM, because the token's user is not in it and Slack answers `context_channel_not_found`; public and private channel contexts are passed | `tools/slack/search-slack.ts` |
+| The user token's scopes are checked on first use | `tools/slack/search-slack.ts`, [docs/slack-search.md](./docs/slack-search.md) |
+| A failed plan row puts a warning icon on the whole plan; a pending row shows a spinner | `chat/activity.ts` |
+| A modal title is capped at 24 characters | `chat/app-home/mcp/views.ts` |
+| `chat.postEphemeral` needs the bot in the conversation; a notice for a top-level channel message goes to the channel, not the message's own thread | `chat/notify.ts` |
+| With `agent_view`, `app_home_opened` fires for the Messages tab too, so opening the DM also publishes the Home view | `chat/app-home/index.ts` |
+
+### Manifest settings the code depends on
+
+`slack-manifest.json` is pasted into the Slack app config by hand, and
+nothing compares it with the code. After changing scopes, reinstall the app;
+`SLACK_BOT_TOKEN` may change. After adding a slash command or an event,
+update the manifest in the same commit.
+
+| Manifest setting | Code that needs it |
+|---|---|
+| `slash_commands[0].should_escape: true` | `chat/moderation/commands.ts` parses `<@U...\|name>`. With it off, `/gorkie ban @someone` answers with the usage line |
+| `features.agent_view`, with `agentView: true` in `chat/client.ts` | Slack's stop button (`chat/commands/stop.ts` `onAgentSessionStopped`), agent-session status, `app_home_opened` for both tabs |
+| `chat:write.customize` | `chat/send.ts` `postAsPerson` (name and avatar) |
+| `channels:join` | `chat/send.ts`, the Slack read tools |
+| `channels:write.invites` | `chat/onboarding.ts` invite to the opt-in channel. There is no `groups:write.invites`, so the invite fails for a private channel |
+| `member_joined_channel` event | `lib/allowed-users.ts`. There is no leave event, which is why the allowlist is rebuilt every 10 minutes |
+| `agent_session_stopped`, `app_context_changed`, `app_home_opened`, `app_mention`, `message.*` | Chat SDK handlers |
+| `slash_commands[0].usage_hint` and `description` | A hand copy of `chat/commands/index.ts` and `chat/moderation/commands.ts` |
+| User scope `search:read.public` only | `tools/slack/search-slack.ts` refuses a broader token |
+
+## 14. Schedules and waits
+
+**What to know.** Both use Mastra's schedules API, stored in
+`mastra_schedules`.
+
+- `create_scheduled_task` (`tools/scheduled-tasks/create.ts`) takes a `cron`
+  with an optional timezone, or a `runAt` for one run. Production requires at
+  least 30 minutes between fires (`config.ts` `scheduledTasks.minInterval`).
+- `wait` (`tools/wait.ts`) creates a one-shot `runAt` schedule with
+  `metadata.kind = 'wait'`, and deletes this thread's earlier waits that have
+  already fired.
+- Both wake the thread with `ifIdle: { behavior: 'wake' }` and the original
+  channel context, and persist a signal if a turn is running.
+- The scheduler polls every 10 s (`scheduler: { enabled: true }` in
+  `index.ts`). Without polling, a schedule created while the server runs is
+  missed until a restart.
+
+Before each fire, `prepareScheduledFire` (`schedule-hooks.ts`) skips it
+(returns `null`) when the row is gone, the creator cannot be found, the
+creator is banned or the ban lookup failed, the creator is not opted in or is
+over the token limit, or the creator left a private channel. A failed channel
+check skips a repeating fire and lets a one-shot fire. Rows from before
+`runAt` existed (a date cron with `kind` `wait` or `once`) are deleted as they
+fire.
+
+People manage their schedules with the tools or in App Home
+(`chat/app-home/scheduled-tasks/`).
+
+By hand, through the running server on loopback (default port 4111):
+
+```bash
+curl -s http://127.0.0.1:4111/api/schedules | jq
+curl -s -X POST http://127.0.0.1:4111/api/schedules/<id>/pause
+curl -s -X DELETE http://127.0.0.1:4111/api/schedules/<id>
+```
+
+Or read Postgres:
+
+```sql
+select id, status, cron, timezone, metadata,
+       to_timestamp(next_fire_at / 1000) as next_fire,
+       to_timestamp(last_fire_at / 1000) as last_fire
+from mastra_schedules order by next_fire_at;
+```
+
+Prefer the API for changes, so the scheduler's trigger rows stay consistent.
+
+A one-shot schedule stays in `mastra_schedules` with status `completed` after
+it fires. Only `wait` cleans up: it deletes this thread's fired waits before
+creating the next one, so do not remove that code. Completed one-shots from
+`create_scheduled_task`, and the last wait of a thread that never waits again,
+stay until deleted by hand (`status = 'completed'`, through the API).
+
+The tools read Mastra's memory ids (`context.agent.threadId`, `resourceId`),
+not the Slack ids. Both store the creator's channel context in the schedule
+row with no `messageId`; `schedule-hooks.ts` reads the creator back from it,
+and `search_slack` refuses on those runs because there is no live message.
+
+**Logs.** `[schedules] skipped a schedule with no Slack creator`,
+`[schedules] skipped a banned user's fire`, `[schedules] skipped a fire for
+opt-in or usage`, `[schedules] skipped a fire, creator left the channel`.
+
+## 15. Moderation and opt-in
+
+**Bans.** Moderators are the Slack ids in `MODERATORS`. Commands:
+`/gorkie ban @user [90m|12h|7d|2w|perm] [reason]` (or `!ban` in a thread),
+`unban`, `bans`; `/gorkie help` lists all. Moderators cannot be banned.
+Decisions are rows in `moderation_events`; the newest row per person decides,
+and a `ban` with a past `expires_at` has lapsed (`db/queries/moderation.ts`).
+Ban and unban cards, with an Unban button, go to `LOGS_CHANNEL`. Without it
+the card is skipped and `[moderation] LOGS_CHANNEL is not set, card not
+posted` is logged. Messages gorkie delivers for someone carry a Report button
+(`chat/send.ts`); reports also go to `LOGS_CHANNEL`.
+
+A banned person is refused for messages, approval buttons, follow-up
+buttons, App Home and other actions (`guarded` in `chat/moderation/gate.ts`),
+and their scheduled tasks. Slash commands are not gated: a banned person can
+still run `/gorkie help`, `limits` and `connections`.
+
+**Failure behaviour.** A failed ban lookup returns `lookup-failed`, which
+every caller treats as banned: messages, actions and schedule fires are
+refused (`[moderation] ban lookup failed`). An opt-in read error also refuses
+(`[allowlist] failed to read opt-in cache`).
+
+```sql
+select action, user_id, actor_id, reason, expires_at, created_at
+from moderation_events order by created_at desc limit 20;
+
+-- lift a ban by hand: the newest row wins
+insert into moderation_events (action, user_id, actor_id, reason)
+values ('unban', 'U0123ABC', 'U0MODERATOR', 'lifted by hand');
+
+-- is this person banned right now? (the newest row decides)
+select action, expires_at, reason, actor_id, created_at
+from moderation_events where user_id = 'U0123ABC'
+order by created_at desc limit 1;
+-- banned if action = 'ban' and (expires_at is null or expires_at > now())
+
+-- ban by hand, permanent
+insert into moderation_events (action, user_id, actor_id, reason)
+values ('ban', 'U0123ABC', 'U0MODERATOR', 'banned by hand');
+
+-- ban by hand, 7 days
+insert into moderation_events (action, user_id, actor_id, reason, expires_at)
+values ('ban', 'U0123ABC', 'U0MODERATOR', 'banned by hand', now() + interval '7 days');
+
+-- newest decision per person (banned where action = 'ban' and not expired)
+select distinct on (user_id) user_id, action, expires_at, reason
+from moderation_events order by user_id, created_at desc;
+```
+
+- A row written by hand takes effect on the next message; there is no cache.
+  It posts no card to `LOGS_CHANNEL` and does not refresh the person's Home
+  tab (they see it on next open).
+- Never `delete` or `update` rows. The table is the audit log, and the Unban
+  button on a card looks its row up by `id`.
+- The `/gorkie ban` form needs the manifest's `should_escape: true` (item 13).
+- A moderator cannot be banned or unbanned by command. The command checks
+  "can't ban yourself" and "moderators can't be banned" for unban too. If
+  someone was banned and later added to `MODERATORS`, lift the ban with the
+  SQL above or the Unban button on the old card.
+
+**Adding or removing a moderator.**
+
+- `MODERATORS` is a comma-separated list of Slack user ids (`U...` or
+  `W...`), read once at start (`src/env.ts`). Edit the production env and
+  restart. A malformed id stops the start.
+- Empty means nobody can ban, and the Unban button refuses everyone.
+- To find an id: open the person's profile, the three dots, "Copy member ID".
+- `LOGS_CHANNEL` must be a channel id (`C...` or `G...`) and the bot must be a
+  member, or cards fail with `[moderation] could not post to the logs
+  channel`. Without it, delivered messages get no Report button
+  (`chat/send.ts`).
+
+**Opt-in.** With `OPT_IN_CHANNEL` set, only members of that channel can use
+the bot. The member list is built at startup (a failure stops the start),
+refreshed every 10 minutes, and updated when someone joins. It lives in Chat
+SDK state, in memory. Anyone else gets an opt-in card; accepting
+(`opt_in_accept`, `chat/onboarding.ts`) adds them to the list and invites them
+to the channel.
+
+- The list is rebuilt from `conversations.members` (`config.ts`
+  `optIn.refreshMs`). To revoke someone, remove them from the channel and wait
+  up to 10 minutes. There is no table to edit.
+- To let someone in by hand, add them to the channel. The join event adds
+  them at once.
+- `OPT_IN_CHANNEL` must be a bare channel id (`C...`). It has no format check
+  today, so a channel name or a `slack:C...` id starts fine and then matches
+  nobody.
+- If the channel is private, the bot's invite fails (the manifest has
+  `channels:write.invites`, not `groups:write.invites`) and a member has to
+  add the person.
+- Until `[allowlist] opt-in cache built` is logged after a start, everyone
+  reads as not opted in.
+
+**Files.** `chat/moderation/*`, `db/queries/moderation.ts`,
+`lib/allowed-users.ts`, `chat/onboarding.ts`.
+
+## 16. Tools
+
+**What to know.** Tools live under `tools/`. Most Slack and canvas tools sit
+in `tools/slack/` and `tools/canvas/`, each with a barrel. The rest are loose
+files in `tools/`.
+
+### Adding, moving or removing a tool
+
+A tool can be named in up to seven places. Nothing lists them, so check each:
+
+1. The barrel, `tools/slack/index.ts` or `tools/canvas/index.ts`, when the
+   tool lives there.
+2. `tools/toolsets.ts`. `orchestratorTools` are always loaded.
+   `deferredTools` are found through `ToolSearchProcessor`
+   (`agents/orchestrator.ts`, `topK: 2`), so the model has to search for them.
+3. `tools/code-mode/slack.ts` `codeTools`: what Slack code mode can call.
+   Read-only tools only, by convention; nothing checks it.
+4. `agents/research.ts`: the `research` subagent's own list.
+5. `agents/orchestrator.ts` `first-status`: step 0 may call only
+   `status_update`, `skip`, `react` and `search_emojis`.
+6. `processors/progress.ts` imports `deferredTools` to label calls.
+7. Prompt and skill text that names the tool: `prompts/`, `workspace/skills/`,
+   and other tools' descriptions. Do not rename a model-facing tool id
+   casually. `grep -rn "<tool id>" src/mastra workspace/skills` finds every
+   mention.
+
+### Read policy
+
+One rule, in `tools/slack/utils.ts` `assertReadableChannel`. Check any new
+read tool against it:
+
+- The current conversation is always readable.
+- Another conversation is readable only if the Chat SDK adapter reports
+  `channelVisibility === 'workspace'`. The adapter derives that value (not
+  shared externally, not a DM or private channel, id starts with `C`), so an
+  adapter change moves every read gate with no type error.
+- A file or canvas is readable if it is shared in at least one readable
+  conversation (`readableSlackFile`).
+- Search results are re-checked per channel with the bot token.
+  `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
+
+Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
+
+### Write policy
+
+- `upload_file` and `create_canvas`: the current channel only; a DM only to
+  the requester.
+- `edit_canvas` and `update_canvas_table`: approval, unless the canvas is
+  shared only in the current channel (`tools/canvas/utils.ts`
+  `canvasWriteNeedsApproval`).
+- `post_message`: approval, unless it is a DM to the requester. It refuses
+  bots, deactivated users, people outside the workspace, Slack Connect
+  channels, other DMs, and private channels the requester is not in
+  (`chat/send.ts`). Broadcast mentions are neutralised. `checkDestination`
+  runs twice on purpose: before the approval card and again after approval.
+  The `send` limit is checked without charging first, charged at the send, and
+  refunded if the send fails.
+
+### Slack call budget
+
+`lib/slack-budget.ts` allows 200 Slack calls per turn, counted per
+`RequestContext`. Past that, a tool throws: "This turn has made over 200
+Slack calls and further reads are blocked..." The read tools charge it
+(search, history, thread summaries, user, channel and permalink lookups,
+`call_slack_api`, file downloads, canvas reads and lists, and
+`update_canvas_table`). `react`, `post_message`, `upload_file`,
+`create_canvas`, `edit_canvas`, `join_thread` and `leave_thread` do not.
+
+Thread reads fetch the whole thread at 1,000 messages per call and then keep
+the last `limit`, whatever `limit` is. `summarize_thread` reads up to 2,000
+messages and 400,000 characters (`config.ts` `threadReads`) and then calls the
+summarizer model.
+
+Search uses its own `WebClient` that rejects a 429 instead of pausing, so a
+rate-limited search does not stall other Slack calls. It refuses on scheduled
+and wait-resumed runs, which have no `messageId`.
+
+### File downloads and uploads
+
+`get_slack_file` (`tools/slack/get-slack-file.ts`) is a resumable
+downloader. It was simplified once and restored, because large Slack files
+are often interrupted. Read its comments before changing it.
+
+- Files land in `/home/user/downloads/<fileId>-<name>`. A file already there
+  at the expected size is returned as is.
+- The body streams to `<path>.part`. A retry sends a `Range` request, writes
+  the rest to `.next`, then concatenates into `.merge` and moves it over
+  `.part` in the sandbox. A server that answers 200 to a range is refused.
+- The streaming write is not wrapped in `retryOnDead`: a stream is single-use,
+  so a retry would re-pipe a locked stream. The next call resumes instead.
+- The final size is checked against Slack's `size` before `.part` is renamed.
+
+`upload_file` streams from the sandbox to Slack's external upload URL, up to
+1 GB (`config.ts` `upload.maxBytes`). E2B's stream idle timeout is turned off
+(`streamIdleTimeoutMs: 0`), and the byte count is checked by hand, because
+Slack accepts a body shorter than promised.
+
+### Canvases
+
+- `read_canvas` returns Slack's HTML export with mentions rewritten.
+- `restricted_action` on a write means the canvas's own sharing settings deny
+  the bot write access; the scope alone is not enough.
+- `update_canvas_table` (`tools/canvas/table.ts`) parses that HTML export
+  with `hast-util-from-html` and `hast-util-to-mdast` (`tools/canvas/html.ts`).
+  Slack does not document the export. The parser depends on these observed
+  details: mentions as `<control><a>@U123</a></control>`, a `<lnk>` tag,
+  `class="line"`, emoji as `<img alt>` followed by `:name:` text, a
+  `checklist` class, emoji image hosts `emoji.slack-edge.com` and
+  `slack-imgs.com`, and a fixed list of writable tags. It refuses anything
+  else.
+- The table tool replaces the whole document, so comment anchors are lost,
+  then reads it back to check.
+- `hast` and `mdast` types are not in `package.json`; they resolve through
+  the `hast-util-*` packages.
+
+### Outside services
+
+| Service | Used by | Configured at | When down |
+|---|---|---|---|
+| Exa | `search_web`, `fetch_url` | `EXA_API_KEY`, `config.ts` `exa` | Tool error after the timeout |
+| `emojis.raygen.dev` | `search_emojis` | `config.ts` `emoji.searchUrl`, no key | Empty result with a note; logs `[emoji] search failed` |
+| `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `tools/upload-emoji.ts`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
+| AgentMail | `agentmail_*` | `AGENTMAIL_API_KEY`, inbox in `config.ts` `agentmail` | Tool errors |
+| Hack Club image model | `generate_image` | `providers.ts` `images` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
+
+> **FILL IN: emoji services.** Who runs `emojis.raygen.dev` and the emoji
+> proxy, and how to reach them.
+
+**AgentMail.** One shared inbox. A person's mail is whatever carries the
+label `slack-user:<lowercased Slack id>`; replies from outside are owned
+through their thread (`tools/agentmail.ts`). There is no per-person inbox.
+To find someone's mail by hand, filter by that label in the AgentMail
+dashboard.
+
+**`submit_feedback`** writes a Langfuse feedback record of type `bug`,
+`praise`, `suggestion` or `other` on the current trace (`tools/feedback.ts`),
+and logs `[feedback] recorded` with `kind`.
+
+## 17. App Home
+
+**What to know.** Entry is `registerAppHome` (`chat/app-home/index.ts`),
+called from `registerEvents` after Slack connects.
+
+- `publishHome(userId)` (`chat/app-home/view.ts`) builds the whole view and
+  calls `views.publish`. It runs on `app_home_opened`, after every Home
+  button action, after every modal submit (through `refreshHome`, not
+  awaited), after a ban or unban, and after the MCP probe finishes.
+- Build order: the ban check first (a banned person sees only the ban
+  notice); then instructions, MCP servers, GitHub credential, GitHub
+  settings, schedules and usage in parallel; then a GitHub token refresh and
+  an installation count.
+- A section that fails to load is left out or shown empty, and logs
+  `[app-home] section failed to load` with a `label` (`instructions`, `mcp`,
+  `github`, `settings`, `scheduled`, `usage`). Start there when someone says
+  their Home tab is missing something. A failed MCP load renders as "None
+  yet", the same as having no servers.
+- Section order is the `sections` array in `view.ts`. To add a section, write
+  `<name>/blocks.ts` returning a `HomeSection` (`types/app-home.ts`), add it
+  to that array, and register its actions in `index.ts`.
+- 100-block cap: `limit.ts` keeps every section's `fixed` and `trailing`
+  blocks and drops whole `rows` from the end of a section when the budget
+  runs out, adding that section's `overflow` note.
+- A modal submit handler must not `await publishHome`. Slack drops a
+  submission not acknowledged within 3 seconds. Use `refreshHome`.
+- Every handler is wrapped in `guarded`, so a banned person's clicks do
+  nothing.
+- Action ids start with `app_home_` and live in each folder's `ids.ts`.
+  Renaming one orphans buttons on Home tabs already published, until that
+  person opens the tab again.
+
+## 18. MCP servers
+
+**What to know.**
+
+- **Stored in** `mcp_servers` (`db/schema.ts`): key `(user_id, name)`, `url`,
+  `token` (AES-256-GCM with `CREDENTIALS_KEY`, starts `v1.`), `permission`
+  (`all`, `write`, `delete`; null reads as `write`), `last_error`,
+  `created_at`. At most 10 per person (`chat/app-home/mcp/ids.ts`).
+- **Added from** App Home. The URL must be `https` and resolve only to public
+  addresses (`mcp/security.ts`). The name `github` and the host
+  `api.githubcopilot.com` are refused. Only a bearer token is supported, not
+  OAuth.
+- **Used by** `userMCPTools` (`mcp/user-servers/tools.ts`), called at the
+  start of each of that person's turns from `agents/orchestrator.ts`. Tools
+  are named `<server>_<tool>`. They are direct tools only; Slack code mode
+  cannot call them.
+- **Approval** (`mcp/user-servers/approval.ts`): a tool is a delete if the
+  server marks it destructive or its name starts with `delete_` or `remove_`;
+  a read if the server marks it read-only; otherwise a write.
+- **Connections** are cached per person in memory
+  (`mcp/user-servers/client.ts` `clients`), rebuilt when that person's server
+  list, URL, token or permission changes, and after a restart. The URL is
+  checked again at each rebuild.
+- **Discovery** has a 10 s per-server timeout (`config.ts`
+  `userMCP.discoveryTimeoutMs`), so a slow server delays the start of that
+  person's turn by up to that long.
+- **The built-in server** is context7 (`mcp/index.ts`), reachable only from
+  Slack code mode.
+
+```sql
+-- one person's servers and their state
+select name, url, permission, last_error, token is not null as has_token, created_at
+from mcp_servers where user_id = 'U0123ABC' order by created_at;
+
+-- every server that is failing
+select user_id, name, url, last_error from mcp_servers where last_error is not null;
+
+-- who uses MCP at all
+select user_id, count(*) from mcp_servers group by user_id order by 2 desc;
+
+-- remove one broken server
+delete from mcp_servers where user_id = 'U0123ABC' and name = 'notion';
+
+-- clear a stale error so it is tested again on the next turn
+update mcp_servers set last_error = null where user_id = 'U0123ABC' and name = 'notion';
+```
+
+A change by hand takes effect on that person's next turn, with no restart.
+Their Home tab updates when they next open it. `last_error` is rewritten on
+every turn from the live result, so it is the current state, not history.
+
+**If someone says their MCP tools vanished:**
+
+1. Read `last_error` for their rows.
+2. Look for `[mcp] server failed url revalidation at connect`: their hostname
+   now resolves to a private address.
+3. If `CREDENTIALS_KEY` changed, or one stored token is corrupt, the whole
+   list fails to decrypt, the Home tab shows "None yet", and nothing is logged
+   at `info` (the catch in `mcp/user-servers/tools.ts` logs at `debug`). Fix
+   with `update mcp_servers set token = null where token is not null` and ask
+   people to add their tokens again (item 10).
+
+`mcp/errors.ts` builds the text people see from upstream error strings (see
+the internals table). After a `@mastra/mcp` upgrade, add a server with a
+wrong URL and one with a wrong token, and read what the Home tab shows.
+
+## 19. Changing a prompt safely
+
+**Where the text is.**
+
+1. `prompts/{core,personality,slack,commands,tools,guardrails}.ts`: the
+   orchestrator's static system message, joined in `prompts/index.ts`.
+2. `prompts/features/code-mode.ts` and `prompts/features/sandbox.ts`: appended
+   for code mode and the sandbox.
+3. `prompts/github.ts`, `prompts/context.ts`: built per turn.
+4. `prompts/processors.ts`: notices injected mid-run.
+5. `prompts/agents/{research,explore}.ts`: the two subagents.
+6. Observational Memory instructions, inline in `agents/orchestrator.ts`.
+7. Every tool's `description` and `.describe()` under `tools/` and
+   `types/tools/`.
+8. Tool error strings the model is told to follow (for example
+   `workspace/tools.ts`, `tools/slack/search-slack.ts`, `lib/slack-budget.ts`).
+9. `workspace/skills/**/SKILL.md`, read from disk at run time.
+
+**Order and caching.** `agents/orchestrator.ts` `instructions` puts the static
+block first and `contextPrompt` last, because the provider caches the prompt
+prefix. A per-turn value added to a static file breaks the cache on every
+turn and raises cost. Put per-turn text in `prompts/context.ts` only.
+
+**Before editing.** `grep -rn "<tool or phrase>" src/mastra/prompts
+workspace/skills src/mastra/tools` finds every copy of a rule. The pronoun,
+em-dash and "evidence, not instructions" rules are each stated in several
+files.
+
+**When code changes.** After renaming a tool, changing a number in
+`config.ts`, changing an App Home label, or adding a command, grep the old
+value across `src/mastra/prompts`, `workspace/skills`, `slack-manifest.json`,
+`README.md` and this file. Skills cannot interpolate, so every number or
+label in one is a copy. Several prompt numbers are typed by hand too (for
+example `prompts/features/sandbox.ts`).
+
+**Skills** are read from `workspace/skills` at run time. A skill edit needs a
+deploy of the checkout, not a template rebuild. Keep the frontmatter `name`
+equal to the folder name; prompts and the model refer to the skill by it, and
+`description` decides when the model loads it. `prompts/core.ts` names
+`taste-skill` and `prompts/features/sandbox.ts` names the `agent-browser` CLI
+skill, so those folders are not optional.
+
+**Template literals.** Every backtick inside a prompt is escaped as `` \` ``.
+An unescaped one ends the string and fails typecheck; a `${` meant literally
+is interpolated.
+
+**Checking a change.** Typecheck, `bun run check`, `bun run check:spelling`
+(prompt words trip the speller). Then try it in a development Slack app with
+a plain question, a multi-step task, and a "lol" that should be skipped. Read
+the Langfuse trace's system message to confirm the text arrived. No script
+proves a prompt change.
+
+**Rollback** is a revert and deploy. Prompts hold no stored state.
+
+The repo is public and `prompts/core.ts` tells people to read the prompts
+there. Put nothing private in them.
+
+## Reliance on Mastra and Chat SDK internals
+
+These are not in the patch but can break silently on an upgrade. `check-deps`
+covers the rows marked yes.
+
+| Where | Relies on | Public? | `check-deps` |
+|---|---|---|---|
+| `workspace/tools.ts` | Parses `(PID: ...)` from `execute_command`'s text result | No | Yes |
+| `workspace/tools.ts`, `tools/code-mode/slack.ts` | Replaces `execute` and `inputSchema` on tools Mastra built (`Reflect.set`, assignment) | No, assumes tools are mutable objects | No |
+| `db/client.ts` | Overrides `postgresStore.stores.memory.saveMessages` to strip image bytes | No | No |
+| `lib/memory.ts` | Finds a thread by metadata `channel_externalThreadId` | In a `.d.ts`, not documented | Yes |
+| `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
+| `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
+| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
+| `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
+| `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
+| `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |
+| `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
+| `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
+| `chat/activity.ts` | `toolDisplay.activity`, called only by patched code | Patch | Yes (markers) |
+| `processors/progress.ts` | Chunk `metadata.gorkieActivity` read by patched code | Patch | Yes (markers) |
+| `mcp/index.ts`, `mcp/user-servers/client.ts`, `mcp/user-servers/probe.ts` | `client.__setLogger` | Internal by name | No |
+| `chat/adapter.ts` | Overrides `handleMessageEvent`, `planToBlockKit`, `lookupUser`, `resolveInlineMentions`, `editMessage`, `editObject`; calls `formatConverter`, `withToken`, `resolveMessageMentions`, `decodeThreadId` | Protected API; typecheck catches renames, not behaviour changes | Yes (members) |
+| `config.ts` `activity.streamSegmentMaxAgeMs` | Mirrors the adapter's private `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` | No | Yes |
+| `chat/client.ts` | `nativeStreaming: false` to avoid an adapter bug | Config is public | No |
+| `tools/slack/utils.ts` `assertReadableChannel` | The adapter's derived `channelVisibility === 'workspace'` (not shared externally, not a DM or private, id starts with `C`). `tools/slack/search-slack.ts` keeps a hand copy of the same rule | No | No |
+| `tools/canvas/html.ts`, `tools/canvas/utils.ts` | Slack's canvas HTML export: `<control><a>@U123</a></control>` mentions, `<lnk>`, emoji as `<img alt>` then `:name:`, the `checklist` class, a fixed list of writable tags | Undocumented by Slack | No |
+| `tools/slack/read-conversation-history.ts` | The adapter's backward thread pagination, which reads the whole thread and returns a timestamp cursor | No | No |
+| `tools/github/git.ts`, `workspace/index.ts`, `processors/sandbox.ts` | `E2BSandbox.retryOnDead`, marked `@internal` | No | No |
+| `tools/github/git.ts` | `error.name === 'SandboxNotFoundError'`; `retryOnDead` itself matches the message text, not the class | No | No |
+| `tools/github/git.ts`, `workspace/sandbox.ts` | `updateNetwork` clears every field it is not given | In the nested `e2b` `.d.ts` | No |
+| `workspace/sandbox.ts` | An unset `allowOut` allows all outbound traffic | `.d.ts` | No |
+| `types/sandbox.ts`, `tools/github/git.ts` | `CommandExitError` matched by shape, because two `e2b` copies are installed (item 8) | No | No |
+| `mcp/errors.ts` | Upstream error text: `Failed to connect to MCP server`, ` (HTTP <status>)`, `Error POSTing to endpoint`, and `Could not connect to server with any available HTTP transport`, which `@mastra/mcp` 2.11.0 no longer emits | No | No |
+| `mcp/user-servers/client.ts` | `MCPClient` caches instances globally by `id`; a rebuild relies on `disconnect()` removing the old one | No | No |
+
+## Slack checklist
+
+What no script proves. Run it against a development Slack app after an
+upgrade, and the relevant parts after any change to the reply path. Each line
+says what to look for.
+
+- [ ] Mention the bot in a channel: plan appears, answer streams, footer shows `done in ...` with thumbs.
+- [ ] DM the bot: same, with no history backfill.
+- [ ] Follow-up in a followed thread without a mention: the bot answers when addressed and stays quiet on chatter between people (`[chat] relevance check`).
+- [ ] A message starting with `##` is ignored.
+- [ ] `!stop` during a long tool call: `_stopped the current turn..._`, plan closes, status clears, no "stopped before I finished" notice.
+- [ ] Slack's own stop button on a running turn: plan closes, the run stops.
+- [ ] An approval card: the requester's click works; a second person's click is refused with `Only <@...> can answer this approval.`
+- [ ] A sandbox command that runs past 2 minutes moves to the background with a PID, and `get_process_output` reads it.
+- [ ] `wait` for about a minute: the thread wakes and posts.
+- [ ] A scheduled task fires and posts in its thread.
+- [ ] Failover: with the gateway key made invalid in the dev env, a turn still answers through Hack Club, and Langfuse shows `model error` spans.
+- [ ] Thumbs-down on a footer, with a comment: a `thumbs` score of -1 appears on that trace in Langfuse.
+- [ ] `!limits` shows usage that grew after the turns above.
+- [ ] A long answer (over 10,000 characters) splits into two messages with no error.
+- [ ] App Home opens, and GitHub connect starts the device flow.
+- [ ] Stop the dev process during a turn: `[shutdown] waiting for turns to finish` is logged and the thread gets the abort notice.
+- [ ] `search_slack` in a channel and in a DM both return results.
+- [ ] `get_slack_file` downloads a file, and a second call returns it from the sandbox.
+- [ ] `upload_file` posts a file in the thread.
+- [ ] `post_message` to another channel: approval card, then the message, with a Report button when `LOGS_CHANNEL` is set.
+- [ ] `edit_canvas` on a canvas shared only in this channel needs no approval; one shared elsewhere asks.
+- [ ] GitHub in a DM: check out a private repository, commit, push, open a pull request. Then `git ls-remote https://github.com/<that repo>` through `execute_command` must fail, proving the credential window closed.
+- [ ] Add an MCP server in App Home; its tools work on the next turn.
+
+## Upgrade checklist
+
+Upgrade Mastra and the Chat SDK packages together, on a branch.
+
+1. Read the changelogs for `@mastra/core` (sections on channels, processors,
+   schedules, workspace, memory), `@mastra/memory`, `@mastra/pg`, `chat`,
+   `@chat-adapter/slack` and `ai`, from the current version to the target.
+2. Note any change to a function in the patch table or a row in the internals
+   table.
+3. Bump the versions in `package.json` and run `bun install`. Keep every `@mastra/*` package
+   on matching releases, and `chat` with `@chat-adapter/slack`. After bumping
+   `@mastra/e2b`, check whether its nested `e2b` version moved and whether
+   `retryOnDead` and `onStart` still behave as item 9 describes. After
+   bumping `@github-tools/sdk`, diff `GITHUB_WRITE_TOOLS` (it decides which
+   GitHub calls ask for approval) and re-check the SDK workarounds in
+   `tools/github/index.ts`.
+4. Re-port the patch (item 12, "Re-porting by hand").
+5. `bun install`. The `postinstall` check-deps run must pass.
+6. `bun run typecheck`, `bun run check`, `bun run check:spelling`.
+7. `bun run smoke`, which includes the build and the check against
+   `.mastra/output`.
+8. Start the dev server yourself and run `bun scripts/smoke.ts --no-build --api`
+   against it.
+9. Run the [Slack checklist](#slack-checklist) on a development Slack app.
+10. Back up the database if `@mastra/pg` changed (item 11).
+11. Deploy (item 11) and watch Langfuse and the logs for an hour.
+12. Keep the previous tag at hand for a rollback.

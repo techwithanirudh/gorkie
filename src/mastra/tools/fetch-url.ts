@@ -52,7 +52,7 @@ Each call uses one of the person's web lookups, the same limit as search_web.`,
     ).results;
     if (!result?.text) {
       throw new Error(
-        `Could not fetch content from ${url}. This says nothing about what the page contains: it may block crawlers or need a browser.`
+        `Could not fetch content from ${url}. This says nothing about what the page contains: the extractor returns nothing for JSON APIs, raw files and many script-rendered pages. Get it with curl through execute_command in the sandbox instead (pipe JSON to jq), or use a browser for pages that need one.`
       );
     }
     return {

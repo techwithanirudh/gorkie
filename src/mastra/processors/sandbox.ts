@@ -4,7 +4,7 @@ import type {
 } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import { getMastra } from '../chat/instance';
-import { sandbox as sandboxConfig } from '../config';
+import { agent as agentConfig, sandbox as sandboxConfig } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { memoryThread } from '../lib/memory';
@@ -25,9 +25,8 @@ async function hasRunningBackgroundTask(
     return false;
   }
   try {
-    const { default: orchestrator } = await import('../agents/orchestrator');
     const thread = await memoryThread({
-      agent: orchestrator,
+      agent: getMastra().getAgentById(agentConfig.id),
       externalThreadId: threadId,
     });
     if (!thread) {

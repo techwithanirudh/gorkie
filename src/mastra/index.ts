@@ -17,6 +17,7 @@ import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
 import { buildAllowlist } from './lib/allowed-users';
 import { logger } from './lib/logger';
+import { selfCheck } from './lib/self-check';
 import { LangfuseFeedbackExporter } from './observability/langfuse-feedback';
 import { slackIdentity } from './observability/slack-identity';
 import { prepareScheduledFire } from './schedule-hooks';
@@ -105,6 +106,7 @@ channels
       throw new Error('Channels initialized without a chat instance.');
     }
     setChat(sdk);
+    await selfCheck();
     registerEvents();
     await buildAllowlist();
     await mastra.startWorkers();

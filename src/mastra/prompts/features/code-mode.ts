@@ -25,7 +25,7 @@ export function codeModePrompt({
 }): string {
   return `\
 <code-mode>
-Slack code mode is for several Slack reads, paging, filtering, joining, deduplication, sorting, counting, aggregation, and MCP tool calls that benefit from code-side orchestration. Use direct tools for single lookups. Only the external_* functions declared below can reach your tools. Return final results, not intermediate pages.
+Slack code mode is for several Slack reads, paging, filtering, joining, deduplication, sorting, counting, aggregation, and calls to the built-in documentation MCP tools that benefit from code-side orchestration. People's own MCP servers are not reachable from code mode; call their tools directly. Use direct tools for single lookups. Only the external_* functions declared below can reach your tools. Return final results, not intermediate pages.
 
 Reads are metered per call, and the workspace's rate limit is shared with everyone else using Slack. Ask for the narrowest range that answers the question, prefer a bigger page size over more pages, stop as soon as you have enough, and say what you sampled rather than silently reading everything. A turn that runs past its call budget is cut off mid-program, losing every page it had read but not yet written down.
 

@@ -402,6 +402,36 @@ async function sendFollowUp(event: ActionEvent): Promise<void> {
   );
 }
 
+// Mastra lets anyone answer a card whose requester it never recorded, such as
+// one from a scheduled run, so the requester is checked here and an unknown
+// one refuses everybody.
+async function refusedApproval(event: ActionEvent): Promise<boolean> {
+  const approval = /^tool_(?:approve|deny):(.+)$/.exec(event.actionId);
+  if (!approval) {
+    return false;
+  }
+  const requester = event.thread
+    ? (await threadState(event.thread))?.approvalRequesters?.[approval[1] ?? '']
+    : undefined;
+  if (requester === event.user.userId) {
+    return false;
+  }
+  logger.info('[chat] approval refused', {
+    actorId: event.user.userId,
+    requesterId: requester,
+    threadId: event.thread?.id,
+  });
+  await notify({
+    messageId: event.messageId,
+    text: requester
+      ? `Only <@${requester}> can answer this approval.`
+      : 'I lost track of who asked for this, so nobody can answer it. Ask me again.',
+    thread: event.thread,
+    user: event.user,
+  });
+  return true;
+}
+
 export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
   if (
     await refusedByBan({
@@ -415,6 +445,9 @@ export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
   }
   if (event.actionId.startsWith(followUpActionPrefix)) {
     await sendFollowUp(event);
+    return;
+  }
+  if (await refusedApproval(event)) {
     return;
   }
   await defaultHandler();

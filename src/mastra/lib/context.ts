@@ -2,11 +2,6 @@ import { RequestContext } from '@mastra/core/request-context';
 import { type ChannelContext, channelContextSchema } from '../types';
 import { logger } from './logger';
 
-// Mastra stashes its live channel render context under this key. Mirrors
-// `@mastra/core`'s CHAT_CHANNEL_RENDER_CONTEXT_KEY, which is not re-exported
-// from a public entry point.
-export const channelRenderKey = '__mastra_chat_channel_render';
-
 // Tool approval predicates get a plain-object view of the request context.
 export function channelContext(
   requestContext?: RequestContext | Record<string, unknown>

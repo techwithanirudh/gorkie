@@ -1,8 +1,10 @@
 import { posix } from 'node:path';
-import type { TypingStatusFn } from '@mastra/core/channels';
+import {
+  CHAT_CHANNEL_RENDER_CONTEXT_KEY,
+  type TypingStatusFn,
+} from '@mastra/core/channels';
 import type { RequestContext } from '@mastra/core/request-context';
 import { activity as config } from '../../config';
-import { channelRenderKey } from '../../lib/context';
 import {
   activitySchema,
   fallbackArgs,
@@ -26,7 +28,7 @@ export async function closeActivity(
   requestContext: RequestContext | undefined
 ): Promise<void> {
   await renderContext
-    .safeParse(requestContext?.get(channelRenderKey))
+    .safeParse(requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY))
     .data?.abortActivity?.();
 }
 

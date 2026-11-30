@@ -42,7 +42,7 @@ async function addServer({
   const isGitHub = new URL(parsed.data.url).host === 'api.githubcopilot.com';
   if (isGitHub || parsed.data.name.toLowerCase() === 'github') {
     const message =
-      'GitHub has its own section above. Use Sign in with GitHub instead.';
+      'GitHub has its own section above. Use its Connect button instead.';
     return {
       action: 'errors',
       errors: isGitHub ? { url: message } : { name: message },

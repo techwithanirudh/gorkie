@@ -9,6 +9,7 @@
     "build": "mastra build",
     "build:template": "bun run src/mastra/workspace/build-template.ts",
     "check": "ultracite check .",
+    "check-deps": "bun scripts/check-deps.ts",
     "check:spelling": "cspell -c .cspell.jsonc --no-progress --no-summary --no-must-find-files --unique --cache .",
     "check:unsafe": "ultracite fix --unsafe .",
     "db:check": "drizzle-kit check",
@@ -18,8 +19,10 @@
     "db:studio": "drizzle-kit studio",
     "dev": "mastra dev --request-context-presets ./studio/request-context.json",
     "fix": "ultracite fix .",
-    "postbuild": "bun run scripts/postbuild.ts && cd .mastra/output && bun install && bun run ../../scripts/verify-mastra-patch.ts .",
+    "postinstall": "bun scripts/check-deps.ts",
+    "postbuild": "bun run scripts/postbuild.ts && cd .mastra/output && bun install && bun run ../../scripts/check-deps.ts .",
     "prepare": "lefthook install",
+    "smoke": "bun scripts/smoke.ts",
     "start": "mastra start",
     "typecheck": "tsc --noEmit"
   },
@@ -82,7 +85,6 @@
     "node": ">=24.0.0"
   },
   "patchedDependencies": {
-    "@mastra/core@1.86.0": "patches/@mastra+core@1.86.0.patch",
-    "@mastra/deployer@1.86.0": "patches/@mastra+deployer@1.86.0.patch"
+    "@mastra/core@1.86.0": "patches/@mastra+core@1.86.0.patch"
   }
 }

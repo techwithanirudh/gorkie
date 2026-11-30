@@ -269,7 +269,7 @@ async function showActivity({
       }
       // Mastra adds its own approval row and title, with the raw arguments as
       // the label; the progress processor already shows the approval step.
-      // scripts/verify-mastra-patch.ts fails the build if the title changes.
+      // scripts/check-deps.ts fails the build if the title changes.
       const plan = activityPlanSchema.safeParse(piece);
       if (plan.success && plan.data.title.startsWith('Requesting approval')) {
         continue;

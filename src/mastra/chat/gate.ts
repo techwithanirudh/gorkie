@@ -21,12 +21,7 @@ export async function shouldRespond({
   skipped: readonly Message[];
   thread: Thread;
 }): Promise<boolean> {
-  // Slack folds a connector's footer into text, which is not the sender mentioning anyone.
-  const body = rawText(message).replace(
-    /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/,
-    ''
-  );
-  if (/<@[A-Z0-9_]+/.test(body)) {
+  if (/<@[A-Z0-9_]+/.test(rawText(message))) {
     logger.debug('[chat] followed-thread message mentions someone else', {
       threadId: thread.id,
     });
