@@ -14,7 +14,9 @@ This extracts readable article content, so it fails on anything that isn't a pla
 - Authenticated or private services: Google Docs, Confluence, Jira, internal wikis, paywalled articles.
 - Slack URLs; use Slack tools instead.
 - Search result or directory listing pages.
-- Raw/binary file downloads: PDFs, images, zips.`,
+- Raw/binary file downloads: PDFs, images, zips.
+
+Each call uses one of the person's web lookups, the same limit as search_web.`,
   inputSchema: input({
     url: z.url().describe('The exact URL to fetch.'),
   }),

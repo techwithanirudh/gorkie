@@ -36,9 +36,10 @@ curl -s 'https://hackclub.com/api/v1/events?status=upcoming' \
 ## Match the request
 
 - Read the list first and pick the 2 or 3 programs whose description fits.
-  For a specific prize ("phone", "3D printer", "$ per hour"), open just those
-  programs' `url` with `fetch_url`. Many shops need a login, so a page often
-  says nothing about prizes.
+  For a specific prize ("phone", "3D printer", "$ per hour"), open at most 3
+  of those programs' `url` with `fetch_url`, then answer. Many shops need a
+  login, so a page often says nothing about prizes; do not keep opening more
+  pages to find one.
 - Only state a prize, hour count, rate, city or rule if the list row or a page
   you opened this turn says it, and only for the program that page belongs to.
   Otherwise say "check the shop" or "ask in #channel". No numbers from memory.

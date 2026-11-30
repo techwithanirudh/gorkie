@@ -1024,7 +1024,91 @@ YSWS eval (2026-11-30):
   on 2026-11-29 from about 19:16 UTC. Any future eval must use its own key or
   budget. Stopped as soon as this was found.
 - [x] `guarded` keeps its name; the rename to `ignoringBannedUsers` was
-  reverted at the owner's request.
+  reverted.
+
+YSWS eval round 2 and dev mock tests (2026-11-30):
+
+- [x] Rebuilt the YSWS eval, since the scratchpad copy was lost in the disk
+  cleanup: same 38 cases, recovered from the session transcript. Every model
+  call is `vmc/gorkie` (prod served it as `morph-dsv41flash-1017` that day).
+  Grading is now mostly code instead of an LLM judge: an ended program counts
+  as recommended only when the answer links it, bolds it, starts a bullet
+  with it or uses its channel, and no "ended/closed/over" sits within 200
+  characters before it. A plain name match flagged ordinary words ("Live",
+  "Stack", "Page", "Canvas" are ended program names) and the skill's own
+  "(live list, checked today)" line. The checker also flags dead `#channels`
+  and dates missing from the live list, plus one `vmc/gorkie` call per case
+  that returns a 0 to 5 relevance digit. The old per-case `must_include`
+  lists were dropped because they named deadlines that have since passed.
+  Steps capped at 6. Results: no skill 0.118 (33 of 38 hit the step cap
+  without answering), current skill 0.837 and 0.795 on two runs (so about
+  0.04 is noise), revised skill 0.863. Remaining hard fail on every run: c29
+  "halloween ysws". The answer correctly says they ended, but the "ended"
+  word sits outside the window, so it is a checker false positive.
+- [x] Skill change from that round: open at most 3 program pages for a prize
+  question, then answer. Before it, a clothes-grant question opened 17 shop
+  pages and never replied (1 to 3 empty answers per run). After: 0 empty
+  answers, page fetches per question 2.6 to 1.4, tokens down 14%.
+- [x] Dev mock tests with the dev bot token (gorkie3), no model and no server:
+  `usergroups.list` (2,040 groups), `pins.list`, `bookmarks.list` in
+  #gorkie-testing all return ok with current scopes; `call_slack_api` refuses
+  `chat.postMessage` and a `token` param; `users.profile.get` has `image_512`
+  for `get_user`'s `avatarUrl`; ban durations `perm`, `1d`, `1.5h`, `2W`
+  parse and a bare `90` is refused. Canvas round trip on a real canvas shared
+  to #gorkie-testing: mentions come back as `![](@U…)`/`![](#C…)`, the table
+  parses, a whole-canvas replace adds then removes a row, and mentions
+  survive the replace. Canvas deleted afterwards. Not covered: the tools'
+  own `execute` for `read_canvas`, `update_canvas_table` and `get_user`,
+  which need a running Chat SDK instance (`chat()`) for the channel privacy
+  check and the profile cache; only the Slack calls and helpers they wrap
+  were exercised.
+- [x] Prod-like YSWS eval: the real `instructions()` system prompt plus
+  `contextPrompt`, an `<available_skills>` list built from every
+  `workspace/skills/*/SKILL.md`, and a `skill` tool the model must call
+  itself (prod's Mastra workspace skills), `reasoning: 'medium'`, `topP`
+  0.95, 10 steps, the question sent as a mention. 47 cases: the 38 above
+  plus 9 asked in #ysws-finder on 2026-11-28 to 11-30 (power bank, anime
+  figure, books, desk setup, course material, skincare, console, game
+  controller, May/June hours). With the skill: 0.809 and 0.802 on two runs,
+  and the model loaded `ysws` on its own in 46 of 47 (it skipped it for
+  "cheapest minecraft", which it read as buying the game). Fresh cases alone
+  scored 0.82 and 0.79. Without the skill: 0.319, median answer empty
+  (most runs hit the step cap), and 8.1M tokens against 2.8M with it. The
+  two empty answers with the skill (c12 consoles, c16 Apple developer
+  licence) hit the step cap because the harness ignores the model's `jq`
+  filters, so it kept re-running them; prod's sandbox runs `jq`, so this is
+  a harness gap, not a skill one. One real slip: c23 listed Riceathon among
+  the "closest" picks while saying it ended in May.
+- [x] `main` (prod) does not ship `workspace/skills/ysws`; it lands with
+  PR 81. Prod's #ysws-finder answers before that are skill-less.
+- [x] Relevance gate (`chat/gate.ts`) run for real on `vmc/gorkie`, 10
+  scenarios x 3: follow-up, thanks, lol, dispute, humans chatting, talk
+  about the bot in the third person, general help, edit request, prompt
+  injection while chatting, mention of someone else. 29 of 30 right; the
+  miss was "anyone know how to flash an esp32 from a mac?", answered no
+  once in three, which the prompt's "if unclear, no" allows.
+- [x] Offline tool checks with a mocked schedule service: `wait` creates a
+  one-off `runAt` 120 s ahead, clears `messageId`, and deletes only waits
+  that already fired; `create_scheduled_task` accepts `runAt` with an
+  offset, rejects one without (schema), a past one, both or neither set,
+  and accepts a weekday cron in `Asia/Kolkata`. Bare-ping pattern matches
+  "", "^", "see above", "look!", " ^ this ", rejects "this is broken",
+  "look at the logs", "what?", and runs 50,000 carets in 0.2 ms.
+- [x] Out-of-credit message: prod's outage errors on 2026-11-29 were "API
+  key budget exceeded ..." (AI Gateway) and "Insufficient credits ..."
+  (OpenRouter via Hack Club); the `formatError` regex matches both.
+- [x] `bun run check` reports "Checked 0 files" from inside a
+  `.claude/worktrees` checkout; `biome check src` checks 210 files and is
+  clean. `cspell` needs Node 22.18 and this machine has 22.17, so the
+  spelling check did not run.
+- [x] Asked when it had looked up the web, gorkie said it had used zero
+  web lookups because it only fetched a repo page, while `!limits` showed
+  1 of 300. The count was right: `fetch_url` charges the `web` limit
+  (`tools/fetch-url.ts`, `assertWithinLimit({ kind: 'web' })`) just like
+  `search_web`, but neither tool description said so. Both descriptions
+  now say each call uses one of the person's web lookups. Not tested live.
+- [ ] Live dev tests that need the bot running: relevance gate, bare pings,
+  footer, YSWS in Slack.
 
 Self-audit follow-ups (2026-11-30):
 
