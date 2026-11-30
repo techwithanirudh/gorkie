@@ -1,5 +1,7 @@
 import { Actions, Button, Card, CardText, Field, Fields } from 'chat';
 import { sentenceCase } from '../lib/utils';
+import { slackDestination } from '../tools/slack/utils';
+import { targetSchema } from '../types/target';
 import { neutralizeBroadcasts } from './message';
 
 function humanizeName(name: string): string {
@@ -41,8 +43,14 @@ export function approvalCard({
         ? [
             Fields(
               entries.slice(0, 10).map(([key, value]) => {
-                const text =
-                  typeof value === 'string' ? value : JSON.stringify(value);
+                // A Slack destination reads as #channel, a DM or a thread,
+                // not as its JSON.
+                const target = targetSchema.safeParse(value);
+                const text = target.success
+                  ? slackDestination(target.data).label
+                  : typeof value === 'string'
+                    ? value
+                    : JSON.stringify(value);
                 return Field({
                   label: humanizeName(key),
                   value: neutralizeBroadcasts(
