@@ -144,15 +144,12 @@ const orchestrator = new Agent({
     autoBackground,
     {
       id: 'first-status',
+      // The first step must call a tool (the prompt asks for status_update), but
+      // with every tool visible: an activeTools allowlist here made the model
+      // plan with two tools, conclude wait or post_message did not exist, and
+      // use skip as a placeholder.
       processInputStep: ({ steps }) =>
-        steps.length > 0
-          ? undefined
-          : {
-              toolChoice: 'required',
-              // skip is left out: offered here it was used as a placeholder
-              // and ended turns that still owed an answer.
-              activeTools: ['status_update', 'react'],
-            },
+        steps.length > 0 ? undefined : { toolChoice: 'required' },
     },
     lowQuota,
     mcpStatus,
