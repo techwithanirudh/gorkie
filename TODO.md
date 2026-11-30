@@ -425,7 +425,13 @@ blocks, Mastra memory tool calls and the dev log:
   aborting. Live: a restart forced mid-command left the plan "Stopped" and
   posted "that turn stopped before I finished". That dev restart did not log
   the drain line, so the abort path may have closed it on its own there.
-- [ ] Live thumbs up and down clicks (dev running, waiting for clicks).
+- [x] Live thumbs: a thumbs down (modal submitted) then a thumbs up on the
+  same reply logged two `[feedback] recorded` lines and left one Langfuse
+  score in the dev project, id `<trace>:<user>:thumbs`, value 1, updated by
+  the second click, so the last click wins and the down comment is replaced.
+  Dev writes to a different Langfuse project than production. Langfuse Cloud
+  removed the v1 and v2 score read endpoints on 2026-11-16 (reads need
+  `/api/public/v3/scores`); gorkie only writes scores, which still works.
 - [ ] Not tested live: the approval requester refusal (needs a second
   person to click someone else's card; the canvas write in this pass did not
   ask for approval), Slack's stop button on dev (event not subscribed). Two
