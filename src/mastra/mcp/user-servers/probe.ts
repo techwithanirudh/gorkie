@@ -14,6 +14,7 @@ export async function findMCPConnectionError({
   const url = new URL(server.url);
   const probe = new MCPClient({
     id: `mcp-probe-${userId}-${server.name}`,
+    registerProcessHooks: false,
     servers: {
       [server.name]: {
         connectTimeout: 2000,

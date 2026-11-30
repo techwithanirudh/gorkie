@@ -108,6 +108,19 @@ export function slackDestination(target: Target): {
   };
 }
 
+export function safeFilename({
+  name,
+  fallback,
+}: {
+  name: string;
+  fallback: string;
+}): string {
+  const sanitized = name.replace(/[^\w.-]+/g, '_');
+  return sanitized === '' || sanitized === '.' || sanitized === '..'
+    ? fallback
+    : sanitized;
+}
+
 export function assertCanPostTo({
   target,
   ctx,

@@ -22,9 +22,6 @@ export const searchEmojisTool = createTool({
       input: ({ input }) => ({
         summary: `looking for an emoji${input?.query ? `: ${input.query}` : ''}`,
       }),
-      output: ({ output }) => ({
-        summary: `found ${output?.emojis.length ?? 0} emoji`,
-      }),
     },
   },
   execute: async ({ query }) => {

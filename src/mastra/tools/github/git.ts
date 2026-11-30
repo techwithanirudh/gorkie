@@ -3,7 +3,7 @@ import { sandbox as sandboxConfig } from '../../config';
 import { githubAccessToken } from '../../lib/github';
 import { logger } from '../../lib/logger';
 import { commandExitSchema } from '../../types';
-import { sandboxPath } from '../../workspace/path';
+import { sandboxPath } from '../../workspace';
 
 // GitHub names are case-insensitive, so a checkout and a push that spell the
 // owner differently must still land in the same directory.
@@ -148,6 +148,7 @@ export const withCredential = async <T>({
             logger.error('[github] failed to drop the credential', {
               attempt,
               error,
+              sandboxId: sandbox.e2b.sandboxId,
             });
           }
         }
@@ -157,6 +158,7 @@ export const withCredential = async <T>({
           await sandbox.e2b.kill().catch((error: unknown) => {
             logger.error('[github] failed to kill a credentialed sandbox', {
               error,
+              sandboxId: sandbox.e2b.sandboxId,
             });
           });
           throw new Error(

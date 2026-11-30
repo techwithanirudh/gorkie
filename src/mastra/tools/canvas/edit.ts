@@ -25,9 +25,6 @@ export const editCanvasTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'editing a canvas' }),
-      output: ({ output }) => ({
-        summary: `edited canvas ${output?.canvasId ?? ''}`,
-      }),
     },
   },
   execute: async ({ canvasId, changes }, context) => {

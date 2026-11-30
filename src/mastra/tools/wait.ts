@@ -23,9 +23,6 @@ export const waitTool = createTool({
       input: ({ input }) => ({
         summary: `waiting ${formatDuration({ ms: (input?.seconds ?? 0) * 1000, verbose: true }) || 'a moment'}`,
       }),
-      output: ({ input, output }) => ({
-        summary: `waiting ${output?.seconds ?? 0} seconds for ${input?.reason ?? 'the next check'}`,
-      }),
     },
   },
   execute: async ({ seconds, reason }, context) => {

@@ -23,9 +23,6 @@ export const viewImageTool = createTool({
       input: ({ input }) => ({
         summary: `looking at ${input?.path ? posix.basename(input.path) : 'an image'}`,
       }),
-      output: ({ output: out }) => ({
-        summary: `viewed ${out?.path.split('/').at(-1) ?? 'image'}`,
-      }),
     },
   },
   // Surface the bytes as a native media part the model can see, mirroring

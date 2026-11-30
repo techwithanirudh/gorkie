@@ -166,9 +166,6 @@ export const updateCanvasTableTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'updating a canvas table' }),
-      output: ({ output }) => ({
-        summary: `Updated table ${(output?.tableIndex ?? 0) + 1} in canvas ${output?.canvasId ?? ''}`,
-      }),
     },
   },
   execute: async ({ canvasId, match, header, rows, dryRun }, context) => {

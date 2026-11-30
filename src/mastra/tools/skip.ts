@@ -16,7 +16,6 @@ export const skipTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: () => ({ summary: 'turn skipped' }),
     },
   },
   execute: ({ reason }, context) => {

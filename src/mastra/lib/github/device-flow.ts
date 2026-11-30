@@ -24,7 +24,7 @@ export function toAccount(authentication: {
   expiresAt?: string;
   refreshToken?: string;
   token: string;
-}): Omit<GitHubCredential, 'kind' | 'login' | 'scopes'> {
+}): Omit<GitHubCredential, 'login'> {
   return {
     expiresAt: authentication.expiresAt
       ? new Date(authentication.expiresAt)
@@ -40,7 +40,7 @@ export async function awaitDeviceLogin({
   interval,
   signal,
 }: DeviceLogin & { signal?: AbortSignal }): Promise<
-  Omit<GitHubCredential, 'kind' | 'login' | 'scopes'> | { error: string }
+  Omit<GitHubCredential, 'login'> | { error: string }
 > {
   const deadline = Date.now() + expiresIn * 1000;
   let waitMs = interval * 1000;

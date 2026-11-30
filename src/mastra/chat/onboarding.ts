@@ -14,6 +14,8 @@ import { slackError } from '../lib/slack-error';
 import { slack } from './client';
 import { notify } from './notify';
 
+export const optInIds = { accept: 'opt_in_accept' };
+
 export async function offerOptIn({
   thread,
   user,
@@ -37,7 +39,7 @@ export async function offerOptIn({
           ),
           Actions([
             Button({
-              id: 'opt_in_accept',
+              id: optInIds.accept,
               label: 'i accept, opt me in',
               style: 'primary',
             }),

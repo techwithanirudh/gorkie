@@ -55,16 +55,14 @@ function advertisesOAuth(url: string): Promise<boolean> {
 async function authHint({
   server,
   status,
-  transportFailed,
 }: {
   server: MCPServerConfig;
   status?: number;
-  transportFailed: boolean;
 }): Promise<string | undefined> {
   if (status === 403) {
     return "The server accepted the credentials but denied access. Check the token's scopes or the account's permissions.";
   }
-  if (status === 404 || status === 405 || transportFailed) {
+  if (status === 404 || status === 405) {
     return "Check that the URL points at the server's MCP endpoint (often ending in /mcp or /sse).";
   }
   if (status !== 401) {
@@ -117,13 +115,7 @@ export async function describeMCPError({
   const upstream = clean.length > 160 ? `${clean.slice(0, 160)}…` : clean;
   const status = details.httpStatus ? ` (HTTP ${details.httpStatus})` : '';
   const rpc = rpcCode === undefined ? '' : ` (MCP error ${rpcCode})`;
-  const hint = await authHint({
-    server,
-    status: details.httpStatus,
-    transportFailed: line.includes(
-      'Could not connect to server with any available HTTP transport'
-    ),
-  });
+  const hint = await authHint({ server, status: details.httpStatus });
   const message = `${phase}: ${upstream}${status}${rpc}.`;
   return hint ? `${message} ${hint}` : message;
 }

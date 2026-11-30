@@ -6,6 +6,7 @@ import { emoji, image } from '../../config';
 import { viewableImageType } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { sandboxPath } from '../../workspace';
+import { safeFilename } from './utils';
 
 let cachedList:
   | { entries: Record<string, string>; expiresAt: number }
@@ -82,14 +83,10 @@ export async function downloadEmoji({
       `:${name}: is not a supported image (png, jpeg, gif, webp).`
     );
   }
-  const sanitized = (filename ?? `${name}.${mimeType.split('/')[1]}`).replace(
-    /[^\w.-]+/g,
-    '_'
-  );
-  const savedName =
-    sanitized === '' || sanitized === '.' || sanitized === '..'
-      ? 'slack-emoji'
-      : sanitized;
+  const savedName = safeFilename({
+    name: filename ?? `${name}.${mimeType.split('/')[1]}`,
+    fallback: 'slack-emoji',
+  });
   const path = sandboxPath('downloads', savedName);
   await sandbox.retryOnDead(async () => {
     await sandbox.e2b.files.makeDir(sandboxPath('downloads'));

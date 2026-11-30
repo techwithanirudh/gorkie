@@ -4,13 +4,19 @@ import {
 } from '@mastra/core/processors';
 import { InMemoryStore } from '@mastra/core/storage';
 import { Memory } from '@mastra/memory';
-import { agent as config, subagent } from '../config';
+import {
+  backgroundTasks,
+  agent as config,
+  subagent,
+  wrapUp as wrapUpConfig,
+} from '../config';
 import { defaultErrorProcessors } from '../lib/error-handling';
 import { lowQuota } from '../processors/low-quota';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { wrapUp } from '../processors/wrap-up';
+import { nearLimitPrompt, runLimitPrompt } from '../prompts/processors';
 import { agentModel } from '../providers';
 
 export function subagentOptions() {
@@ -20,7 +26,12 @@ export function subagentOptions() {
     maxProcessorRetries: config.maxProcessorRetries,
     memory: new Memory({ storage: new InMemoryStore() }),
     inputProcessors: [
-      wrapUp,
+      wrapUp({
+        ...wrapUpConfig.subagent,
+        timeoutMs: backgroundTasks.timeoutMs,
+        warn: nearLimitPrompt,
+        stop: runLimitPrompt,
+      }),
       lowQuota,
       new TokenLimiterProcessor({
         limit: config.maxTokens.input,

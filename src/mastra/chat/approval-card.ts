@@ -46,11 +46,11 @@ export function approvalCard({
                 // A Slack destination reads as #channel, a DM or a thread,
                 // not as its JSON.
                 const target = targetSchema.safeParse(value);
+                const raw =
+                  typeof value === 'string' ? value : JSON.stringify(value);
                 const text = target.success
                   ? slackDestination(target.data).label
-                  : typeof value === 'string'
-                    ? value
-                    : JSON.stringify(value);
+                  : raw;
                 return Field({
                   label: humanizeName(key),
                   value: neutralizeBroadcasts(

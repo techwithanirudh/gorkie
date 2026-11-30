@@ -51,3 +51,40 @@ export const deferredTools = {
   submit_feedback: submitFeedbackTool,
   ...canvasTools,
 };
+
+export async function researchTools() {
+  return {
+    slack: (await codeMode({ files: false })).tool,
+    search_web: searchWebTool,
+    fetch_url: fetchUrlTool,
+    search_slack: slackTools.search_slack,
+    read_conversation_history: slackTools.read_conversation_history,
+    call_slack_api: slackTools.call_slack_api,
+    get_user: slackTools.get_user,
+    get_channel_info: slackTools.get_channel_info,
+    get_permalink: slackTools.get_permalink,
+    summarize_thread: slackTools.summarize_thread,
+  };
+}
+
+export const exploreTools = {
+  search_web: searchWebTool,
+  fetch_url: fetchUrlTool,
+};
+
+// Slack code mode calls these next to the MCP tools. Only read tools belong
+// here, and nothing checks that, so check before adding one.
+export const codeTools = {
+  search_slack: slackTools.search_slack,
+  read_conversation_history: slackTools.read_conversation_history,
+  list_threads: slackTools.list_threads,
+  call_slack_api: slackTools.call_slack_api,
+  get_user: slackTools.get_user,
+  get_channel_info: slackTools.get_channel_info,
+  get_permalink: slackTools.get_permalink,
+  get_slack_file: slackTools.get_slack_file,
+  summarize_thread: slackTools.summarize_thread,
+  list_canvases: canvasTools.list_canvases,
+  read_canvas: canvasTools.read_canvas,
+  lookup_canvas_sections: canvasTools.lookup_canvas_sections,
+};

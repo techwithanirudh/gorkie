@@ -7,8 +7,7 @@ import { logger } from '../../lib/logger';
 import { redactSecrets } from '../../lib/redact';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { workDescriptionSchema } from '../../types/progress';
-import { requireSandbox } from '../../workspace';
-import { sandboxPath } from '../../workspace/path';
+import { requireSandbox, sandboxPath } from '../../workspace';
 import { assertReadableChannel } from './utils';
 
 const slackId = z
@@ -109,9 +108,6 @@ Responses can be large, so the full JSON is written to a file in the thread sand
     display: {
       input: ({ input }) => ({
         summary: input?.description ?? `calling ${input?.method ?? 'Slack'}`,
-      }),
-      output: ({ input }) => ({
-        summary: `Called Slack API ${input?.method ?? ''}`,
       }),
     },
   },

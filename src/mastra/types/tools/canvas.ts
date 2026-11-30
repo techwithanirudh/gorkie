@@ -39,7 +39,7 @@ export const tableMatchSchema = z.discriminatedUnion('by', [
 
 export type TableMatch = z.infer<typeof tableMatchSchema>;
 
-export const markdownContentSchema = z.object({
+const markdownContentSchema = z.object({
   type: z.literal('markdown').default('markdown'),
   markdown: z
     .string()

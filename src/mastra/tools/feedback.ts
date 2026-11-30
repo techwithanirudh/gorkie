@@ -27,9 +27,6 @@ export const submitFeedbackTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'saving feedback' }),
-      output: ({ output: result }) => ({
-        summary: `logged ${result?.kind ?? ''} feedback`,
-      }),
     },
   },
   execute: async ({ kind, body }, context) => {

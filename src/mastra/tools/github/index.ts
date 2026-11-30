@@ -101,6 +101,40 @@ async function updateDraftOnly({
   };
 }
 
+async function runGithubTool({
+  args,
+  execute,
+  name,
+  options,
+  token,
+}: {
+  args: unknown;
+  execute: NonNullable<GithubTool['execute']>;
+  name: GithubToolName;
+  options: Parameters<NonNullable<GithubTool['execute']>>[1];
+  token: () => Promise<string>;
+}): Promise<unknown> {
+  try {
+    if (name === 'updatePullRequest') {
+      return await updateDraftOnly({ args, execute, options, token });
+    }
+    const search = z.looseObject({ query: z.string() }).safeParse(args).data;
+    if (
+      name === 'searchIssues' &&
+      search &&
+      !/\b(?:is|type):(?:issue|pr|pull-request)\b/i.test(search.query)
+    ) {
+      return await execute(
+        { ...search, query: `${search.query} is:issue` },
+        options
+      );
+    }
+    return await execute(args, options);
+  } catch (error) {
+    throw explainGithubError({ args, error, name });
+  }
+}
+
 export async function githubTools({
   channelId,
   isDM,
@@ -155,32 +189,8 @@ export async function githubTools({
         ...(name === 'searchIssues' && {
           description: `${tool.description} The query must say which kind: add is:issue or is:pr.`,
         }),
-        execute: async (
-          args: unknown,
-          options: Parameters<typeof execute>[1]
-        ) => {
-          try {
-            if (name === 'updatePullRequest') {
-              return await updateDraftOnly({ args, execute, options, token });
-            }
-            const search = z
-              .looseObject({ query: z.string() })
-              .safeParse(args).data;
-            if (
-              name === 'searchIssues' &&
-              search &&
-              !/\b(?:is|type):(?:issue|pr|pull-request)\b/i.test(search.query)
-            ) {
-              return await execute(
-                { ...search, query: `${search.query} is:issue` },
-                options
-              );
-            }
-            return await execute(args, options);
-          } catch (error) {
-            throw explainGithubError({ args, error, name });
-          }
-        },
+        execute: (args: unknown, options: Parameters<typeof execute>[1]) =>
+          runGithubTool({ args, execute, name, options, token }),
         needsApproval: asksBefore({
           kind: isWriteTool(name) ? 'write' : 'read',
           level,

@@ -36,9 +36,6 @@ export const createCanvasTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'writing a canvas' }),
-      output: ({ output }) => ({
-        summary: `created canvas ${output?.canvasId ?? ''}`,
-      }),
     },
   },
   execute: async ({ mode, title, channelId, markdown }, context) => {

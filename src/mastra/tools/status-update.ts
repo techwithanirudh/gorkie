@@ -11,7 +11,6 @@ export const statusUpdateTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: () => ({ summary: 'progress updated' }),
     },
   },
   execute: () => Promise.resolve({ ok: true }),

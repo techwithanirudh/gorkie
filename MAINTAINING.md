@@ -108,8 +108,8 @@ The path of one message:
    most 60 scanned and 30 included. Channels' own backfill is off
    (`threadContext: { maxMessages: 0 }` in `agents/orchestrator.ts`).
 8. **Agent run.** `defaultHandler` (Mastra) runs the orchestrator. Input
-   processors, in order: `autoBackground`, `first-status` (forces a
-   `status_update` or `react` call on step 0),
+   processors, in order: `autoBackground`, `first-status` (forces a tool
+   call on step 0, any tool but `skip`), `wrapUp` (item 3),
    `lowQuota`, `mcpStatus`, `ToolSearchProcessor`, `TokenLimiterProcessor`,
    `ProviderHistoryCompat`. Output processors, in order: `delegatedTools`,
    `progress`, `sandbox`, `tokenUsage`, `turnFooter`.
@@ -237,7 +237,7 @@ closes the plan itself through `runContexts` for that case.
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
 | Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`) |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
-| Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved |
+| Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved. Nothing the model was about to write is posted, which is why the wrap-up warning below exists |
 | `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, kills sandbox jobs, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, closes the plan. `onAbort` charges tokens and pauses the sandbox |
 | Slack stop button | Plan closes | `onAgentSessionStopped`: same as `!stop`, no confirmation message |
 | Other abort | `_that turn stopped before I finished. ask again to pick it back up._` | `onAbort` posts this when the stop was not by a user |
@@ -251,6 +251,19 @@ closes the plan itself through `runContexts` for that case.
 `lib/tools.ts` counts a `skip` or `wait` only if it was called in the current
 step, because Observational Memory can move the previous turn's last message
 into this turn's response messages.
+
+**Wrap-up warning.** `processors/wrap-up.ts` times each run from its first
+model step and appends a state signal as the run nears its cap. The
+orchestrator gets one 5 minutes before `agent.turnTimeoutMs` telling it to
+start no new work and write its answer, PR links included, and a second at 2
+minutes telling it to stop calling tools (`config.ts` `wrapUp.orchestrator`,
+prompts in `prompts/processors.ts`). The `research` and `explore` subagents
+get the same pair keyed on `backgroundTasks.timeoutMs` (`wrapUp.subagent`, 3
+and 2 minutes). The check runs only between steps, so a tool call already in
+flight when the warning is due delays it. State signals stay in the thread's
+history, so each signal's cache key includes the run's start time, and the
+first step of the next run appends a note that the earlier warning no longer
+applies.
 
 ## 4. The activity card
 
@@ -489,6 +502,16 @@ Commands (`workspace/tools.ts`): every `execute_command` is spawned as a
 background process. One still running after 2 minutes
 (`sandbox.autoBackgroundMs`) is handed back with its PID and tracked as a job
 (`workspace/jobs.ts`, at most 3, each up to 15 minutes). `!stop` kills jobs.
+Starting a command normally takes under 2 seconds. If the spawn takes longer
+than 20 seconds (`sandbox.spawnTimeoutMs`) or fails with `deadline_exceeded`,
+the tool returns an error telling the model the sandbox is unresponsive and
+to call `kill_sandbox`, instead of letting it retry `echo` for many minutes. A
+spawn that lands after the 20 seconds is killed, so no untracked process is
+left running. Slack code mode (`tools/code-mode/slack.ts`) runs each program
+for at most 5 minutes (`sandbox.codeModeTimeoutMs`), not the 15 a command
+gets. On a timeout the program is killed, and the tool's error tells the model
+to narrow the scan (fewer channels, a shorter range, smaller programs) rather
+than rerun it.
 File tools are confined to `/home/user` and `/tmp` by the `resolve` check in
 `workspace/filesystem.ts`, and `read_file` is capped at 10 MB. The check is
 lexical: `realpath` returns the path unchanged, so a symlink under
@@ -877,7 +900,7 @@ the code around it.
 | A failed plan row puts a warning icon on the whole plan; a pending row shows a spinner | `chat/activity.ts` |
 | A modal title is capped at 24 characters | `chat/app-home/mcp/views.ts` |
 | `chat.postEphemeral` needs the bot in the conversation; a notice for a top-level channel message goes to the channel, not the message's own thread | `chat/notify.ts` |
-| With `agent_view`, `app_home_opened` fires for the Messages tab too, so opening the DM also publishes the Home view | `chat/app-home/index.ts` |
+| With `agent_view`, `app_home_opened` fires for the Messages tab too. The handler skips `tab: 'messages'`, so opening the DM does not publish the Home view | `chat/app-home/index.ts` |
 
 ### Manifest settings the code depends on
 
@@ -1015,10 +1038,10 @@ from moderation_events order by user_id, created_at desc;
 - Never `delete` or `update` rows. The table is the audit log, and the Unban
   button on a card looks its row up by `id`.
 - The `/gorkie ban` form needs the manifest's `should_escape: true` (item 13).
-- A moderator cannot be banned or unbanned by command. The command checks
-  "can't ban yourself" and "moderators can't be banned" for unban too. If
-  someone was banned and later added to `MODERATORS`, lift the ban with the
-  SQL above or the Unban button on the old card.
+- A moderator cannot be banned by command: the command refuses banning
+  yourself, a moderator or the bot. Those checks apply to ban only, so
+  `unban` works on anyone, including someone who was banned and later added
+  to `MODERATORS`.
 
 **Adding or removing a moderator.**
 
@@ -1044,9 +1067,9 @@ to the channel.
   up to 10 minutes. There is no table to edit.
 - To let someone in by hand, add them to the channel. The join event adds
   them at once.
-- `OPT_IN_CHANNEL` must be a bare channel id (`C...`). It has no format check
-  today, so a channel name or a `slack:C...` id starts fine and then matches
-  nobody.
+- `OPT_IN_CHANNEL` must be a bare channel id (`C...` or `G...`). `src/env.ts`
+  checks the format at startup, so a channel name or a `slack:C...` id stops
+  the start.
 - If the channel is private, the bot's invite fails (the manifest has
   `channels:write.invites`, not `groups:write.invites`) and a member has to
   add the person.
@@ -1064,22 +1087,25 @@ files in `tools/`.
 
 ### Adding, moving or removing a tool
 
-A tool can be named in up to seven places. Nothing lists them, so check each:
+A tool can be named in up to four places. Nothing lists them, so check each:
 
 1. The barrel, `tools/slack/index.ts` or `tools/canvas/index.ts`, when the
    tool lives there.
-2. `tools/toolsets.ts`. `orchestratorTools` are always loaded.
-   `deferredTools` are found through `ToolSearchProcessor`
-   (`agents/orchestrator.ts`, `topK: 2`), so the model has to search for them.
-3. `tools/code-mode/slack.ts` `codeTools`: what Slack code mode can call.
-   Read-only tools only, by convention; nothing checks it.
-4. `agents/research.ts`: the `research` subagent's own list.
-5. `agents/orchestrator.ts` `first-status`: step 0 may call only
-   `status_update` and `react`. `skip` is kept out on purpose: offered there,
+2. `tools/toolsets.ts`, which holds every agent's list:
+   - `orchestratorTools` are always loaded. `deferredTools` are found through
+     `ToolSearchProcessor` (`agents/orchestrator.ts`, `topK: 2`), so the model
+     has to search for them. `processors/progress.ts` imports `deferredTools`
+     to label calls.
+   - `codeTools`: what Slack code mode can call. Read-only tools only, by
+     convention; nothing checks it.
+   - `researchTools` and `exploreTools`: the `research` and `explore`
+     subagents' lists.
+3. `agents/orchestrator.ts` `first-status`: step 0 must call a tool and may
+   call any tool except `skip`. `skip` is kept out on purpose: offered there,
    the model used it as a placeholder and ended turns that still owed an
-   answer.
-6. `processors/progress.ts` imports `deferredTools` to label calls.
-7. Prompt and skill text that names the tool: `prompts/`, `workspace/skills/`,
+   answer. A two-tool allowlist was tried and made the model conclude that
+   `wait` or `post_message` did not exist.
+4. Prompt and skill text that names the tool: `prompts/`, `workspace/skills/`,
    and other tools' descriptions. Do not rename a model-facing tool id
    casually. `grep -rn "<tool id>" src/mastra workspace/skills` finds every
    mention.
@@ -1179,7 +1205,7 @@ Slack accepts a body shorter than promised.
 |---|---|---|---|
 | Exa | `search_web`, `fetch_url` | `EXA_API_KEY`, `config.ts` `exa` | Tool error after the timeout |
 | `emojis.raygen.dev` | `search_emojis` | `config.ts` `emoji.searchUrl`, no key | Empty result with a note; logs `[emoji] search failed` |
-| `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `tools/upload-emoji.ts`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
+| `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `config.ts` `emoji.proxyUrl`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
 | AgentMail | `agentmail_*` | `AGENTMAIL_API_KEY`, inbox in `config.ts` `agentmail` | Tool errors |
 | Hack Club image model | `generate_image` | `providers.ts` `images` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
 
@@ -1384,7 +1410,7 @@ covers the rows marked yes.
 | `tools/github/git.ts`, `workspace/sandbox.ts` | `updateNetwork` clears every field it is not given | In the nested `e2b` `.d.ts` | No |
 | `workspace/sandbox.ts` | An unset `allowOut` allows all outbound traffic | `.d.ts` | No |
 | `types/sandbox.ts`, `tools/github/git.ts` | `CommandExitError` matched by shape, because two `e2b` copies are installed (item 8) | No | No |
-| `mcp/errors.ts` | Upstream error text: `Failed to connect to MCP server`, ` (HTTP <status>)`, `Error POSTing to endpoint`, and `Could not connect to server with any available HTTP transport`, which `@mastra/mcp` 2.11.0 no longer emits | No | No |
+| `mcp/errors.ts` | Upstream error text: `Failed to connect to MCP server`, ` (HTTP <status>)`, `Error POSTing to endpoint` | No | No |
 | `mcp/user-servers/client.ts` | `MCPClient` caches instances globally by `id`; a rebuild relies on `disconnect()` removing the old one | No | No |
 
 ## Slack checklist

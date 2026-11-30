@@ -36,10 +36,7 @@ function assertMinimumInterval({
 export const createScheduledTaskTool = createTool({
   id: 'create_scheduled_task',
   transform: { display: { input: () => ({ summary: 'scheduling a task' }) } },
-  description:
-    minMinutes > 0
-      ? `Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`
-      : 'Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. No minimum interval in this environment; any cadence is allowed.',
+  description: `Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`,
   inputSchema: input({
     task: z.string().min(1).describe('Prompt to run on the schedule.'),
     runAt: z.iso
@@ -53,9 +50,7 @@ export const createScheduledTaskTool = createTool({
       .min(1)
       .optional()
       .describe(
-        minMinutes > 0
-          ? `Cron expression for when to run. Minimum interval: ${minMinutes} minutes between fires.`
-          : 'Cron expression for when to run. Any cadence is allowed in this environment.'
+        `Cron expression for when to run. Minimum interval: ${minMinutes} minutes between fires.`
       ),
     name: z
       .string()

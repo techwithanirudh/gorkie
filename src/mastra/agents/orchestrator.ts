@@ -22,6 +22,7 @@ import {
   activity as activityConfig,
   agent as config,
   summarizer as summarizerConfig,
+  wrapUp as wrapUpConfig,
 } from '../config';
 import { getInstructions } from '../db/queries/settings';
 import { channelContext } from '../lib/context';
@@ -38,9 +39,11 @@ import { sandbox } from '../processors/sandbox';
 import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
+import { wrapUp } from '../processors/wrap-up';
 import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
+import { turnLimitPrompt, turnNearLimitPrompt } from '../prompts/processors';
 import { agentModel, summarizer as summarizerModel } from '../providers';
 import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
@@ -159,6 +162,12 @@ const orchestrator = new Agent({
               ),
             },
     },
+    wrapUp({
+      ...wrapUpConfig.orchestrator,
+      timeoutMs: config.turnTimeoutMs,
+      warn: turnNearLimitPrompt,
+      stop: turnLimitPrompt,
+    }),
     lowQuota,
     mcpStatus,
     new ToolSearchProcessor({

@@ -28,9 +28,6 @@ export const lookupCanvasSectionsTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'finding canvas sections' }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.sections.length ?? 0} sections in canvas ${input?.canvasId ?? output?.canvasId ?? ''}`,
-      }),
     },
   },
   execute: async ({ canvasId, sectionTypes, containsText }, context) => {

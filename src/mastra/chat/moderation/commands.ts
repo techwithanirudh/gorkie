@@ -43,15 +43,6 @@ function moderationCommand(action: ModerationAction): SharedCommand {
     if (!userId) {
       return `Usage: \`${prefix}${action} ${moderationUsage[action]}\``;
     }
-    if (userId === actorId) {
-      return "You can't ban yourself.";
-    }
-    if (isModerator(userId)) {
-      return "Moderators can't be banned. Remove them from MODERATORS first.";
-    }
-    if (slack.botUserId && userId === slack.botUserId) {
-      return "Gorkie can't ban itself.";
-    }
     if (action === 'unban') {
       await recordModeration({
         action,
@@ -60,6 +51,15 @@ function moderationCommand(action: ModerationAction): SharedCommand {
         reason: rest.trim() || undefined,
       });
       return `Unbanned <@${userId}>.`;
+    }
+    if (userId === actorId) {
+      return "You can't ban yourself.";
+    }
+    if (isModerator(userId)) {
+      return "Moderators can't be banned. Remove them from MODERATORS first.";
+    }
+    if (slack.botUserId && userId === slack.botUserId) {
+      return "Gorkie can't ban itself.";
     }
     const [first = '', ...words] = rest.trim().split(/\s+/);
     const parsed = banDurationSchema.safeParse(first);

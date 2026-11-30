@@ -10,28 +10,9 @@ import { codeModePrompt } from '../../prompts/features/code-mode';
 import { workDescriptionSchema } from '../../types/progress';
 import { codeModeToolNames, requireSandbox } from '../../workspace';
 import { workspaceTools } from '../../workspace/tools';
-import { canvasTools } from '../canvas';
-import { slackTools } from '../slack';
+import { codeTools } from '../toolsets';
 
 const transport = new E2BCodeModeTransport();
-
-function codeTools(mcp: Awaited<ReturnType<typeof mcpTools>>['tools']) {
-  return {
-    ...mcp,
-    search_slack: slackTools.search_slack,
-    read_conversation_history: slackTools.read_conversation_history,
-    list_threads: slackTools.list_threads,
-    call_slack_api: slackTools.call_slack_api,
-    get_user: slackTools.get_user,
-    get_channel_info: slackTools.get_channel_info,
-    get_permalink: slackTools.get_permalink,
-    get_slack_file: slackTools.get_slack_file,
-    summarize_thread: slackTools.summarize_thread,
-    list_canvases: canvasTools.list_canvases,
-    read_canvas: canvasTools.read_canvas,
-    lookup_canvas_sections: canvasTools.lookup_canvas_sections,
-  };
-}
 
 async function getSandboxTools(
   requestContext?: RequestContext
@@ -41,6 +22,14 @@ async function getSandboxTools(
     Object.entries(tools).filter(([name]) => codeModeToolNames.has(name))
   );
 }
+
+const timedOut = z.object({
+  success: z.literal(false),
+  logs: z.array(z.string()).optional(),
+  error: z.object({
+    message: z.string().startsWith('Code Mode execution timed out'),
+  }),
+});
 
 function capResult(outcome: unknown): unknown {
   const size = JSON.stringify(outcome ?? null)?.length ?? 0;
@@ -62,13 +51,13 @@ async function createCodeModeInstance({
   workspaceAccess: boolean;
 }) {
   const mcp = await mcpTools();
-  const slackCodeTools = codeTools(mcp.tools);
+  const slackCodeTools = { ...mcp.tools, ...codeTools };
   const tools = workspaceAccess
     ? { ...slackCodeTools, ...(await getSandboxTools()) }
     : slackCodeTools;
   const modeConfig = {
     id: 'slack',
-    timeout: sandboxConfig.executionTimeout,
+    timeout: sandboxConfig.codeModeTimeoutMs,
     tools,
   };
   const mode = createCodeMode(modeConfig, transport);
@@ -130,7 +119,19 @@ async function createCodeModeInstance({
     if (!execute) {
       throw new Error('Slack code mode is not executable.');
     }
-    return capResult(await execute(input, context));
+    const outcome = await execute(input, context);
+    const timeout = timedOut.safeParse(outcome).data;
+    if (!timeout) {
+      return capResult(outcome);
+    }
+    return capResult({
+      success: false,
+      logs: timeout.logs,
+      error: {
+        message: `The program ran past the ${sandboxConfig.codeModeTimeoutMs / 60_000} minute limit and was stopped before returning a result. Do not run it again as is. Narrow it first: fewer channels, a shorter date range or fewer pages, or split the scan into smaller programs that each return a summary.`,
+        name: 'TimeoutError',
+      },
+    });
   };
 
   return { complete: mcp.complete, mode };

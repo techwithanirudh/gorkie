@@ -1,7 +1,6 @@
 import { Agent } from '@mastra/core/agent';
 import * as explore from '../prompts/agents/explore';
-import { fetchUrlTool } from '../tools/fetch-url';
-import { searchWebTool } from '../tools/search-web';
+import { exploreTools } from '../tools/toolsets';
 import { workspace } from '../workspace';
 import { subagentOptions } from './subagent';
 
@@ -14,10 +13,7 @@ export const exploreAgent = new Agent({
   description: explore.description,
   instructions: explore.prompt,
   workspace,
-  tools: {
-    search_web: searchWebTool,
-    fetch_url: fetchUrlTool,
-  },
+  tools: exploreTools,
   defaultOptions: {
     ...base.defaultOptions,
     activeTools: [
@@ -25,8 +21,7 @@ export const exploreAgent = new Agent({
       'list_files',
       'grep',
       'file_stat',
-      'search_web',
-      'fetch_url',
+      ...Object.keys(exploreTools),
     ],
     modelSettings: { ...base.defaultOptions.modelSettings, topP: 0.95 },
   },

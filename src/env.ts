@@ -18,7 +18,10 @@ export const env = createEnv({
     SLACK_BOT_TOKEN: z.string().min(1),
     SLACK_APP_TOKEN: z.string().min(1),
     SLACK_USER_TOKEN: z.string().min(1),
-    OPT_IN_CHANNEL: z.string().optional(),
+    OPT_IN_CHANNEL: z
+      .string()
+      .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
+      .optional(),
     LOGS_CHANNEL: z
       .string()
       .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')

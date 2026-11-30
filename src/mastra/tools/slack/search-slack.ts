@@ -274,12 +274,6 @@ export const searchSlackTool = createTool({
       input: ({ input }) => ({
         summary: `searching Slack${input?.content === 'channels' ? ' channels' : ''}${input?.query ? `: ${input.query}` : ''}${input?.cursor ? ' (next page)' : ''}`,
       }),
-      output: ({ input: args, output: result }) => ({
-        summary:
-          args?.content === 'channels'
-            ? `found ${result?.channels.length ?? 0} channels for "${args.query}"`
-            : `found ${result?.messages.length ?? 0} Slack messages for "${args?.query ?? ''}"`,
-      }),
     },
   },
   execute: async ({ query, content, cursor }, context) => {

@@ -31,9 +31,6 @@ export const getUserTool = createTool({
       input: ({ input }) => ({
         summary: `looking up a user${input?.userId ? ` ${input.userId}` : ''}`,
       }),
-      output: ({ output }) => ({
-        summary: output?.userName ?? output?.userId ?? 'user found',
-      }),
     },
   },
   execute: async ({ userId }, context) => {

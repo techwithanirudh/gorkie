@@ -33,9 +33,6 @@ Each call uses one of the person's web lookups, the same limit as search_web.`,
             ? `reading ${new URL(input.url).hostname}`
             : 'reading a page',
       }),
-      output: ({ output }) => ({
-        summary: output?.title ?? output?.url ?? 'URL fetched',
-      }),
     },
   },
   execute: async ({ url }, { abortSignal, requestContext }) => {

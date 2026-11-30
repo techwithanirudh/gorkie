@@ -43,9 +43,6 @@ export const uploadFileTool = createTool({
       input: ({ input }) => ({
         summary: `uploading ${input?.path ? posix.basename(input.path) : 'a file'}`,
       }),
-      output: ({ output }) => ({
-        summary: `uploaded ${output?.filename ?? 'file'}`,
-      }),
     },
   },
   execute: async ({ path, filename, comment, target }, context) => {

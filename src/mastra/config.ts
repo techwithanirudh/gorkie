@@ -3,6 +3,11 @@ export const sandbox = {
   template: 'gorkie-workspace:2.0',
   executionTimeout: 15 * 60 * 1000,
   autoBackgroundMs: 2 * 60 * 1000,
+  // Starting a command takes under 2s on a healthy sandbox. A hung one took
+  // 20 to 57s per spawn, and the model kept probing it for many minutes.
+  spawnTimeoutMs: 20_000,
+  // A Slack scan that needs longer than this should be narrowed, not waited on.
+  codeModeTimeoutMs: 5 * 60 * 1000,
   maxJobs: 3,
   timeout: 16 * 60 * 1000,
   // A cold clone or a large push runs well past E2B's 60s request default, and
@@ -102,8 +107,9 @@ export const subagent = {
 };
 
 export const wrapUp = {
-  warnBeforeTimeoutMs: 3 * 60 * 1000,
-  stopBeforeTimeoutMs: 2 * 60 * 1000,
+  subagent: { warnBeforeMs: 3 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
+  // The orchestrator needs time to write and post its answer, PR links included.
+  orchestrator: { warnBeforeMs: 5 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
 };
 
 const taskTimeoutMs = 15 * 60 * 1000;
@@ -124,6 +130,7 @@ export const threadReads = {
 export const emoji = {
   listTtl: 5 * 60 * 1000,
   searchUrl: 'https://emojis.raygen.dev',
+  proxyUrl: 'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji',
   searchResults: 8,
   searchTimeoutMs: 3000,
 };

@@ -43,9 +43,6 @@ export const generateImageTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'creating an image' }),
-      output: ({ output: out }) => ({
-        summary: `generated ${out?.paths.length ?? 0} image${out?.paths.length === 1 ? '' : 's'}`,
-      }),
     },
   },
   execute: async ({ prompt, n, referenceImages }, context) => {

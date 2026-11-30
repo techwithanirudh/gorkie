@@ -1,11 +1,9 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { env } from '@/env';
+import { emoji } from '../config';
 import { input, output } from '../types/tools/index';
 import { requireSandbox } from '../workspace';
-
-const EMOJI_PROXY_URL =
-  'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji';
 
 export const uploadEmojiTool = createTool({
   id: 'upload_emoji',
@@ -38,9 +36,6 @@ export const uploadEmojiTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'uploading an emoji' }),
-      output: ({ output: out }) => ({
-        summary: `added :${out?.name ?? ''}:`,
-      }),
     },
   },
   execute: async ({ name, path, aliasFor }, context) => {
@@ -53,7 +48,7 @@ export const uploadEmojiTool = createTool({
 
     let response: Response;
     if (aliasFor) {
-      response = await fetch(`${EMOJI_PROXY_URL}/alias`, {
+      response = await fetch(`${emoji.proxyUrl}/alias`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ name, alias_for: aliasFor }),
@@ -73,7 +68,7 @@ export const uploadEmojiTool = createTool({
         new Blob([new Uint8Array(bytes)]),
         path.split('/').pop() ?? name
       );
-      response = await fetch(`${EMOJI_PROXY_URL}/upload`, {
+      response = await fetch(`${emoji.proxyUrl}/upload`, {
         method: 'POST',
         headers,
         body: form,

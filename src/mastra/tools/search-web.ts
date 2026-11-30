@@ -30,9 +30,6 @@ export const searchWebTool = createTool({
       input: ({ input }) => ({
         summary: `searching the web${input?.query ? `: ${input.query}` : ''}`,
       }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.results.length ?? 0} web results for "${input?.query ?? ''}"`,
-      }),
     },
   },
   execute: async ({ query }, { abortSignal, requestContext }) => {

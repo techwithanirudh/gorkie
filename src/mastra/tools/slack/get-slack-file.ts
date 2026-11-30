@@ -10,7 +10,7 @@ import { commandExitSchema } from '../../types';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { downloadEmoji } from './emoji';
-import { assertSlackFileHost, readableSlackFile } from './utils';
+import { assertSlackFileHost, readableSlackFile, safeFilename } from './utils';
 
 export const getSlackFileTool = createTool({
   id: 'get_slack_file',
@@ -34,9 +34,6 @@ export const getSlackFileTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'downloading a Slack file' }),
-      output: ({ output }) => ({
-        summary: output?.filename ?? output?.path ?? 'file downloaded',
-      }),
     },
   },
   execute: async ({ file, filename }, context) => {
@@ -73,11 +70,10 @@ export const getSlackFileTool = createTool({
     }
     // Slack names every pasted screenshot image.png, so the id keeps them apart.
     const defaultName = fileInfo?.name ? `${fileId}-${fileInfo.name}` : fileId;
-    const sanitized = (filename ?? defaultName).replace(/[^\w.-]+/g, '_');
-    const name =
-      sanitized === '' || sanitized === '.' || sanitized === '..'
-        ? 'slack-file'
-        : sanitized;
+    const name = safeFilename({
+      name: filename ?? defaultName,
+      fallback: 'slack-file',
+    });
     const path = p('downloads', name);
     await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
     const partPath = `${path}.part`;

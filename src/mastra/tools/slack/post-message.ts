@@ -129,9 +129,6 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: output?.status === 'sent' ? 'message sent' : 'not sent',
-      }),
     },
   },
   execute: async ({ target, message }, context) => {

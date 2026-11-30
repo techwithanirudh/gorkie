@@ -4,6 +4,15 @@ export const nearLimitPrompt =
 export const runLimitPrompt =
   'This run has reached its limit. Stop working and write your final report now, as text for the agent that delegated to you, not for the user, from what you already have: what you found, how sure you are, and what is left undone. Do not call any more tools.';
 
+export const turnNearLimitPrompt =
+  'This turn is about to hit its time limit, and if it does, nothing more gets posted. Stop starting new work: no new commands, scans, delegations or repo changes. Finish the step you are on, then write your final answer as text from what you already have: what is done, any PR, branch or file links, and what is left undone.';
+
+export const turnLimitPrompt =
+  'This turn is out of time. Do not call any more tools. Write your final answer as text now from what you already have: what is done, any PR, branch or file links, and what is left undone.';
+
+export const wrapUpClearPrompt =
+  'Any earlier note about running out of time was for a previous run. This run has its full time.';
+
 export const lowQuotaPrompt = (lines: string[]) =>
   `<low_quota>\nThis person is near or at a usage limit:\n${lines.join('\n')}\nUse what is left sparingly. Anything used up is refused until it resets, so say what you could not do instead of retrying.\n</low_quota>`;
 

@@ -10,7 +10,7 @@ import {
 import { chat } from './instance';
 import { registerModeration } from './moderation';
 import { guarded } from './moderation/gate';
-import { acceptOptIn } from './onboarding';
+import { acceptOptIn, optInIds } from './onboarding';
 
 export function registerEvents(): void {
   const bot = chat();
@@ -28,7 +28,7 @@ export function registerEvents(): void {
   registerAppHome();
   registerModeration();
 
-  bot.onAction('opt_in_accept', guarded(acceptOptIn));
+  bot.onAction(optInIds.accept, guarded(acceptOptIn));
 
   bot.onAction(feedbackIds.action, guarded(onFeedbackClick));
   bot.onModalSubmit(
