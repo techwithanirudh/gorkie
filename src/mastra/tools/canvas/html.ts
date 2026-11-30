@@ -2,6 +2,7 @@ import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };
 const voidTags = new Set(['br', 'col', 'hr', 'img']);
+const emojiImage = /^$|emoji\.slack-edge\.com|slack-imgs\.com/;
 
 interface ElementNode {
   attrs: Record<string, string>;
@@ -178,6 +179,20 @@ function inlineText(nodes: CanvasNode[]): string {
         out += href ? `[${label}](${href})` : label;
         break;
       }
+      case 'span':
+      case 'control':
+        out += inlineText(node.children);
+        break;
+      case 'br':
+        out += '\n';
+        break;
+      case 'img':
+        // A Slack emoji renders as <img alt="name"> followed by its :name:
+        // text, which is what canvas markdown takes back.
+        if (!(node.attrs.alt && emojiImage.test(String(node.attrs.src)))) {
+          throw unsupported(node.tag);
+        }
+        break;
       default:
         throw unsupported(node.tag);
     }
@@ -209,14 +224,29 @@ function tableRowElements(node: ElementNode): ElementNode[] {
   return rows;
 }
 
-function cellText(cell: ElementNode): string {
-  const parts: string[] = [];
-  for (const child of cell.children) {
-    const wrapped =
-      child.kind === 'element' && (child.tag === 'p' || child.tag === 'div');
-    parts.push(inlineText(wrapped ? child.children : [child]));
+// Canvas markdown writes a cell's paragraphs and list items as lines joined
+// by <br>, so each comes back as one line here.
+function cellLines(node: CanvasNode): string[] {
+  if (node.kind === 'element' && node.tag === 'div') {
+    return node.children.flatMap(cellLines);
   }
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
+  if (node.kind === 'element' && (node.tag === 'ul' || node.tag === 'ol')) {
+    return listBlock(node).items.map((item, index) =>
+      node.tag === 'ol' ? `${index + 1}. ${item}` : `- ${item}`
+    );
+  }
+  const text =
+    node.kind === 'element' && node.tag === 'p'
+      ? inlineText(node.children)
+      : inlineText([node]);
+  return text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim());
+}
+
+function cellText(cell: ElementNode): string {
+  return cell.children
+    .flatMap(cellLines)
+    .filter((line) => line.length > 0)
+    .join('<br>');
 }
 
 function tableBlock(node: ElementNode): CanvasTableBlock {
@@ -232,11 +262,6 @@ function tableBlock(node: ElementNode): CanvasTableBlock {
       'This canvas has a table with no cells, so nothing to update.'
     );
   }
-  if (!firstRow.every((cell) => cell.tag === 'th')) {
-    throw new Error(
-      'This canvas has a table whose header is not its first row. Canvas markdown tables can only be written with a header row, so it was left untouched.'
-    );
-  }
   const header = firstRow.map(cellText);
   const body = bodyRows.map((row) => row.map(cellText));
   for (const row of body) {
@@ -249,7 +274,7 @@ function tableBlock(node: ElementNode): CanvasTableBlock {
   return { header, rows: body, type: 'table' };
 }
 
-function listBlock(node: ElementNode): CanvasBlock {
+function listBlock(node: ElementNode): Extract<CanvasBlock, { type: 'list' }> {
   // Canvas markdown has no checklist syntax that round-trips the ticked state,
   // so a checklist is refused rather than written back as a plain list.
   if (
@@ -260,7 +285,7 @@ function listBlock(node: ElementNode): CanvasBlock {
   }
   return {
     items: childElements(node, 'li').map((item) =>
-      inlineText(item.children).trim()
+      inlineText(item.children).replace(/\s+/g, ' ').trim()
     ),
     ordered: node.tag === 'ol',
     type: 'list',
@@ -342,7 +367,8 @@ function blockToMarkdown(block: CanvasBlock): string {
     case 'heading':
       return `${'#'.repeat(block.level)} ${block.text}`;
     case 'paragraph':
-      return block.text;
+      // A literal <br> is escaped in canvas markdown; a hard break is not.
+      return block.text.trim().replaceAll('\n', '  \n');
     case 'rule':
       return '---';
     case 'code':

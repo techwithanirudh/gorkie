@@ -158,7 +158,7 @@ async function assertTableWritten({
 export const updateCanvasTableTool = createTool({
   id: 'update_canvas_table',
   description:
-    "Rewrite one existing table in a Slack canvas: add, remove or reorder rows, or change the header. Slack's section ids inside a table address single cells, so edit_canvas can change one cell but cannot add or drop a row. This reads the canvas, swaps the table, writes the whole canvas back in one replace, then reads it again to check. The replace gives every block a new id, so comments anchored in the canvas do not survive; for a single cell, edit_canvas on that cell's id is lighter. Match by section heading, then firstCell, then index. Mentions stay in ![](@U123) form. It refuses, naming the element, when the canvas holds something it cannot write back (images, checklists, line breaks, other embeds).",
+    'Rewrite one existing table in a Slack canvas: add, remove or reorder rows, or change the header. Slack\'s section ids inside a table address single cells, so edit_canvas can change one cell but cannot add or drop a row. This reads the canvas, swaps the table, writes the whole canvas back in one replace, then reads it again to check. The replace gives every block a new id, so comments anchored in the canvas do not survive; for a single cell, edit_canvas on that cell\'s id is lighter. Match by section heading, then firstCell, then index. Mentions stay in ![](@U123) form and emoji as :name:. Separate lines or bullets inside one cell read and write as one string joined by <br>, such as "- a<br>- b". Canvas markdown always writes the first row as a header, so a table that had no header row gets its first row styled as one; tell the person. It refuses, naming the element, when the canvas holds something it cannot write back (images other than emoji, checklists, other embeds).',
   inputSchema: input({
     canvasId: canvasIdSchema,
     match: tableMatchSchema,
@@ -202,11 +202,18 @@ export const updateCanvasTableTool = createTool({
     spendSlackCall(context.requestContext);
 
     const ctx = channelContext(context.requestContext);
-    const { html } = await readCanvasHtml({
+    const { html, title } = await readCanvasHtml({
       canvasId,
       currentThreadId: ctx.threadId,
     });
-    const blocks = canvasHtmlToBlocks(html);
+    const parsed = canvasHtmlToBlocks(html);
+    // The HTML starts with the title as an h1, and a replace adds the title
+    // again, so writing it back would stack one more heading per update.
+    const [first] = parsed;
+    const blocks =
+      first?.type === 'heading' && first.level === 1 && first.text === title
+        ? parsed.slice(1)
+        : parsed;
     const tableIndex = findTableIndex({ blocks, match });
     const current = blocks[tableIndex];
     if (current?.type !== 'table') {

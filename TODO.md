@@ -1107,8 +1107,40 @@ YSWS eval round 2 and dev mock tests (2026-11-30):
   (`tools/fetch-url.ts`, `assertWithinLimit({ kind: 'web' })`) just like
   `search_web`, but neither tool description said so. Both descriptions
   now say each call uses one of the person's web lookups. Not tested live.
+- [x] `update_canvas_table` refused the canvas it was meant for: the #free-ai
+  "Free LLM API index" (`F0BTXSSMJCQ`, 6 tables, 25 mentions) holds 42
+  `<br>`, 24 `<span>` and 3 `<img>`, its tables have no header row, and
+  some cells hold bullet lists. A probe canvas made with the dev bot showed
+  what canvas markdown turns into: a literal `<br>` in a paragraph is
+  escaped but two trailing spaces and a newline make one; `:claude:` comes
+  back as `<control><img alt="claude">:claude:</img></control>`; `a<br>b`
+  in a cell becomes two `<p>` in that cell, and `- a<br>- b` becomes a
+  bulleted list in it; every markdown table gets a header row. `html.ts`
+  now reads `span` and non-mention `control` as their text, drops a Slack
+  emoji `img` (its `:name:` text follows it), writes paragraph breaks as
+  hard breaks, drops the trailing `<br/>` Slack puts in list items, and
+  reads a cell's paragraphs and list items as lines joined by `<br>`. A
+  table without a header row is no longer refused: its first row becomes
+  the header, and the tool description tells the model to say so. Other
+  images and checklists are still refused.
+- [x] Every `update_canvas_table` write added one more title heading: the
+  canvas HTML starts with the title as an `h1`, and a markdown replace adds
+  the title again. The tool now leaves out a leading `h1` equal to the
+  canvas title. Checked with two no-op replaces in a row on a copy of the
+  #free-ai canvas (`F0CMURX7CRL`, shared to #gorkie-testing): 1 heading
+  before and after and identical content; before the fix, each replace
+  added one. The copy's 6 tables and 25 mentions match the original
+  exactly after the round trip.
+- [x] The repo's only unit test file, `src/mastra/tools/canvas/html.test.ts`,
+  was deleted on request; no new test files are to be added.
+- [x] The "384m tokens" report: Langfuse shows 234M generation tokens for
+  that user from 2026-11-16 to 11-30 (no double counting from parent spans,
+  about $2), with single hours up to 19.6M on 11-16. Limits went live with
+  1.1 on 2026-11-29 around 19:00 UTC; since then the top user used 3.4M
+  over about 17 hours, so the 3M per 5 hours limit holds. Nothing to fix.
 - [ ] Live dev tests that need the bot running: relevance gate, bare pings,
-  footer, YSWS in Slack.
+  footer, YSWS in Slack, and `update_canvas_table` through the model on
+  `F0CMURX7CRL`.
 
 Self-audit follow-ups (2026-11-30):
 
