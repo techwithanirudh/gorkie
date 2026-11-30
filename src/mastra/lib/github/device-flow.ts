@@ -20,10 +20,6 @@ export async function startDeviceLogin(): Promise<DeviceLogin> {
   };
 }
 
-function oauthError(error: unknown): string | undefined {
-  return oauthErrorSchema.safeParse(error).data?.response.data.error;
-}
-
 export function toAccount(authentication: {
   expiresAt?: string;
   refreshToken?: string;
@@ -66,7 +62,7 @@ export async function awaitDeviceLogin({
       });
       return toAccount(authentication);
     } catch (error) {
-      const code = oauthError(error);
+      const code = oauthErrorSchema.safeParse(error).data?.response.data.error;
       if (code === 'authorization_pending') {
         continue;
       }

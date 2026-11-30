@@ -1,5 +1,12 @@
 import { SlackAdapter } from '@chat-adapter/slack';
-import type { PlanModel } from 'chat';
+import {
+  codeBlock,
+  isTableNode,
+  type PlanModel,
+  parseMarkdown,
+  stringifyMarkdown,
+  tableToAscii,
+} from 'chat';
 import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import pThrottle from 'p-throttle';
@@ -133,6 +140,29 @@ export class SlackAgentAdapter extends SlackAdapter {
         })
       )
     );
+  }
+
+  // Slack's markdown_text shows a markdown table as raw pipes, so a table is
+  // sent the way the adapter's own mrkdwn path renders one: aligned text in a
+  // code block. Messages without a table separator row pass through untouched.
+  protected override async resolveMessageMentions(
+    ...args: Parameters<SlackAdapter['resolveMessageMentions']>
+  ): ReturnType<SlackAdapter['resolveMessageMentions']> {
+    const message = await super.resolveMessageMentions(...args);
+    if (
+      typeof message !== 'object' ||
+      !('markdown' in message) ||
+      !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(
+        message.markdown
+      )
+    ) {
+      return message;
+    }
+    const tree = parseMarkdown(message.markdown);
+    tree.children = tree.children.map((node) =>
+      isTableNode(node) ? codeBlock(tableToAscii(node)) : node
+    );
+    return { ...message, markdown: stringifyMarkdown(tree) };
   }
 
   protected override async resolveInlineMentions(text: string) {

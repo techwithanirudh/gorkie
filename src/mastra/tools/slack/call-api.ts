@@ -4,7 +4,9 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { parseSlackId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
+import { redactSecrets } from '../../lib/redact';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { workDescriptionSchema } from '../../types/progress';
 import { requireSandbox } from '../../workspace';
 import { sandboxPath } from '../../workspace/path';
 import { assertReadableChannel } from './utils';
@@ -73,7 +75,6 @@ const methods = new Map<
   ],
 ]);
 
-const previewChars = 16_384;
 const authParams = new Set(['token', 'as_user', 'client_id', 'client_secret']);
 
 export const callSlackApiTool = createTool({
@@ -91,6 +92,7 @@ Any other method or param is refused, and never pass a token. Channel params mus
 
 Responses can be large, so the full JSON is written to a file in the thread sandbox and only a capped preview comes back. Read the file with read_file when the preview is truncated. If truncated is true and no path came back, the sandbox was unavailable, so narrow the request and call again.`,
   inputSchema: z.strictObject({
+    description: workDescriptionSchema,
     method: z.string().min(1).describe('Slack API method, e.g. "pins.list".'),
     params: z
       .record(z.string(), z.unknown())
@@ -105,6 +107,9 @@ Responses can be large, so the full JSON is written to a file in the thread sand
   }),
   transform: {
     display: {
+      input: ({ input }) => ({
+        summary: input?.description ?? `calling ${input?.method ?? 'Slack'}`,
+      }),
       output: ({ input }) => ({
         summary: `Called Slack API ${input?.method ?? ''}`,
       }),
@@ -141,8 +146,8 @@ Responses can be large, so the full JSON is written to a file in the thread sand
 
     // apiCall throws on ok: false, so a returned body is always a success.
     const response = await slack.webClient.apiCall(method, args);
-    const body = JSON.stringify(response, null, 2);
-    const truncated = body.length > previewChars;
+    const body = JSON.stringify(redactSecrets(response), null, 2);
+    const truncated = body.length > 16_384;
     let path: string | undefined;
     if (truncated) {
       try {
@@ -164,7 +169,7 @@ Responses can be large, so the full JSON is written to a file in the thread sand
       path,
       size: body.length,
       truncated,
-      preview: truncated ? body.slice(0, previewChars) : body,
+      preview: truncated ? body.slice(0, 16_384) : body,
     };
   },
 });

@@ -24,13 +24,6 @@ import { statusUpdateInputSchema } from '../types/tools/status-update';
 
 const turns = new WeakMap<object, Turn>();
 
-function delegationTitle({ agent, args }: { agent: string; args: unknown }) {
-  const prompt = z.looseObject({ prompt: z.string() }).safeParse(args)
-    .data?.prompt;
-  const named = prompt?.match(/^Title: (.+)$/m)?.[1]?.trim();
-  return named ? `${agent}: ${named}` : agent;
-}
-
 function newPhase({
   automatic,
   id,
@@ -150,10 +143,15 @@ export const progress = {
       if (subagentToolNames.includes(toolName)) {
         if (!turn.delegations.has(toolCallId)) {
           const agent = toolName.slice('agent-'.length);
+          const named = z
+            .looseObject({ prompt: z.string() })
+            .safeParse(part.payload.args)
+            .data?.prompt.match(/^Title: (.+)$/m)?.[1]
+            ?.trim();
           const phase = newPhase({
             automatic: false,
             id: `${subagentStepPrefix}${toolCallId}`,
-            title: delegationTitle({ agent, args: part.payload.args }),
+            title: named ? `${agent}: ${named}` : agent,
           });
           turn.delegations.set(toolCallId, phase);
           turn.calls.set(toolCallId, phase);

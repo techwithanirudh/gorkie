@@ -35,11 +35,7 @@ import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
 import { progress } from '../processors/progress';
 import { sandbox } from '../processors/sandbox';
-import {
-  chargeMemoryUsage,
-  chargeSteps,
-  tokenUsage,
-} from '../processors/token-usage';
+import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
 import { instructions } from '../prompts';
@@ -153,7 +149,9 @@ const orchestrator = new Agent({
           ? undefined
           : {
               toolChoice: 'required',
-              activeTools: ['status_update', 'skip', 'react', 'search_emojis'],
+              // skip is left out: offered here it was used as a placeholder
+              // and ended turns that still owed an answer.
+              activeTools: ['status_update', 'react'],
             },
     },
     lowQuota,
@@ -227,8 +225,6 @@ const orchestrator = new Agent({
         scope: 'thread',
         hooks: {
           beforeObservation: skillResultRedactor(),
-          onObservationEnd: chargeMemoryUsage,
-          onReflectionEnd: chargeMemoryUsage,
         },
       },
     },

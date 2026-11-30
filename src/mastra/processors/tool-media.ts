@@ -2,10 +2,6 @@ import type { CompatRule } from '@mastra/core/processors';
 import { image as imageLimits } from '../config';
 import type { MediaPart } from '../types';
 
-function byteLength(base64: string): number {
-  return Math.ceil((base64.length * 3) / 4);
-}
-
 // Every gateway gorkie routes through is OpenAI-compatible, and none of them
 // understand `media` parts inside tool-result content: they JSON-stringify the
 // whole part as text, so the model never sees the image. Relocating it into a
@@ -47,7 +43,7 @@ export const moveToolImages: CompatRule = {
     let bytes = 0;
     for (let i = found.length - 1; i >= 0; i--) {
       const media = found[i];
-      const size = byteLength(media.data);
+      const size = Math.ceil((media.data.length * 3) / 4);
       if (
         keep.size >= imageLimits.maxContextImages ||
         bytes + size > imageLimits.maxContextBytes

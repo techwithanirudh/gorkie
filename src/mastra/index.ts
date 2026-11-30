@@ -29,8 +29,6 @@ process.on('uncaughtException', (err: Error) => {
   logger.error('[process] uncaught exception', { err });
 });
 
-const isProduction = env.NODE_ENV === 'production';
-
 export const mastra = new Mastra({
   agents: { orchestrator, summarizer, research, explore },
   workers: [new TurnDrainWorker()],
@@ -50,17 +48,18 @@ export const mastra = new Mastra({
   // created while the server runs is missed until a restart, because the
   // wake that create() publishes never reaches the running scheduler.
   scheduler: { enabled: true },
-  storage: isProduction
-    ? postgresStore
-    : new MastraCompositeStore({
-        id: 'composite-storage',
-        default: postgresStore,
-        domains: {
-          observability: await new DuckDBStore({
-            path: join(env.PROJECT_ROOT, 'observability.duckdb'),
-          }).getStore('observability'),
-        },
-      }),
+  storage:
+    env.NODE_ENV === 'production'
+      ? postgresStore
+      : new MastraCompositeStore({
+          id: 'composite-storage',
+          default: postgresStore,
+          domains: {
+            observability: await new DuckDBStore({
+              path: join(env.PROJECT_ROOT, 'observability.duckdb'),
+            }).getStore('observability'),
+          },
+        }),
   observability: new Observability({
     configs: {
       default: {
@@ -74,13 +73,15 @@ export const mastra = new Mastra({
         ],
         serviceName: 'orchestrator',
         exporters: [
-          ...(isProduction ? [] : [new MastraStorageExporter()]),
+          ...(env.NODE_ENV === 'production'
+            ? []
+            : [new MastraStorageExporter()]),
           new LangfuseFeedbackExporter(),
           new LangfuseExporter({
             baseUrl: env.LANGFUSE_BASE_URL,
             environment: env.NODE_ENV,
             publicKey: env.LANGFUSE_PUBLIC_KEY,
-            realtime: !isProduction,
+            realtime: env.NODE_ENV !== 'production',
             secretKey: env.LANGFUSE_SECRET_KEY,
           }),
         ],

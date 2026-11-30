@@ -114,7 +114,10 @@ export const labelSchema = z.object({ summary: z.string().nullable() });
 export const fallbackArgs = z.looseObject({
   description: z.string().optional(),
   name: z.string().optional(),
+  owner: z.string().optional(),
   path: z.string().optional(),
+  pattern: z.string().optional(),
+  repo: z.string().optional(),
   query: z.string().optional(),
   skillName: z.string().optional(),
 });

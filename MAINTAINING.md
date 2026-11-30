@@ -109,7 +109,7 @@ The path of one message:
    (`threadContext: { maxMessages: 0 }` in `agents/orchestrator.ts`).
 8. **Agent run.** `defaultHandler` (Mastra) runs the orchestrator. Input
    processors, in order: `autoBackground`, `first-status` (forces a
-   `status_update`, `skip`, `react` or `search_emojis` call on step 0),
+   `status_update` or `react` call on step 0),
    `lowQuota`, `mcpStatus`, `ToolSearchProcessor`, `TokenLimiterProcessor`,
    `ProviderHistoryCompat`. Output processors, in order: `delegatedTools`,
    `progress`, `sandbox`, `tokenUsage`, `turnFooter`.
@@ -197,7 +197,6 @@ forgotten on restart.
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
 | `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
 | `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
-| `processors/token-usage.ts` `requesters` | Who to charge for memory model calls | Memory calls go uncharged until the thread's next turn ends |
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
 | `mcp/index.ts` `listed` | The built-in MCP server's tool list | Listed again on next use |
@@ -322,14 +321,13 @@ A window is 5 hours (`limitWindowHours`) and starts at the first use. The
 expired.
 
 Tokens are uncached input plus output, summed per step. They are charged in
-three places, because Mastra skips output processors on abort:
+two places, because Mastra skips output processors on abort:
 
 1. `tokenUsage.processOutputResult` (`processors/token-usage.ts`) for a run
    that ended normally.
 2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`) for an aborted run.
-3. `chargeMemoryUsage` from Observational Memory's `onObservationEnd` and
-   `onReflectionEnd` hooks. These need the in-memory `requesters` LRU, which
-   is empty after a restart and during a thread's first turn.
+
+Observational Memory's observer and reflector calls are not charged to anyone.
 
 Tokens are checked, not charged, before a turn (`refusedByLimit` in
 `chat/handlers.ts`), before a follow-up button, and before a scheduled fire
@@ -1077,7 +1075,9 @@ A tool can be named in up to seven places. Nothing lists them, so check each:
    Read-only tools only, by convention; nothing checks it.
 4. `agents/research.ts`: the `research` subagent's own list.
 5. `agents/orchestrator.ts` `first-status`: step 0 may call only
-   `status_update`, `skip`, `react` and `search_emojis`.
+   `status_update` and `react`. `skip` is kept out on purpose: offered there,
+   the model used it as a placeholder and ended turns that still owed an
+   answer.
 6. `processors/progress.ts` imports `deferredTools` to label calls.
 7. Prompt and skill text that names the tool: `prompts/`, `workspace/skills/`,
    and other tools' descriptions. Do not rename a model-facing tool id

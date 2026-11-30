@@ -4,8 +4,6 @@ import { logger } from '../lib/logger';
 import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
 
-const stateType = 'gorkie:chat';
-
 // Mastra's threadState domain, because Chat SDK's thread.state is an in-process
 // Map under channels' MastraStateAdapter and a restart empties it. The domain's
 // types only name 'task' and 'goal', but it stores any type.
@@ -49,7 +47,7 @@ async function loadState(threadId: string): Promise<ThreadState> {
     return cached;
   }
   const store = await stateStore();
-  const stored = await store.getState({ threadId, type: stateType });
+  const stored = await store.getState({ threadId, type: 'gorkie:chat' });
   const state = threadStateSchema.safeParse(stored ?? {}).data ?? {};
   cache.set(threadId, state);
   return state;
@@ -82,7 +80,7 @@ export async function setThreadState({
     try {
       const value = { ...(await loadState(thread.id)), ...patch };
       const store = await stateStore();
-      await store.setState({ threadId: thread.id, type: stateType, value });
+      await store.setState({ threadId: thread.id, type: 'gorkie:chat', value });
       cache.set(thread.id, value);
     } catch (error) {
       logger.error('[chat] failed to save thread state', {

@@ -82,8 +82,6 @@ export async function pauseSandbox(
 export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
 
-const unscopedThread = '__unscoped__';
-
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',
   name: 'Workspace',
@@ -92,7 +90,7 @@ export const workspace: Workspace = new Workspace({
     // Mastra can resolve workspace instructions before a thread is bound, and
     // a scheduled or idle wake may arrive without channel context. Throwing
     // here fails the turn on every fallback model.
-    return createSandbox(threadId ?? unscopedThread);
+    return createSandbox(threadId ?? '__unscoped__');
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
@@ -103,7 +101,7 @@ export const workspace: Workspace = new Workspace({
     return new E2BFilesystem({ sandbox });
   },
   sandboxCacheKey: ({ requestContext }) =>
-    channelContext(requestContext).threadId ?? unscopedThread,
+    channelContext(requestContext).threadId ?? '__unscoped__',
   skillSource: new LocalSkillSource({
     basePath:
       [

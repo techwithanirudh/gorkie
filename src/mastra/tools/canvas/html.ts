@@ -6,11 +6,6 @@ import type { Root } from 'mdast';
 import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };
-const writableTags = new Set(
-  'a b blockquote br code col colgroup control del div em h1 h2 h3 hr i img li lnk ol p pre s section span strong table tbody td th thead tr ul'.split(
-    ' '
-  )
-);
 const mention = /(!\[\]\([@#][A-Z0-9]+\))/;
 
 const conversion: Options = {
@@ -45,7 +40,11 @@ function assertWritable(node: RootContent): void {
   if (node.type !== 'element') {
     return;
   }
-  if (!writableTags.has(node.tagName)) {
+  if (
+    !/^(a|b|blockquote|br|code|col|colgroup|control|del|div|em|h[1-3]|hr|i|img|li|lnk|ol|p|pre|s|section|span|strong|table|tbody|td|th|thead|tr|ul)$/.test(
+      node.tagName
+    )
+  ) {
     throw unsupported(node.tagName);
   }
   if (
@@ -178,18 +177,6 @@ function escapeCell(value: string): string {
   return value.replaceAll('\n', ' ').trim().replaceAll('|', '\\|');
 }
 
-function tableToMarkdown(block: CanvasTableBlock): string {
-  const header = block.header.map(escapeCell);
-  const lines = [
-    `| ${header.join(' | ')} |`,
-    `| ${header.map(() => '---').join(' | ')} |`,
-  ];
-  for (const row of block.rows) {
-    lines.push(`| ${row.map(escapeCell).join(' | ')} |`);
-  }
-  return lines.join('\n');
-}
-
 export function canvasHtmlToBlocks(html: string): CanvasBlock[] {
   const tree = fromHtml(html, { fragment: true });
   for (const node of tree.children) {
@@ -202,9 +189,17 @@ export function canvasHtmlToBlocks(html: string): CanvasBlock[] {
 // as <br>; a literal <br> outside a table cell would be escaped.
 export function blocksToMarkdown(blocks: CanvasBlock[]): string {
   return blocks
-    .map((block) =>
-      block.type === 'table' ? tableToMarkdown(block) : block.markdown
-    )
+    .map((block) => {
+      if (block.type !== 'table') {
+        return block.markdown;
+      }
+      const header = block.header.map(escapeCell);
+      return [
+        `| ${header.join(' | ')} |`,
+        `| ${header.map(() => '---').join(' | ')} |`,
+        ...block.rows.map((row) => `| ${row.map(escapeCell).join(' | ')} |`),
+      ].join('\n');
+    })
     .filter((value) => value.length > 0)
     .join('\n\n');
 }
@@ -212,11 +207,7 @@ export function blocksToMarkdown(blocks: CanvasBlock[]): string {
 export function tableBlocks(
   blocks: CanvasBlock[]
 ): { block: CanvasTableBlock; index: number }[] {
-  const tables: { block: CanvasTableBlock; index: number }[] = [];
-  for (const [index, block] of blocks.entries()) {
-    if (block.type === 'table') {
-      tables.push({ block, index });
-    }
-  }
-  return tables;
+  return blocks.flatMap((block, index) =>
+    block.type === 'table' ? [{ block, index }] : []
+  );
 }

@@ -2,7 +2,6 @@ import { detectMediaType } from '@ai-sdk/provider-utils';
 import type { E2BSandbox } from '@mastra/e2b';
 
 const byteUnits = ['B', 'KB', 'MB', 'GB'];
-const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
 export function formatBytes(bytes: number): string {
   let value = bytes;
@@ -11,7 +10,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${oneDecimal.format(value)} ${byteUnits[unit]}`;
+  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(value)} ${byteUnits[unit]}`;
 }
 
 export function viewableImageType(bytes: Uint8Array): string | undefined {

@@ -14,17 +14,6 @@ function errorMessage(error: unknown): string {
   return '';
 }
 
-function isEconnresetError(error: unknown): boolean {
-  const code =
-    error && typeof error === 'object' && 'code' in error
-      ? error.code
-      : undefined;
-  if (typeof code === 'string' && code.toUpperCase() === 'ECONNRESET') {
-    return true;
-  }
-  return /econnreset|socket hang up/i.test(errorMessage(error));
-}
-
 export function defaultErrorProcessors() {
   return [
     // First: Mastra stops calling error processors at the first retry result.
@@ -44,7 +33,19 @@ export function defaultErrorProcessors() {
         // A 400 is deterministic, so fall through to the next model instead.
         { match: isBadRequestError, maxRetries: 0 },
         {
-          match: isEconnresetError,
+          match: (error) => {
+            const code =
+              error && typeof error === 'object' && 'code' in error
+                ? error.code
+                : undefined;
+            if (
+              typeof code === 'string' &&
+              code.toUpperCase() === 'ECONNRESET'
+            ) {
+              return true;
+            }
+            return /econnreset|socket hang up/i.test(errorMessage(error));
+          },
           maxRetries: 2,
           delayMs: ({ retryCount }) => Math.min(1000 * 2 ** retryCount, 30_000),
         },

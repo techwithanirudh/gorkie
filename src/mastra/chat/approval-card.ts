@@ -11,12 +11,6 @@ function humanizeName(name: string): string {
   );
 }
 
-function clipValue(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  const clipped = text.length > 300 ? `${text.slice(0, 300)}…` : text;
-  return neutralizeBroadcasts(clipped);
-}
-
 // The button ids are the ones Mastra's approval handler listens for, so only
 // the card around them changes.
 export function approvalCard({
@@ -46,11 +40,16 @@ export function approvalCard({
       ...(entries.length > 0
         ? [
             Fields(
-              entries
-                .slice(0, 10)
-                .map(([key, value]) =>
-                  Field({ label: humanizeName(key), value: clipValue(value) })
-                )
+              entries.slice(0, 10).map(([key, value]) => {
+                const text =
+                  typeof value === 'string' ? value : JSON.stringify(value);
+                return Field({
+                  label: humanizeName(key),
+                  value: neutralizeBroadcasts(
+                    text.length > 300 ? `${text.slice(0, 300)}…` : text
+                  ),
+                });
+              })
             ),
           ]
         : []),

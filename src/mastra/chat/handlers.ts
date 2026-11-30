@@ -114,15 +114,6 @@ async function runTurn({
 // Channels awaits the whole run in defaultHandler, and batching holds the thread
 // lock until this handler returns. Waiting would queue !stop behind the very run
 // it should stop.
-function startTurn(args: Parameters<typeof runTurn>[0]): void {
-  runTurn(args)
-    .catch((error: unknown) => {
-      logger.error('[chat] turn failed', { error, threadId: args.thread.id });
-      return args.thread.post(stoppedBeforeAnswering);
-    })
-    .catch(() => undefined);
-}
-
 async function refusedByLimit({
   author,
   tellUser,
@@ -266,7 +257,12 @@ async function admitTurn({
   if (shouldStart && !(await shouldStart())) {
     return;
   }
-  startTurn({ defaultHandler, message, skipped, thread });
+  runTurn({ defaultHandler, message, skipped, thread })
+    .catch((error: unknown) => {
+      logger.error('[chat] turn failed', { error, threadId: thread.id });
+      return thread.post(stoppedBeforeAnswering);
+    })
+    .catch(() => undefined);
 }
 
 export async function onMention(

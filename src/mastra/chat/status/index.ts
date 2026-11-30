@@ -95,10 +95,48 @@ function fallbackLabel({
   if (name === 'skill_search') {
     return clean(`searching skills${parsed?.query ? `: ${parsed.query}` : ''}`);
   }
+  if (name === 'search_tools') {
+    return clean(
+      `looking for a tool${parsed?.query ? `: ${parsed.query}` : ''}`
+    );
+  }
+  const target = parsed?.path ? posix.basename(parsed.path) : '';
+  // Mastra's workspace and process tools and the GitHub SDK tools carry no
+  // display transform, so they would otherwise show their raw tool name.
+  const verbs: Record<string, string> = {
+    read_file: 'reading',
+    write_file: 'writing',
+    edit_file: 'editing',
+    delete_file: 'deleting',
+    file_stat: 'checking',
+    view_image: 'looking at',
+    list_files: 'listing files in',
+  };
+  const verb = verbs[name.replace(/^mastra_workspace_/, '')];
+  if (verb) {
+    return clean(
+      `${verb} ${target && target !== '.' ? target : 'the workspace'}`
+    );
+  }
+  if (name === 'grep') {
+    return clean(
+      `searching files${parsed?.pattern ? ` for "${parsed.pattern}"` : ''}`
+    );
+  }
+  if (name === 'get_process_output') {
+    return 'checking a running command';
+  }
+  if (name === 'kill_process') {
+    return 'stopping a command';
+  }
+  if (name.startsWith('github_')) {
+    const repo =
+      parsed?.owner && parsed.repo ? ` in ${parsed.owner}/${parsed.repo}` : '';
+    return clean(`GitHub: ${name.slice(7).replace(/_/g, ' ')}${repo}`);
+  }
   const readable = (title ?? name.replace(/^mastra_workspace_/, ''))
     .replace(/[_-]+/g, ' ')
     .trim();
-  const target = parsed?.path ? posix.basename(parsed.path) : '';
   return clean(`${readable}${target && target !== '.' ? ` ${target}` : ''}`);
 }
 

@@ -324,6 +324,86 @@ YSWS eval round 2 and dev mock tests (2026-11-30):
 - [ ] Subscribe the dev Slack app to `agent_session_stopped` (it is in
   `slack-manifest.json`) so the stop button works on dev.
 
+Full live test pass on dev (2026-11-30), `vmc/gorkie`, posted through a
+connector app into #gorkie-testing and the test DM, checked against thread
+blocks, Mastra memory tool calls and the dev log:
+
+- [x] Passed: DM search (10 results, 3 with links); `call_slack_api` for
+  `usergroups.list` (2,201 groups), `pins.list` and `bookmarks.list`, and
+  `team.info`; `get_user` avatar and pronouns; a sandbox file written then
+  edited without a read (the read-before-write fix); a background
+  `http.server` started, curled and killed; `fetch_url` on a JSON API; a
+  GitHub request in a shared thread moved to a DM; `!stop` during a
+  300-second command (plan "Stopped", one notice "_stopped the current turn,
+  1 running command._", no footer); a background job whose plan went from
+  "Running in the background" with a PID row to "Completed"; a one-off
+  reminder that fired once three minutes later; `!ban @x 2m` recorded with
+  `durationMs: 120000` and `!unban` recorded; `update_canvas_table` adding a
+  row to the #free-ai copy (`F0CMURX7CRL`): 6 to 7 rows, one title heading,
+  25 mentions kept, the stored cell is the plain URL. Every answered turn had
+  the footer and feedback buttons on the answer message except card replies,
+  which post it separately by design.
+- [x] `get_slack_file` with real files uploaded by the dev bot: two different
+  `image.png` files saved as `<fileId>-image.png` with the exact local
+  sha256 each; a 157,286,400-byte file stopped with `!stop` mid-download and
+  fetched again in the same thread matched the local sha256 and size
+  exactly. The tool does not report whether it resumed, so the resume branch
+  itself is not proven, only the end result.
+- [x] Fixed from prod and live evidence: `skip` was offered on the forced
+  first step (`first-status` in `agents/orchestrator.ts`) and the model used
+  it as a placeholder, ending turns that owed an answer. Live: "use your wait
+  tool" ended with `skip("placeholder, continuing work")` and no reply; a
+  foreground research call returned its answer and the model then skipped
+  with "research is still running". Prod, 2026-11-30: `skip("placeholder")`
+  twice, and a skip on a plain summary request. Step 0 now allows only
+  `status_update` and `react` (dropping `search_emojis` also removes the
+  "Looking for an emoji" rows), and `skip`'s description says it ends the
+  turn at once and must not be used as a placeholder, to wait, or with an
+  answer in hand. Retest: the summary request and the gibberish message both
+  got replies.
+- [x] Fixed: `fetch_url` failed 119 times in prod in a week, mostly on JSON
+  APIs and script-rendered pages, because Exa's extractor returns no text
+  for them. The failure message now points to curl in the sandbox.
+- [x] `call_slack_api` responses pass through `lib/redact.ts` before the
+  preview and the sandbox file: `xox*-`/`xapp-` tokens, `pub_secret` query
+  values and fields named like token, secret, password or `permalink_public`
+  become `[redacted]`. The tool now takes a `description` for its activity
+  row, and `search_tools`, the workspace file and process tools and the
+  GitHub tools have readable rows instead of their raw names.
+- [x] Removed: Observational Memory observer and reflector calls are no
+  longer charged to anyone (`chargeMemoryUsage` and its requester cache).
+- [x] Markdown tables in answers showed as raw pipes: the Slack adapter
+  sends markdown as `markdown_text`, which has no table rendering, and the
+  model wrote one despite the prompt's "never a markdown table" (live: the
+  `update_canvas_table` reply). `SlackAgentAdapter.resolveMessageMentions`,
+  which every post, edit and the footer append pass through, now replaces a
+  table node with `tableToAscii` in a code block (what the adapter's own
+  mrkdwn path does), only when the text has a table separator row. Live
+  retest: a requested markdown table arrived as `rich_text_preformatted`
+  with aligned columns.
+- [x] Inlining pass over all of `src/`: 11 module-level constants and 8
+  small helpers used one to three times were inlined at their use sites (for
+  example `isProduction` in `index.ts`, `BUDGET` in `lib/slack-budget.ts`,
+  `isPublicAddress` and `unwrapIPv6` in `mcp/security.ts`, `startTurn` in
+  `chat/handlers.ts`). Left alone on purpose: shared caches and client
+  instances, values used inside loops (regexes, `Intl` formatters, Sets),
+  anything that would need a type cast (`headingLevels`, `refusals`), long
+  literals used two or three times, `config.ts`, `types/`, and exported
+  names. In `tools/canvas/html.ts` the one-call `tableToMarkdown` and the
+  single-use `writableTags` were inlined and `tableBlocks` became one
+  `flatMap`; the #free-ai canvas round trip stayed identical.
+- [ ] Not tested live: the approval requester refusal (needs a second
+  person to click someone else's card; the canvas write in this pass did not
+  ask for approval), Slack's stop button on dev (event not subscribed). Two
+  test turns died because file edits restarted `mastra dev` mid-turn; they
+  were rerun with no edits in between.
+- [ ] The model sometimes claims a tool is missing when it is offered: asked
+  to use `wait`, it searched the deferred catalog, did not find `wait` there,
+  and used a one-off schedule instead (the result still arrived on time).
+- [ ] A canvas cell read back through `stringifyMarkdown` shows `https\://`
+  to the model; the stored canvas text is plain and Slack strips the escape
+  on write, so this is cosmetic.
+
 Self-audit follow-ups (2026-11-30):
 
 gorkie's own audit of the 1.1 code was checked claim by claim against the

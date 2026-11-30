@@ -10,9 +10,6 @@ import { formatBanExpiry, moderatorsOnly } from './cards';
 import { isModerator } from './gate';
 import { recordModeration } from './index';
 
-// Slack adds the |name when the text was escaped, as it does with should_escape.
-const target = /^<@([^|>]+)(?:\|[^>]*)?>\s*(.*)$/s;
-
 export const moderationUsage = {
   ban: '@user [90m|12h|6.5d|2w|perm] [reason]',
   unban: '@user [reason]',
@@ -39,7 +36,9 @@ function moderationCommand(action: ModerationAction): SharedCommand {
     if (!isModerator(actorId)) {
       return moderatorsOnly;
     }
-    const [, mention, rest = ''] = args.match(target) ?? [];
+    // Slack adds the |name when the text was escaped, as it does with should_escape.
+    const [, mention, rest = ''] =
+      args.match(/^<@([^|>]+)(?:\|[^>]*)?>\s*(.*)$/s) ?? [];
     const userId = slackUserIdSchema.safeParse(mention).data;
     if (!userId) {
       return `Usage: \`${prefix}${action} ${moderationUsage[action]}\``;

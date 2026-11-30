@@ -3,17 +3,6 @@ import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 import { slackUserIdSchema } from './mastra/types/user';
 
-const idList = z
-  .string()
-  .optional()
-  .transform(
-    (value) =>
-      value
-        ?.split(',')
-        .map((id) => id.trim())
-        .filter(Boolean) ?? []
-  );
-
 export const env = createEnv({
   server: {
     NODE_ENV: z
@@ -34,7 +23,17 @@ export const env = createEnv({
       .string()
       .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
       .optional(),
-    MODERATORS: idList.pipe(z.array(slackUserIdSchema)),
+    MODERATORS: z
+      .string()
+      .optional()
+      .transform(
+        (value) =>
+          value
+            ?.split(',')
+            .map((id) => id.trim())
+            .filter(Boolean) ?? []
+      )
+      .pipe(z.array(slackUserIdSchema)),
 
     HACKCLUB_API_KEY: z.string().min(1),
     AI_GATEWAY_API_KEY: z.string().min(1),

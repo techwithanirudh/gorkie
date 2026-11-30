@@ -5,8 +5,6 @@ import type { LimitKind } from '../../types';
 import { db } from '../client';
 import { usage } from '../schema';
 
-const windowOpensAfter = sql`now() - make_interval(hours => ${limitWindowHours})`;
-
 export function readUsage(userId: string) {
   return db
     .select()
@@ -14,7 +12,10 @@ export function readUsage(userId: string) {
     .where(
       and(
         eq(usage.userId, rawId(userId)),
-        gt(usage.windowStart, windowOpensAfter)
+        gt(
+          usage.windowStart,
+          sql`now() - make_interval(hours => ${limitWindowHours})`
+        )
       )
     );
 }
@@ -30,7 +31,7 @@ export async function addUsage({
   kind: LimitKind;
   userId: string;
 }): Promise<boolean> {
-  const expired = sql`${usage.windowStart} <= ${windowOpensAfter}`;
+  const expired = sql`${usage.windowStart} <= now() - make_interval(hours => ${limitWindowHours})`;
   const rows = await db
     .insert(usage)
     .values({ kind, used: amount, userId: rawId(userId) })

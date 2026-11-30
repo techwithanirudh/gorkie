@@ -71,9 +71,6 @@ export async function recordModeration({
   return event;
 }
 
-const reportFailed =
-  "Couldn't send that report. Message a gorkie moderator instead.";
-
 async function onReport(event: ActionEvent): Promise<void> {
   const tell = (text: string) =>
     notify({
@@ -87,7 +84,9 @@ async function onReport(event: ActionEvent): Promise<void> {
     if (!env.LOGS_CHANNEL) {
       logger.warn('[moderation] report dropped, LOGS_CHANNEL is not set');
     }
-    await tell(reportFailed);
+    await tell(
+      "Couldn't send that report. Message a gorkie moderator instead."
+    );
     return;
   }
   const { channel } = slack.decodeThreadId(event.threadId);
@@ -116,7 +115,9 @@ async function onReport(event: ActionEvent): Promise<void> {
     });
   if (!posted) {
     await state.delete(key);
-    await tell(reportFailed);
+    await tell(
+      "Couldn't send that report. Message a gorkie moderator instead."
+    );
     return;
   }
   logger.info('[moderation] report', {
