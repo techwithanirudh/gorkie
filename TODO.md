@@ -432,6 +432,29 @@ blocks, Mastra memory tool calls and the dev log:
   Dev writes to a different Langfuse project than production. Langfuse Cloud
   removed the v1 and v2 score read endpoints on 2026-11-16 (reads need
   `/api/public/v3/scores`); gorkie only writes scores, which still works.
+- [x] Longest production turns, 2026-11-23..30 (15 turns of 22 to 45.7
+  minutes, Langfuse): the sandbox, not the model, was the main cost. A 1 GB
+  E2B template (`free -m` 976 MB) made builds slow or OOM-killed (about
+  80-90 minutes across four turns); hung sandboxes were probed with
+  `echo hi` for 14-20 minutes instead of being recycled (about 50 minutes);
+  two code-mode Slack scans ran to the 900 s sandbox limit with no result;
+  one turn hit the 45-minute cap and posted nothing because only subagents
+  got a wrap-up warning. Fixed in `13c012bd`: a 20 s spawn timeout that tells
+  the model to call `kill_sandbox`, a 5-minute code-mode limit whose timeout
+  says to narrow the scan, and an orchestrator wrap-up warning 5 minutes and
+  2 minutes before the cap. Not changed: the sandbox RAM (`memoryMB: 1024` in
+  `workspace/build-template.ts`), a cost decision.
+- [x] Replay of production conversations on dev after `13c012bd`: the bounty
+  submissions request (prod 24.9 minutes with a 902 s hung code-mode read)
+  answered in 5 minutes 4 seconds with the trackers and their links; the gap
+  year audit (prod 22.6 minutes, ended on `wait` with an empty reply after a
+  902 s read) answered in 30 minutes 19 seconds with a summary and a
+  `data_table` card. A fresh Vite react-ts app scaffolded, installed and
+  built in 1 minute 34 seconds, so a small build fits in 1 GB; the prod
+  slowdowns were larger projects. Not replayed: turns that need private
+  repos, tickets, deploy credentials or a photo album.
+- [ ] Decide the E2B template RAM (1 GB today; 2 or 4 GB would stop the OOM
+  builds at a higher per-sandbox cost), then `bun run build:template`.
 - [ ] Not tested live: the approval requester refusal (needs a second
   person to click someone else's card; the canvas write in this pass did not
   ask for approval), Slack's stop button on dev (event not subscribed). Two
