@@ -453,8 +453,11 @@ blocks, Mastra memory tool calls and the dev log:
   built in 1 minute 34 seconds, so a small build fits in 1 GB; the prod
   slowdowns were larger projects. Not replayed: turns that need private
   repos, tickets, deploy credentials or a photo album.
-- [ ] Decide the E2B template RAM (1 GB today; 2 or 4 GB would stop the OOM
-  builds at a higher per-sandbox cost), then `bun run build:template`.
+- [x] E2B template RAM stays at 1 GB (decided 2026-11-30). The sandbox
+  prompt (`prompts/features/sandbox.ts`) already states 1 GB and 2 CPUs and
+  says to cap Node's heap at 768 MB, build with one job and add swap if
+  needed; in the slow production turns the model set 4-6 GB heaps anyway, so
+  more prompt text was not added.
 - [ ] Not tested live: the approval requester refusal (needs a second
   person to click someone else's card; the canvas write in this pass did not
   ask for approval), Slack's stop button on dev (event not subscribed). Two
