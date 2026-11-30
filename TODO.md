@@ -392,6 +392,40 @@ blocks, Mastra memory tool calls and the dev log:
   names. In `tools/canvas/html.ts` the one-call `tableToMarkdown` and the
   single-use `writableTags` were inlined and `tableBlocks` became one
   `flatMap`; the #free-ai canvas round trip stayed identical.
+- [x] Edge-case pass on dev (2026-11-30, second round), `vmc/gorkie`:
+  very short turn ("hi", "what's 2+2", "capital of japan") answered with the
+  footer on the answer; an empty mention got a friendly line; a 16,000
+  character guide split into three messages with the footer on the last; a
+  chart card posted its own message with a separate footer reading "done in
+  19 seconds, after waiting 1 minute" (honest timing while six turns ran);
+  twelve separate commands showed twelve rows; "ily" got a heart reaction
+  and a line; a keyboard smash got a short reply; the approval card for
+  `post_message` was approved by the requester and the message posted.
+  Offline, against the real handlers with only I/O mocked: a bystander's
+  Approve or Deny is refused, a missing record is refused, only the newest
+  20 requesters are kept, thumbs up scores +1, thumbs down opens a modal and
+  scores -1 on submit or close, a repeat click updates the same Langfuse
+  score (`trace:user:thumbs`), malformed button values do not throw.
+- [x] Root cause found and fixed: the forced first step (`first-status`)
+  limited the model to `status_update` and `react`, and the tool-search
+  processor adds `search_tools` after it, so step 0 saw three tools. Asked
+  to list its tools, the model named exactly those. It planned with them:
+  it said `wait` did not exist and used a schedule, searched the catalog
+  for `post_message`, and used `skip` as a placeholder. The first step now
+  shows every tool except `skip`: with all tools but `skip` allowed, a
+  resumed wait had still picked `skip("placeholder")` and never posted,
+  because a forced call that may be `skip` is the cheapest way to end.
+  Retest: the model listed every tool, called `wait` directly and posted
+  "wait works" on resume, and called `post_message` directly.
+- [x] The approval card showed a `post_message` target as JSON; it now
+  renders `slackDestination`'s label (`<#C…>`, a DM or a thread).
+- [x] A turn cut off by a restart could leave its plan on "Working": the
+  drain aborted it but the process could exit before the last plan edit.
+  `chat/turn-drain.ts` now closes every plan still in `runContexts` after
+  aborting. Live: a restart forced mid-command left the plan "Stopped" and
+  posted "that turn stopped before I finished". That dev restart did not log
+  the drain line, so the abort path may have closed it on its own there.
+- [ ] Live thumbs up and down clicks (dev running, waiting for clicks).
 - [ ] Not tested live: the approval requester refusal (needs a second
   person to click someone else's card; the canvas write in this pass did not
   ask for approval), Slack's stop button on dev (event not subscribed). Two
