@@ -223,7 +223,13 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   trace storage is off in production; turning it on needs a retention limit.
 - [ ] Memory: the production process was killed for memory thrash on 11-21
   and 11-24 and by the kernel OOM killer on 12-04 after 3.5 days up
-  (1.8 GB anon RSS), each time ending turns with no notice. Cause not found.
+  (1.8 GB anon RSS), each time ending turns with no notice. One cause found
+  2026-12-04: `MastraStateAdapter` only drops an expired key when that key is
+  read again, and Chat SDK writes a never-read dedupe key for every message
+  in the 817 channels gorkie is in (185 bytes each, one string and one
+  object, the same 1:1 string/object climb `mem.jsonl` shows). Patched with a
+  sweep of expired keys at most once a minute. Check `mem.jsonl` after a day:
+  if `string` and `Object` counts still climb, there is a second cause.
 - [ ] Turns that end with only reasoning: 28 `turn ended without a reply` in
   14 days; in `16f1a425` the last step is 10,042 characters of reasoning with
   `finishReason: stop` and no text. Unproven as the general cause.

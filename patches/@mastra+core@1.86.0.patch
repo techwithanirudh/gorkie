@@ -1,6 +1,57 @@
+diff --git a/dist/run-registry-Bk6QxNE4.cjs b/dist/run-registry-Bk6QxNE4.cjs
+index 52109a3e060ed083b2c7094e681056f25518150a..55e87355012dff6f8b730273a20d31534fb442b3 100644
+--- a/dist/run-registry-Bk6QxNE4.cjs
++++ b/dist/run-registry-Bk6QxNE4.cjs
+@@ -48832,6 +48832,7 @@ var MastraStateAdapter = class {
+ 	locks = /* @__PURE__ */ new Map();
+ 	lists = /* @__PURE__ */ new Map();
+ 	queues = /* @__PURE__ */ new Map();
++	lastSweepAt = 0;
+ 	constructor(memoryStore, getOwnerId) {
+ 		this.memoryStore = memoryStore;
+ 		this.getOwnerId = getOwnerId;
+@@ -48890,12 +48891,14 @@ var MastraStateAdapter = class {
+ 		return cached.value;
+ 	}
+ 	async set(key, value, ttlMs) {
++		this.sweepExpired();
+ 		this.cache.set(key, {
+ 			value,
+ 			expiresAt: ttlMs ? Date.now() + ttlMs : null
+ 		});
+ 	}
+ 	async setIfNotExists(key, value, ttlMs) {
++		this.sweepExpired();
+ 		const existing = this.cache.get(key);
+ 		if (existing) {
+ 			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
+@@ -48911,6 +48914,7 @@ var MastraStateAdapter = class {
+ 		this.cache.delete(key);
+ 	}
+ 	async appendToList(key, value, options) {
++		this.sweepExpired();
+ 		let entry = this.lists.get(key);
+ 		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
+ 		const values = entry?.values ?? [];
+@@ -48977,6 +48981,13 @@ var MastraStateAdapter = class {
+ 	async queueDepth(threadId) {
+ 		return this.queues.get(threadId)?.length ?? 0;
+ 	}
++	sweepExpired() {
++		const now = Date.now();
++		if (now - this.lastSweepAt < 6e4) return;
++		this.lastSweepAt = now;
++		for (const [key, entry] of this.cache) if (entry.expiresAt !== null && entry.expiresAt <= now) this.cache.delete(key);
++		for (const [key, entry] of this.lists) if (entry.expiresAt !== null && entry.expiresAt <= now) this.lists.delete(key);
++	}
+ 	cleanExpiredLocks() {
+ 		const now = Date.now();
+ 		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
+diff --git a/dist/run-registry-Bx06ZIN_.js b/dist/run-registry-Bx06ZIN_.js
+index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..54f318cc00f7ddb8bf8226de51ef01fd9ae607be 100644
 --- a/dist/run-registry-Bx06ZIN_.js
 +++ b/dist/run-registry-Bx06ZIN_.js
-@@ -47730,8 +47730,16 @@
+@@ -47730,8 +47730,16 @@ const PLAN_TITLE = "Working\u2026";
  */
  async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, toolDisplayFn, streamingOptions, channelToolNames, logger, onApprovalPosted, getPendingApproval, takePendingApproval, typingGate, formatError, textFormat }) {
  	const platform = adapter.name;
@@ -19,7 +70,7 @@
  	const tracker = new ToolTracker();
  	const sessionRef = { current: null };
  	const pendingInitialText = [];
-@@ -47740,6 +47748,7 @@
+@@ -47740,6 +47748,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  	const planTitleRef = { current: false };
  	const toolTasksRef = { current: false };
  	const openSession = () => {
@@ -27,7 +78,7 @@
  		let buffer = [];
  		let closed = false;
  		let resolveNext;
-@@ -47762,6 +47771,7 @@
+@@ -47762,6 +47771,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		return {
  			push: (piece) => {
  				if (closed) return;
@@ -35,7 +86,7 @@
  				buffer.push(piece);
  				if (resolveNext) {
  					const r = resolveNext;
-@@ -47780,12 +47790,17 @@
+@@ -47780,12 +47790,17 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			},
  			done: (async () => {
  				try {
@@ -55,7 +106,7 @@
  						buffer = [];
  						if (closed) break;
  						await waitForNext();
-@@ -47798,11 +47813,18 @@
+@@ -47798,11 +47813,18 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  					}
  				} finally {
  					typingGate.active = false;
@@ -75,7 +126,7 @@
  		const s = sessionRef.current;
  		if (!s) {
  			pendingInitialText.length = 0;
-@@ -47836,6 +47858,23 @@
+@@ -47836,6 +47858,23 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		pendingInitialText.length = 0;
  		sessionRef.current.push(piece);
  	};
@@ -99,7 +150,7 @@
  	const pushToolDisplayResult = (result) => {
  		if (result.openIfEmpty === false && !sessionRef.current) return;
  		pushToSession(result.chunk);
-@@ -47929,6 +47968,25 @@
+@@ -47929,6 +47968,25 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		});
  	};
  	for await (const chunk of stream) {
@@ -125,7 +176,7 @@
  		if (aggregatedRecallRef.current) {
  			const probe = asOmChunk(chunk);
  			if (!(probe?.type === "data-om-activation" && probe.data.operationType === "observation")) aggregatedRecallRef.current = null;
-@@ -47941,7 +47999,8 @@
+@@ -47941,7 +47999,8 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			}
  			const om = asOmChunk(chunk);
  			if (om) {
@@ -135,7 +186,7 @@
  				if (om.data.cycleId) {
  					if (!planTitleRef.current) {
  						pushToSession({
-@@ -47993,7 +48052,10 @@
+@@ -47993,7 +48052,10 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "step-finish") {
@@ -147,7 +198,7 @@
  			continue;
  		}
  		if (chunk.type === "file") {
-@@ -48006,11 +48068,12 @@
+@@ -48006,11 +48068,12 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "finish") {
@@ -161,7 +212,7 @@
  			await postStreamError({
  				chunk,
  				chatThread,
-@@ -48022,7 +48085,7 @@
+@@ -48022,7 +48085,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "abort") {
@@ -170,7 +221,7 @@
  			tracker.reset();
  			continue;
  		}
-@@ -48253,7 +48316,7 @@
+@@ -48253,7 +48316,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		}
  		if (chunk.type === "tripwire") {
  			if (chunk.payload.retry) continue;
@@ -179,7 +230,7 @@
  			await postTripwire({
  				chunk,
  				chatThread,
-@@ -48262,7 +48325,7 @@
+@@ -48262,7 +48325,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  	}
@@ -188,7 +239,7 @@
  }
  // src/channels/output-processor.ts
  /** Chunks that carry reply text, kept out of the channel by `textDisplay: 'hidden'`. */
-@@ -48382,8 +48445,13 @@
+@@ -48382,8 +48445,13 @@ var ChatChannelOutputProcessor = class {
  			session = this.#openSession(render, requestContext);
  			state.session = session;
  		}
@@ -203,7 +254,7 @@
  			session.queue.close();
  			try {
  				await session.driverPromise;
-@@ -48413,7 +48481,7 @@
+@@ -48413,7 +48481,7 @@ var ChatChannelOutputProcessor = class {
  		}
  		const threadId = parseMemoryRequestContext(requestContext)?.thread?.id;
  		if (this.#agentChannels && threadId) {
@@ -212,7 +263,52 @@
  			state.render = rebuilt ?? null;
  			return rebuilt ?? void 0;
  		}
-@@ -49874,7 +49942,7 @@
+@@ -48826,6 +48894,7 @@ var MastraStateAdapter = class {
+ 	locks = /* @__PURE__ */ new Map();
+ 	lists = /* @__PURE__ */ new Map();
+ 	queues = /* @__PURE__ */ new Map();
++	lastSweepAt = 0;
+ 	constructor(memoryStore, getOwnerId) {
+ 		this.memoryStore = memoryStore;
+ 		this.getOwnerId = getOwnerId;
+@@ -48884,12 +48953,14 @@ var MastraStateAdapter = class {
+ 		return cached.value;
+ 	}
+ 	async set(key, value, ttlMs) {
++		this.sweepExpired();
+ 		this.cache.set(key, {
+ 			value,
+ 			expiresAt: ttlMs ? Date.now() + ttlMs : null
+ 		});
+ 	}
+ 	async setIfNotExists(key, value, ttlMs) {
++		this.sweepExpired();
+ 		const existing = this.cache.get(key);
+ 		if (existing) {
+ 			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
+@@ -48905,6 +48976,7 @@ var MastraStateAdapter = class {
+ 		this.cache.delete(key);
+ 	}
+ 	async appendToList(key, value, options) {
++		this.sweepExpired();
+ 		let entry = this.lists.get(key);
+ 		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
+ 		const values = entry?.values ?? [];
+@@ -48971,6 +49043,13 @@ var MastraStateAdapter = class {
+ 	async queueDepth(threadId) {
+ 		return this.queues.get(threadId)?.length ?? 0;
+ 	}
++	sweepExpired() {
++		const now = Date.now();
++		if (now - this.lastSweepAt < 6e4) return;
++		this.lastSweepAt = now;
++		for (const [key, entry] of this.cache) if (entry.expiresAt !== null && entry.expiresAt <= now) this.cache.delete(key);
++		for (const [key, entry] of this.lists) if (entry.expiresAt !== null && entry.expiresAt <= now) this.lists.delete(key);
++	}
+ 	cleanExpiredLocks() {
+ 		const now = Date.now();
+ 		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
+@@ -49874,7 +49953,7 @@ var AgentChannels = class {
  							return;
  						}
  						const actorId = event.user?.userId;
@@ -221,7 +317,7 @@
  							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
  								...actionEventContext,
  								requesterId
-@@ -50970,8 +51038,8 @@
+@@ -50970,8 +51049,8 @@ var AgentChannels = class {
  	* `Thread` handle, which the Chat SDK materializes from the stored external id
  	* via `chat.thread(externalThreadId)`.
  	*/
@@ -232,7 +328,7 @@
  	}
  	/**
  	* The channel context and render context for a run on a channel-backed
-@@ -50996,7 +51064,7 @@
+@@ -50996,7 +51075,7 @@ var AgentChannels = class {
  			render
  		};
  	}
@@ -241,7 +337,7 @@
  		const storage = this.getMastra()?.getStorage();
  		if (!storage) return null;
  		const memoryStore = await storage.getStore("memory");
-@@ -51015,7 +51083,7 @@
+@@ -51015,7 +51094,7 @@ var AgentChannels = class {
  		const storedIsDM = thread.metadata?.[IS_DM_KEY];
  		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
  		if (!sender && isDM === chatThread.isDM) return {
@@ -250,7 +346,7 @@
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51045,7 +51113,7 @@
+@@ -51045,7 +51124,7 @@ var AgentChannels = class {
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -259,7 +355,7 @@
  			sender
  		};
  	}
-@@ -51111,7 +51179,7 @@
+@@ -51111,7 +51190,7 @@ var AgentChannels = class {
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -268,7 +364,7 @@
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -51144,7 +51212,7 @@
+@@ -51144,7 +51223,7 @@ var AgentChannels = class {
  				yield chunk;
  			}
  		} finally {
@@ -277,7 +373,7 @@
  				this.log("debug", "Typing clear failed (best-effort)", {
  					platform,
  					threadId: chatThread.id,
-@@ -83387,7 +83455,13 @@
+@@ -83387,7 +83466,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
  					});
  					await options.onError?.({ error });
  				},
@@ -292,7 +388,7 @@
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -100436,6 +100510,16 @@
+@@ -100436,6 +100521,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -309,7 +405,7 @@
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100492,7 +100576,11 @@
+@@ -100492,7 +100587,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -322,7 +418,7 @@
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100521,7 +100609,7 @@
+@@ -100521,7 +100620,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,
@@ -331,9 +427,11 @@
  					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
  				};
  			}
+diff --git a/dist/stream-D9JOykz7.js b/dist/stream-D9JOykz7.js
+index ae35251fb0efc0b0b3690a978303ade2a9b13b93..a3409aa3408c935ba60e57cfa3e37366d19a66b6 100644
 --- a/dist/stream-D9JOykz7.js
 +++ b/dist/stream-D9JOykz7.js
-@@ -7,13 +7,14 @@
+@@ -7,13 +7,14 @@ var ToolStream = class extends WritableStream {
  	runId;
  	writeFn;
  	constructor({ prefix, callId, name, runId }, writeFn) {
