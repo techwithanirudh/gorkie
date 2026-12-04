@@ -14,6 +14,7 @@ import { statusUpdateTool } from './status-update';
 import { uploadEmojiTool } from './upload-emoji';
 import { viewImageTool } from './view-image';
 import { waitTool } from './wait';
+import { yswsLookupTool } from './ysws';
 
 export async function orchestratorTools() {
   return {
@@ -30,6 +31,7 @@ export async function orchestratorTools() {
     ...agentmailTools,
     search_web: searchWebTool,
     fetch_url: fetchUrlTool,
+    ysws_lookup: yswsLookupTool,
     get_slack_file: slackTools.get_slack_file,
     view_image: viewImageTool,
     upload_file: slackTools.upload_file,
@@ -55,6 +57,7 @@ export const deferredTools = {
 export async function researchTools() {
   return {
     slack: (await codeMode({ files: false })).tool,
+    ysws_lookup: yswsLookupTool,
     search_web: searchWebTool,
     fetch_url: fetchUrlTool,
     search_slack: slackTools.search_slack,
@@ -68,6 +71,7 @@ export async function researchTools() {
 }
 
 export const exploreTools = {
+  ysws_lookup: yswsLookupTool,
   search_web: searchWebTool,
   fetch_url: fetchUrlTool,
 };

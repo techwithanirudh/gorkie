@@ -96,6 +96,9 @@ async function assertPublicOnly(token: string): Promise<void> {
   verifiedToken = token;
 }
 
+const searchQueue = pLimit(1);
+const searchCache = new Map<string, { at: number; response: SearchResponse }>();
+
 async function runSearch({
   channelId,
   content,
@@ -109,26 +112,60 @@ async function runSearch({
   query: string;
   token: string;
 }): Promise<SearchResponse> {
+  const key = JSON.stringify([content, query, cursor]);
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) {
+    return hit.response;
+  }
+  const search = (contextChannel: string | undefined) =>
+    searchClient.apiCall('assistant.search.context', {
+      context_channel_id: contextChannel,
+      // Slack expects comma-separated strings, not JSON-encoded arrays.
+      channel_types: 'public_channel',
+      content_types: content,
+      cursor,
+      include_context_messages: content === 'messages',
+      limit: 10,
+      query,
+      token,
+    });
+  // Keep the originating channel attached so Slack can enforce access
+  // controls in that context. A DM, or a channel the token's user is not in,
+  // fails with context_channel_not_found, so those search without it.
+  // Results are public-only either way.
+  const contextChannel = rawId(channelId).startsWith('D')
+    ? undefined
+    : rawId(channelId);
+  const attempt = async (retried: boolean): Promise<unknown> => {
+    try {
+      return await search(retried ? undefined : contextChannel);
+    } catch (error) {
+      const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+      if (!retried && wait !== undefined && wait <= 60) {
+        await Bun.sleep(wait * 1000);
+        return search(contextChannel);
+      }
+      if (
+        !retried &&
+        contextChannel &&
+        slackError(error) === 'context_channel_not_found'
+      ) {
+        return attempt(true);
+      }
+      throw error;
+    }
+  };
   try {
-    return searchResponseSchema.parse(
-      await searchClient.apiCall('assistant.search.context', {
-        // Keep the originating channel attached when searching with a user
-        // token, so Slack can enforce access controls in that context. A DM is
-        // left out: the token's user is not in it, so Slack rejects the search
-        // with context_channel_not_found. Results are still public-only.
-        context_channel_id: rawId(channelId).startsWith('D')
-          ? undefined
-          : rawId(channelId),
-        // Slack expects comma-separated strings, not JSON-encoded arrays.
-        channel_types: 'public_channel',
-        content_types: content,
-        cursor,
-        include_context_messages: content === 'messages',
-        limit: 10,
-        query,
-        token,
-      })
+    // One search at a time across every turn: they share one user token, and
+    // a burst of parallel turns tripped Slack's limit for all of them.
+    const response = searchResponseSchema.parse(
+      await searchQueue(() => attempt(false))
     );
+    if (searchCache.size > 500) {
+      searchCache.clear();
+    }
+    searchCache.set(key, { at: Date.now(), response });
+    return response;
   } catch (error) {
     throw searchFailure(error);
   }

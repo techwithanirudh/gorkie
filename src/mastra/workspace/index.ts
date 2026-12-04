@@ -82,6 +82,14 @@ export async function pauseSandbox(
 export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
 
+// The dev server and the built bundle run from different directories.
+export const skillsPath =
+  [
+    resolve(process.cwd(), 'workspace/skills'),
+    resolve(process.cwd(), '../../../workspace/skills'),
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
+  ].find(existsSync) ?? resolve(process.cwd(), 'workspace/skills');
+
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',
   name: 'Workspace',
@@ -102,17 +110,7 @@ export const workspace: Workspace = new Workspace({
   },
   sandboxCacheKey: ({ requestContext }) =>
     channelContext(requestContext).threadId ?? '__unscoped__',
-  skillSource: new LocalSkillSource({
-    basePath:
-      [
-        resolve(process.cwd(), 'workspace/skills'),
-        resolve(process.cwd(), '../../../workspace/skills'),
-        resolve(
-          dirname(fileURLToPath(import.meta.url)),
-          '../../workspace/skills'
-        ),
-      ].find(existsSync) ?? resolve(process.cwd(), 'workspace/skills'),
-  }),
+  skillSource: new LocalSkillSource({ basePath: skillsPath }),
   skills: ['.'],
   tools: {
     [WORKSPACE_TOOLS.FILESYSTEM.READ_FILE]: {

@@ -121,6 +121,171 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Known issues
 
+From the 2026-12-04 production review (prod database read-only over an SSH tunnel, journal, Slack):
+
+- [x] "gorkie is thinking" showed for 12 minutes after a finished turn in
+  #india thread `6ef3a3ed-9826-4a24-aa98-111374bab745` (2026-12-03). The prod
+  database shows the 19:19 turn's last step at 19:19:27 and its answer posted
+  with "done in 26 seconds"; no turn ran until 19:31:43. Meanwhile two people
+  posted through Claude and ChatGPT connector accounts every 20 to 30 s, and
+  `onSubscribedMessage` and `onMention` call `restoreLiveStatus` before any
+  other check, bot messages included. With a stale `liveStatus` entry (set by
+  `processors/progress.ts` after the turn's `endTurn`), each of those posts
+  re-showed the status. Fix: `restoreLiveStatus` in `chat/handlers.ts` only
+  restores while `runningTurns` counts a turn in that thread, and drops a
+  stale entry otherwise. Not proven which stream part re-set the status after
+  `finish`; Observational Memory `data-om-*` parts are the likely candidate.
+  Not verified live: the status line cannot be read through the Slack API.
+- [x] Channel mentions rendered as raw ids: gorkie-dev posted
+  `` `<#C0BR87Q0DHN>` `` as inline code. The channel rule in
+  `prompts/slack.ts` showed the format wrapped in backticks, and the model
+  copied them. The rule now shows it bare, and `resolveMessageMentions` in
+  `chat/adapter.ts` unwraps an inline code span holding only a `<#C…>` or
+  `<@U…>` mention before posting (broadcasts like `<!here>` stay wrapped).
+- [x] Rebuilt the YSWS skill (`workspace/skills/ysws/SKILL.md`) after an
+  audit of all 64 prod answers in #ysws-finder (Nov 17 to Dec 3): 15 wrong and
+  6 incomplete. Causes, by count: "nothing has X" when the item sat in a
+  login-gated shop (7); recommending closed programs whose shop was still up
+  (6, Pixl five times); stale or inconsistent dates and rates (4, Embassy's
+  end given as Nov 30, Dec 7 and Jan 7 in one week, 3am's spend ledger read
+  as a pay rate); misread questions (3). Source map from a read-only probe of
+  all 41 ongoing programs on 2026-12-04: public item JSON exists only for
+  Phantom (`/api/shop`), Taiyaki (`/api/shop/items`) and closed Alchemize;
+  Crossroads publishes `planning/shop-price-per-hour-*.csv` in its repo
+  (hours, US $/hour, excluded countries); Expedition, Haggle and Club Shop
+  show rewards on public pages; Embassy, Shredder, Tickets, Fallen, Mipmap,
+  Battletown, Bashed, Torque and Half Life need a login. The claim that "most
+  YSWS storefronts expose a price API" is false: 3 of 46 hosts answered.
+  YSWS-Catalog is stale (last commit 2026-10-26, no Embassy, Crossroads,
+  Phantom, Shredder, Taiyaki or Tickets) and is no longer a source. The skill
+  now: events API as the only open/closed source; one sandbox command that
+  lists every public shop item of an open program with hours; `search_slack`
+  for the item name; never "nothing has X"; dates and rates only from a cited
+  page or the newest Slack message; "grant" read as something earned.
+- [x] `ysws_lookup` tool (`tools/ysws.ts`, types in `types/tools/ysws.ts`),
+  on the orchestrator, research and explore agents. One call returns the
+  open and upcoming programs from the events API, matching items from every
+  public shop of an open program, `noShopData` (open programs it cannot see
+  into), and the Slack-only notes (`workspace/skills/ysws/references/notes.md`,
+  read through the exported `skillsPath` so dev and the bundle agree). Shops:
+  Phantom `/api/shop` (per-region hours, blocked countries, verified-only),
+  Taiyaki `/api/shop/items`, the newest Crossroads
+  `planning/shop-price-per-hour-*.csv` (hours, US $/hour, excluded countries),
+  Torque `/api/shop/marquee` (a public sample, in points), Forge `/shop`
+  (Inertia `data-page` JSON, coins, rest-of-world price). Cached 30 minutes.
+  `item` takes comma-separated alternatives; `country` checks shipping and
+  regional hours; `bestValue` ranks items by dollars per hour, using a
+  shop's own $/hour column or a dollar amount in the item name over its hour
+  price, never a guess. The skill was rewritten around it: always also look
+  up the grant that would pay for an item (a hardware grant for drone parts),
+  never answer "nothing has X". Graded on dev against a 60-question bank built
+  from #ysws-finder history (questions, human answers, must and must-not
+  facts): after the fixes, 13 of 17 graded answers passed and 4 were partial,
+  and the partials (drones, best rate) were then fixed in the tool. The first
+  version left the notes as a skill reference file and the model never opened
+  it (Rubik's cube and shoes failed); the notes now ride in the tool result.
+  Not covered: Clubs Shop (club tokens, not hours), TTY, Haggle, Expedition
+  and Battletown pages (HTML scrapes), and every login-gated shop.
+- [x] `search_slack` (`tools/slack/search-slack.ts`): searches run one at a
+  time through a process-wide queue (every turn shares one user token, and a
+  burst of parallel turns tripped Slack's limit for all of them), identical
+  queries are cached for 10 minutes, a rate limit with a wait of 60 s or less
+  is retried once, and `context_channel_not_found` (129 of 444 production
+  calls in 14 days, channels the token's user is not in) retries without the
+  context channel.
+- [ ] Dev and production search with the same `SLACK_USER_TOKEN` (same user
+  id), so they share Slack's rate limit; dev tests drained production's
+  budget on 2026-12-04. Give dev a token from a different user.
+- [ ] Login-gated shops. A Hack Club Auth account for gorkie needs a real
+  name and birthday and its terms treat fake accounts as fraud; an account
+  for gorkie@agentmail.to exists and using it is the owner's call (the owner
+  signs in; the session must stay on the host, never in the sandbox; Phantom
+  gates some items on verification). Legitimate alternative: public item
+  endpoints from organisers. Crossroads (Go, public repo) could mount
+  `listShopItems` from `backend/api/shop.go:184` outside `signedInRoutes` in
+  `backend/api/api.go`; Embassy (Next.js, public repo) could add an
+  `app/api/shop/public/route.ts` over `prisma.shopItem.findMany`; Shredder's
+  source is not public, so only a request in #shredder.
+- [ ] Opt-in card in #ysws-finder: about 46 cards, and in about 32 threads the
+  card was gorkie's only reply. Re-shown to people who had opted in and then
+  left #gorkie; that is intended (membership of #gorkie is the opt-in), so
+  not changed. Whether gorkie should answer in #ysws-finder at all is open.
+- [ ] The opt-in button fails for everyone: 519 `[onboarding] failed to opt
+  in` from 146 users in 14 days, every one `missing_scope`
+  (`channels:write.invites`). `slack-manifest.json` lists the scope but the
+  installed app lacks it, so `onboarding.ts` records the user, the invite
+  throws, and the next 10-minute `refreshAllowlist` drops them again: the
+  real reason opted-in people keep seeing the card. Fix: reinstall the app
+  from the manifest.
+- [ ] Langfuse ingestion has been suspended (usage threshold) since about
+  2026-12-02 12:42 UTC: traces, thumbs scores and `submit_feedback` reports
+  since then were dropped while gorkie told users feedback was saved. Local
+  trace storage is off in production; turning it on needs a retention limit.
+- [ ] Memory: the production process was killed for memory thrash on 11-21
+  and 11-24 and by the kernel OOM killer on 12-04 after 3.5 days up
+  (1.8 GB anon RSS), each time ending turns with no notice. Cause not found.
+- [ ] Turns that end with only reasoning: 28 `turn ended without a reply` in
+  14 days; in `16f1a425` the last step is 10,042 characters of reasoning with
+  `finishReason: stop` and no text. Unproven as the general cause.
+- [ ] Code-mode Slack scans: 1,339 `conversations.info` rate limits since the
+  2026-11-30 deploy, from `Promise.all` over 25 to 50 history reads.
+- [ ] User MCP tokens with characters outside Latin-1 make Bun throw `Header
+  '14' has invalid value`; `types/mcp.ts:24` accepts any string, so reject
+  them when saved.
+
+From the 2026-12-01 production review of one DM thread, a feedback thread and the usage limits:
+
+- [x] A pending approval card held every later message in its thread. Mastra's
+  `dispatchInboundMessage` (`@mastra/core` `run-registry-*.js`) calls
+  `sendMessage` with `ifIdle: wake`; when the thread has a run suspended on
+  `tool-call-approval`, the message is delivered into that run instead of
+  starting one, logged only at debug ("inbound message did not start a run …
+  awaiting tool approval"). In production a DM thread paused on an
+  `update_canvas_table` card at 18:17 UTC; the requester's messages at 18:21,
+  18:22, 18:25 and 18:36 each logged `[chat] turn started` but no agent run
+  appears in Langfuse until the thread woke at 20:00, and the 18:36 message
+  was only saved at 20:01. Fix: `declinePendingApprovals` in
+  `chat/handlers.ts`, called from `admitTurn` after the relevance check. When
+  the message's author is the recorded requester (`approvalRequesters`), it
+  scans the newest 50 thread messages for gorkie cards that still carry a
+  `tool_deny:<id>` button and sends each back through `chat().processAction`
+  as a deny, so the ban and requester checks in `onAction` run and Mastra
+  resumes the run with a decline that then sees the reply. A reply from anyone
+  else leaves the card alone. The card reads "Denied by X, skipped because a
+  new message came in" through `grantedCards`, which now applies to denied
+  cards too (`chat/activity.ts`). Verified live on the dev bot in
+  #gorkie-testing: the card flipped to denied and the reply got its answer
+  ("56") 26 s later. An earlier premise in this review, that the requester's
+  messages arrived at 04:25 UTC and were dropped without any log line, was
+  wrong: the screenshot's relative times were read against the wrong clock;
+  the production journal and database place them at 18:21 to 18:36 the day
+  before. Not done: expiring a card nobody answers, and telling the next
+  scheduled run that an approval is still pending.
+- [ ] The relevance check said `respond: false` (01:15:56 UTC) to "no like
+  #meta (C0188CY57PZ)", a direct correction of gorkie's previous answer in
+  `slack:C0A6C5F52BE:1796087698.862749`. A local replay of the same thread
+  through `shouldRespond` said yes 6 of 6 times, so it is model variance on
+  `vmc/gorkie` with `reasoning: 'none'`, or the fallback model; the log does
+  not say which model answered. Since that deploy the check said no to 5 of 9
+  messages. Options: log the model that answered; skip the check (answer yes)
+  when the newest message comes from the person gorkie just answered and
+  follows gorkie's reply directly.
+- [ ] A bare ping in a channel gorkie is not in failed the whole
+  turn with `not_in_channel` at 01:17:11 UTC (`[chat] turn failed`), after the
+  status call failed with the same error. The only failed turn since the
+  2026-11-30 15:22 deploy and none in the 7 days before. Needs the stack from
+  the production journal to find which call threw.
+- [ ] Usage limits: one person hit the 3M-token limit after about 17 turns in
+  2.7 hours of one DM thread (655 model calls at 80k to 125k context). Cache
+  hit rate was 93% overall but 73% on the `morph` provider that `vmc/gorkie`
+  routes to, and each provider switch re-reads about 80k uncached. Langfuse's
+  per-user sum undercounts the limit (another person was refused at 20:52 UTC
+  while Langfuse showed about 1.8M). Not a bug in the counter; a decision on
+  the limit or on provider pinning.
+- [ ] The chat logger runs at `warn` (`agents/orchestrator.ts`
+  `chatOptions.logger`), which hides Chat SDK `message-queued`,
+  `message-expired` and `message-dropped` lines, all at info.
+
 Full-read reviews of tools, GitHub and workspace, App Home and prompts (2026-11-30):
 
 - [x] `MAINTAINING.md`: corrected the sandbox lookup (the `gorkie-<hash>` id is
