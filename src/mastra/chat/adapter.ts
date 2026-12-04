@@ -148,10 +148,20 @@ export class SlackAgentAdapter extends SlackAdapter {
   protected override async resolveMessageMentions(
     ...args: Parameters<SlackAdapter['resolveMessageMentions']>
   ): ReturnType<SlackAdapter['resolveMessageMentions']> {
-    const message = await super.resolveMessageMentions(...args);
+    const resolved = await super.resolveMessageMentions(...args);
+    if (typeof resolved !== 'object' || !('markdown' in resolved)) {
+      return resolved;
+    }
+    // The model sometimes wraps a channel or user mention in an inline code
+    // span, which Slack shows as the raw id instead of a link.
+    const message = {
+      ...resolved,
+      markdown: resolved.markdown.replace(
+        /(?<!`)`(<[#@][A-Z0-9]+(?:\|[^>`]*)?>)`(?!`)/g,
+        '$1'
+      ),
+    };
     if (
-      typeof message !== 'object' ||
-      !('markdown' in message) ||
       !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(
         message.markdown
       )

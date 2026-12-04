@@ -177,9 +177,11 @@ where status in ('pending', 'running', 'suspended');
 ```
 
 `mastra_thread_state.value` holds `lastSeenMessage`, `respondOnThreadMessages`,
-`dropMessagesBefore` (ms epoch of the last `!stop`) and `approvalRequesters`
-(tool call id to Slack user, newest 20). Deleting the row resets the thread to
-"never seen".
+`dropMessagesBefore` (ms epoch of the last `!stop`), `approvalRequesters`
+(tool call id to Slack user, newest 20) and `approvalGrants` (Slack user to tool
+name or `*` to the ms epoch the grant ends, 24 hours after it was given; see
+[Always allow](#always-allow)). Deleting the row resets the thread to "never
+seen" and drops every grant in it.
 
 **Chat SDK state.** Channels' `MastraStateAdapter` persists only thread
 subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps the
@@ -193,6 +195,8 @@ forgotten on restart.
 | Where | What | Effect of a restart |
 |---|---|---|
 | `chat/handlers.ts` `runningTurns` | Turns running per thread | None once the turn is gone |
+| `chat/state.ts` `liveRuns` | Threads with a person present (their turn running, or their approval click resuming a run) | Grants do not apply until that person's next message or click |
+| `chat/approval-card.ts` `grantedCards` | Card text for an Allow click, for the few seconds Mastra edits the card | The card reads as a plain approval |
 | `chat/state.ts` `answeredTurns`, `inFlightMessages` | Whether a turn answered, its newest message | The killed turn does not move the cursor |
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
 | `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
@@ -235,7 +239,7 @@ closes the plan itself through `runContexts` for that case.
 | Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
 | `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
-| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`) |
+| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). The two Allow buttons also record a grant first (see [Always allow](#always-allow)) |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
 | Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved. Nothing the model was about to write is posted, which is why the wrap-up warning below exists |
 | `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, kills sandbox jobs, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, closes the plan. `onAbort` charges tokens and pauses the sandbox |
@@ -418,7 +422,7 @@ are redacted. Every gorkie line starts with a prefix naming the subsystem:
 | `[self-check]` | Startup checks (`lib/self-check.ts`) |
 | `[process]` | Unhandled rejections and exceptions (`index.ts`) |
 | `[chat]` | Handlers, gate, thread state |
-| `[commands]` | `!stop`, `!compact`, slash commands |
+| `[commands]` | `!stop`, `!compact`, `!approvals`, slash commands |
 | `[activity]`, `[answer]`, `[card]`, `[names]` | Activity card and answer rendering |
 | `[turn-footer]`, `[feedback]` | Footer and thumbs |
 | `[model]` | Provider errors |
@@ -1134,6 +1138,9 @@ Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
 - `edit_canvas` and `update_canvas_table`: approval, unless the canvas is
   shared only in the current channel (`tools/canvas/utils.ts`
   `canvasWriteNeedsApproval`).
+- Every approval above, plus GitHub and user MCP tools, first asks
+  `grantAllows` (`chat/state.ts`), which skips the card when the requester has
+  an Always allow grant in this thread. See [Always allow](#always-allow).
 - `post_message`: approval, unless it is a DM to the requester. It refuses
   bots, deactivated users, people outside the workspace, Slack Connect
   channels, other DMs, and private channels the requester is not in
@@ -1141,6 +1148,60 @@ Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
   runs twice on purpose: before the approval card and again after approval.
   The `send` limit is checked without charging first, charged at the send, and
   refunded if the send fails.
+
+### Always allow
+
+An approval card has four buttons: Approve and Deny (`tool_approve:<id>`,
+`tool_deny:<id>`, Mastra's), and Allow in this thread
+(`tool_allow_thread:<id>`, the tool name in the button value) and Allow
+everything here (`tool_allow_all:<id>`), gorkie's. `!approvals` sets the same
+grants by typed command: `!approvals` lists the caller's grants here,
+`!approvals allow <tool>` and `!approvals allow all` add one (the tool name
+must be `post_message`, `edit_canvas`, `update_canvas_table`, a GitHub tool or
+one of the caller's MCP tools), `!approvals reset` clears them. No tool can
+change grants, so text the model reads cannot turn approvals off.
+
+- **Click.** `onAction` (`chat/handlers.ts`) runs `refusedApproval` for the
+  allow ids too, so a bystander or an unknown requester is refused with the
+  same notice. `allowAndApprove` then writes the grant with `grantApproval`
+  and approves the current call. Mastra's `defaultHandler` takes no arguments
+  and reads the action id from the event it closed over, so gorkie cannot hand
+  it a different id: it re-sends the click through `chat().processAction` as
+  `tool_approve:<id>`, which runs `onAction` (ban and requester checks) again
+  and then Mastra's handler. The card edit reads `grantedCards` to say
+  "Approved by X, allowed for the rest of this thread" or "allowed everything
+  in this thread".
+- **Storage.** `approvalGrants` in thread state, per Slack user, per tool name
+  (`*` for everything), each with its own end time 24 hours out, because the
+  thread state row has no TTL. Expired entries are ignored on read and pruned
+  on that person's next grant.
+- **Check.** `grantAllows({ everything, requestContext, toolName })` is the
+  first step of every approval decision: `post_message`, `edit_canvas`,
+  `update_canvas_table` (`canvasWriteNeedsApproval`), the GitHub SDK tools
+  (`needsApproval` turns into a function closing over the turn's request
+  context), `github_checkout`, `github_push_branch`, and user MCP tools
+  (`approvalFor` in `mcp/user-servers/approval.ts`, named `<server>_<tool>`).
+  A grant naming the tool always counts. `*` counts only when the site passes
+  `everything: true`.
+- **No live requester, no grant.** The request context must carry a `userId`
+  that is not the bot or Slackbot, a `messageId`, and a thread in `liveRuns`:
+  a turn started by a message (`runTurn`) or an approve or deny click being
+  handled. Scheduled tasks and `wait` wakes carry no `messageId`; background
+  task wakes keep the old one but start outside both, so all three ask.
+- **What `*` never covers.** User MCP tools that are deletes (destructive hint
+  or a `delete_`/`remove_` name) or on a server set to ask before every tool;
+  `github_push_branch`, because the repo's default branch is unknown until the
+  push runs; `post_message` to anywhere but the current thread (a DM to the
+  requester needs no approval at all). A grant naming that tool still covers
+  it.
+- **A reply answers the card.** While a run waits on an approval, Mastra
+  delivers new messages into that run instead of starting a turn, so they sit
+  unseen until the card is answered. `declinePendingApprovals` in `admitTurn`
+  handles the requester replying instead of clicking: it finds their cards
+  that still have a `tool_deny:<id>` button among the newest 50 thread
+  messages and re-sends each as a deny through `chat().processAction`. The
+  card reads "Denied by X, skipped because a new message came in", and the
+  resumed run answers the reply. Someone else's reply leaves the card alone.
 
 ### Slack call budget
 
@@ -1272,7 +1333,9 @@ called from `registerEvents` after Slack connects.
   cannot call them.
 - **Approval** (`mcp/user-servers/approval.ts`): a tool is a delete if the
   server marks it destructive or its name starts with `delete_` or `remove_`;
-  a read if the server marks it read-only; otherwise a write.
+  a read if the server marks it read-only; otherwise a write. An Always allow
+  grant can skip the card, but `*` never covers a delete or a server set to
+  ask before everything (see [Always allow](#always-allow)).
 - **Connections** are cached per person in memory
   (`mcp/user-servers/client.ts` `clients`), rebuilt when that person's server
   list, URL, token or permission changes, and after a restart. The URL is
@@ -1394,7 +1457,7 @@ covers the rows marked yes.
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |
-| `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
+| `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>`; `defaultHandler` reading the action id from the event it closed over, which is why an Allow click is re-sent through `chat().processAction` | Ids documented, the closure is not | Ids only |
 | `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
 | `chat/activity.ts` | `toolDisplay.activity`, called only by patched code | Patch | Yes (markers) |
 | `processors/progress.ts` | Chunk `metadata.gorkieActivity` read by patched code | Patch | Yes (markers) |
@@ -1426,6 +1489,9 @@ says what to look for.
 - [ ] `!stop` during a long tool call: `_stopped the current turn..._`, plan closes, status clears, no "stopped before I finished" notice.
 - [ ] Slack's own stop button on a running turn: plan closes, the run stops.
 - [ ] An approval card: the requester's click works; a second person's click is refused with `Only <@...> can answer this approval.`
+- [ ] Allow in this thread on a `post_message` card: the card reads `Approved by X, allowed for the rest of this thread`, the next `post_message` in the thread sends without a card, another person's turn still gets one, and `!approvals reset` brings the card back.
+- [ ] `!approvals allow all`, then a `post_message` to another channel: it still asks.
+- [ ] An approval card, then the requester replies instead of clicking: the card reads `Denied by X, skipped because a new message came in` and the reply gets an answer (`[chat] reply declined a pending approval`).
 - [ ] A sandbox command that runs past 2 minutes moves to the background with a PID, and `get_process_output` reads it.
 - [ ] `wait` for about a minute: the thread wakes and posts.
 - [ ] A scheduled task fires and posts in its thread.

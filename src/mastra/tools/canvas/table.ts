@@ -162,6 +162,7 @@ export const updateCanvasTableTool = createTool({
     canvasWriteNeedsApproval({
       canvasId,
       requestContext: ctx?.requestContext,
+      toolName: 'update_canvas_table',
     }),
   transform: {
     display: {

@@ -3,6 +3,7 @@ import type { CommandHandler, SharedCommand } from '../../types';
 import { rawText, withoutLeadingMentions } from '../message';
 import { ban, bans, unban } from '../moderation/commands';
 import { notify } from '../notify';
+import { approvals } from './approvals';
 import { compact } from './compact';
 import { connections } from './connections';
 import { help } from './help';
@@ -10,6 +11,7 @@ import { limits } from './limits';
 import { stop } from './stop';
 
 export const threadCommands: Record<string, CommandHandler> = {
+  approvals,
   compact,
   stop,
 };
@@ -35,7 +37,7 @@ export async function handleCommand({
   const [, name = '', args = ''] = body.match(/^!(\w+)\b\s*(.*)$/is) ?? [];
   const threadCommand = threadCommands[name.toLowerCase()];
   if (threadCommand) {
-    await threadCommand({ message, thread });
+    await threadCommand({ args, message, thread });
     return true;
   }
   const shared = sharedCommands[name.toLowerCase()];

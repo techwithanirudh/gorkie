@@ -13,18 +13,27 @@ function humanizeName(name: string): string {
   );
 }
 
-// The button ids are the ones Mastra's approval handler listens for, so only
-// the card around them changes.
+// toolCallId to why the answered card was answered: an "Allow" click, or a
+// reply that declined it. handlers sets it around the decision it hands to
+// Mastra, whose card edit lands in between.
+export const grantedCards = new Map<string, string>();
+
+// The approve and deny ids are the ones Mastra's approval handler listens for.
+// The allow buttons are gorkie's: handlers records the grant, then hands
+// Mastra a plain approve. The tool name rides as the value because the click
+// carries nothing else about the call.
 export function approvalCard({
   args,
   decision,
   displayName,
   toolCallId,
+  toolName,
 }: {
   args: unknown;
   decision?: string;
   displayName: string;
   toolCallId: string;
+  toolName: string;
 }) {
   const entries =
     typeof args === 'object' && args !== null
@@ -74,6 +83,15 @@ export function approvalCard({
                 id: `tool_deny:${toolCallId}`,
                 label: 'Deny',
                 style: 'danger',
+              }),
+              Button({
+                id: `tool_allow_thread:${toolCallId}`,
+                label: 'Allow in this thread',
+                value: toolName,
+              }),
+              Button({
+                id: `tool_allow_all:${toolCallId}`,
+                label: 'Allow everything here',
               }),
             ]),
           ]),

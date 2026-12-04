@@ -1,3 +1,4 @@
+import { grantAllows } from '../../chat/state';
 import { asksBefore, type ToolKind, type ToolPermission } from '../../types';
 
 export const unlabelledServers = new Set<string>();
@@ -10,14 +11,22 @@ export const coverageKey = ({
   userId: string;
 }): string => `${userId}:${serverName}`;
 
-export function approvalFor(permission: ToolPermission) {
-  return ({
+export function approvalFor({
+  permission,
+  serverName,
+}: {
+  permission: ToolPermission;
+  serverName: string;
+}) {
+  return async ({
     annotations,
+    requestContext,
     toolName,
   }: {
     annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean };
+    requestContext?: Record<string, unknown>;
     toolName: string;
-  }): boolean => {
+  }): Promise<boolean> => {
     let kind: ToolKind = 'write';
     if (
       annotations?.destructiveHint === true ||
@@ -28,6 +37,15 @@ export function approvalFor(permission: ToolPermission) {
     } else if (annotations?.readOnlyHint === true) {
       kind = 'read';
     }
-    return asksBefore({ kind, level: permission });
+    if (!asksBefore({ kind, level: permission })) {
+      return false;
+    }
+    // A '*' grant stops short of deletes and of servers set to ask before
+    // everything; the person has to name those tools one by one.
+    return !(await grantAllows({
+      everything: kind !== 'delete' && permission !== 'all',
+      requestContext,
+      toolName: `${serverName}_${toolName}`,
+    }));
   };
 }

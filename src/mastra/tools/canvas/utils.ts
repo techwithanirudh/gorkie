@@ -1,6 +1,7 @@
 import { fetchSlackFile } from '@chat-adapter/slack/api';
 import { env } from '@/env';
 import { slack } from '../../chat/client';
+import { grantAllows } from '../../chat/state';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
 import {
@@ -33,10 +34,15 @@ export function canvasReadOnlyMessage(canvasId: string): string {
 export async function canvasWriteNeedsApproval({
   canvasId,
   requestContext,
+  toolName,
 }: {
   canvasId: string;
   requestContext?: Parameters<typeof channelContext>[0];
+  toolName: string;
 }): Promise<boolean> {
+  if (await grantAllows({ everything: true, requestContext, toolName })) {
+    return false;
+  }
   const { channelId } = channelContext(requestContext);
   const info = await slack.webClient.files
     .info({ file: canvasId })

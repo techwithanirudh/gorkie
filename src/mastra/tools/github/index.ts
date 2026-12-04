@@ -6,6 +6,7 @@ import {
 } from '@github-tools/sdk';
 import type { RequestContext } from '@mastra/core/request-context';
 import { z } from 'zod';
+import { grantAllows } from '../../chat/state';
 import { githubAccess, githubAccessToken } from '../../lib/github';
 import { logger } from '../../lib/logger';
 import {
@@ -135,6 +136,15 @@ async function runGithubTool({
   }
 }
 
+const githubToolId = (name: GithubToolName) =>
+  `github_${name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}`;
+
+export const githubToolIds = [
+  ...ALLOWLIST.map(githubToolId),
+  'github_checkout',
+  'github_push_branch',
+];
+
 export async function githubTools({
   channelId,
   isDM,
@@ -170,7 +180,7 @@ export async function githubTools({
     for (const name of ALLOWLIST) {
       // The SDK's formatter is AI SDK shaped; Mastra hands it the result alone.
       const { toModelOutput: format, execute, ...tool } = built[name];
-      const id = `github_${name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}`;
+      const id = githubToolId(name);
       if (!direct) {
         // The SDK's formatters assume a GitHub API result, and
         // listPullRequestFiles throws on a handoff message, so drop them.
@@ -191,10 +201,14 @@ export async function githubTools({
         }),
         execute: (args: unknown, options: Parameters<typeof execute>[1]) =>
           runGithubTool({ args, execute, name, options, token }),
-        needsApproval: asksBefore({
-          kind: isWriteTool(name) ? 'write' : 'read',
-          level,
-        }),
+        needsApproval:
+          asksBefore({ kind: isWriteTool(name) ? 'write' : 'read', level }) &&
+          (async () =>
+            !(await grantAllows({
+              everything: true,
+              requestContext,
+              toolName: id,
+            }))),
         ...(format && {
           toModelOutput: (result: unknown) =>
             result === undefined

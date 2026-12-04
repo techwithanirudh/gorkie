@@ -1,4 +1,5 @@
 import { createTool } from '@mastra/core/tools';
+import { grantAllows } from '../../chat/state';
 import { githubAccessToken } from '../../lib/github';
 import { repoAccess } from '../../lib/github/api';
 import { sh } from '../../lib/utils';
@@ -37,8 +38,12 @@ export const checkoutTool = ({
     description:
       'Clone a repository into the sandbox and check out a branch, so you can build, test, and edit across many files. Required before github_push_branch: pushing needs the repo present in the sandbox first. Safe to run again.',
     requireApproval: approval
-      ? async ({ repository }) =>
-          (await checkoutAccess({ repository, userId })).private
+      ? async ({ repository }, ctx) =>
+          !(await grantAllows({
+            everything: true,
+            requestContext: ctx?.requestContext,
+            toolName: 'github_checkout',
+          })) && (await checkoutAccess({ repository, userId })).private
       : false,
     inputSchema: input({
       repository: repositorySchema.describe(

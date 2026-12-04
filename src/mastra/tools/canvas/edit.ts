@@ -21,6 +21,7 @@ export const editCanvasTool = createTool({
     canvasWriteNeedsApproval({
       canvasId,
       requestContext: ctx?.requestContext,
+      toolName: 'edit_canvas',
     }),
   transform: {
     display: {

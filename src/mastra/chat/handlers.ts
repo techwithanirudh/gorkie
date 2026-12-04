@@ -8,6 +8,7 @@ import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
 import { followUpActionPrefix } from './answer';
+import { grantedCards } from './approval-card';
 import { attachments } from './attachments';
 import { slack } from './client';
 import { handleCommand } from './commands';
@@ -22,11 +23,14 @@ import { offerOptIn } from './onboarding';
 import { postAsPerson } from './send';
 import {
   answeredTurns,
+  everyTool,
+  grantApproval,
   inFlightMessages,
   setThreadState,
   stoppedBeforeAnswering,
   threadState,
   turnKey,
+  whileLive,
 } from './state';
 import { liveStatus } from './status';
 
@@ -39,6 +43,13 @@ function isFromBot(message: Message): boolean {
 const runningTurns = new Map<string, number>();
 
 function restoreLiveStatus(thread: Thread): void {
+  // A status can outlive its turn, and every message, from bots too, calls
+  // this. In production a thread where two connector bots posted every half
+  // minute showed "is thinking" for 12 minutes after the answer was done.
+  if (!runningTurns.get(thread.id)) {
+    liveStatus.delete(thread.id);
+    return;
+  }
   const text = liveStatus.get(thread.id);
   if (text) {
     thread.startTyping(text).catch((error: unknown) => {
@@ -90,7 +101,10 @@ async function runTurn({
       thread,
     });
     inFlightMessages.set(thread.id, message.id);
-    await defaultHandler(thread, delivered);
+    await whileLive({
+      run: () => defaultHandler(thread, delivered),
+      threadId: thread.id,
+    });
   } finally {
     answered = answeredTurns.get(key) === true;
     answeredTurns.delete(key);
@@ -206,6 +220,65 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
   return following;
 }
 
+// Mastra hands a message to a run paused on an approval instead of starting a
+// turn, so it waits unseen until the card is answered. The requester replying
+// instead answers their own live cards with a deny, back through Chat SDK so
+// the usual checks run, and the resumed run picks up the reply.
+async function declinePendingApprovals({
+  message,
+  thread,
+}: {
+  message: Message;
+  thread: Thread;
+}): Promise<void> {
+  const requesters = (await threadState(thread))?.approvalRequesters ?? {};
+  const mine = new Set(
+    Object.entries(requesters)
+      .filter(([, userId]) => userId === message.author.userId)
+      .map(([toolCallId]) => toolCallId)
+  );
+  if (mine.size === 0) {
+    return;
+  }
+  let scanned = 0;
+  for await (const previous of thread.messages) {
+    scanned += 1;
+    if (scanned > 50) {
+      break;
+    }
+    // An answered card has no buttons left, so only live cards match.
+    const toolCallId = previous.author.isMe
+      ? /"action_id":"tool_deny:([^"]+)"/.exec(
+          JSON.stringify(previous.raw)
+        )?.[1]
+      : undefined;
+    if (!(toolCallId && mine.has(toolCallId))) {
+      continue;
+    }
+    logger.info('[chat] reply declined a pending approval', {
+      threadId: thread.id,
+      toolCallId,
+      userId: message.author.userId,
+    });
+    grantedCards.set(toolCallId, 'skipped because a new message came in');
+    try {
+      await chat().processAction(
+        {
+          actionId: `tool_deny:${toolCallId}`,
+          adapter: slack,
+          messageId: previous.id,
+          raw: previous.raw,
+          threadId: thread.id,
+          user: message.author,
+        },
+        undefined
+      );
+    } finally {
+      grantedCards.delete(toolCallId);
+    }
+  }
+}
+
 // The admission chain every message path shares: a ban refuses, someone not
 // opted in is offered it, a command or the usage limit consumes the message.
 async function admitTurn({
@@ -257,6 +330,12 @@ async function admitTurn({
   if (shouldStart && !(await shouldStart())) {
     return;
   }
+  await declinePendingApprovals({ message, thread }).catch((error: unknown) => {
+    logger.warn('[chat] could not decline a pending approval', {
+      error,
+      threadId: thread.id,
+    });
+  });
   runTurn({ defaultHandler, message, skipped, thread })
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: thread.id });
@@ -402,7 +481,9 @@ async function sendFollowUp(event: ActionEvent): Promise<void> {
 // one from a scheduled run, so the requester is checked here and an unknown
 // one refuses everybody.
 async function refusedApproval(event: ActionEvent): Promise<boolean> {
-  const approval = /^tool_(?:approve|deny):(.+)$/.exec(event.actionId);
+  const approval = /^tool_(?:approve|deny|allow_thread|allow_all):(.+)$/.exec(
+    event.actionId
+  );
   if (!approval) {
     return false;
   }
@@ -428,6 +509,56 @@ async function refusedApproval(event: ActionEvent): Promise<boolean> {
   return true;
 }
 
+// Mastra's defaultHandler reads the action id from the event it closed over,
+// so the approval goes back through Chat SDK as a fresh approve click, which
+// runs this handler's checks again before Mastra resumes the run.
+async function allowAndApprove({
+  event,
+  everything,
+  toolCallId,
+}: {
+  event: ActionEvent;
+  everything: boolean;
+  toolCallId: string;
+}): Promise<void> {
+  const tool = everything ? everyTool : event.value;
+  if (!(event.thread && tool) || event.user.isBot) {
+    return;
+  }
+  await grantApproval({
+    thread: event.thread,
+    tool,
+    userId: event.user.userId,
+  });
+  logger.info('[chat] approval granted for the thread', {
+    threadId: event.thread.id,
+    tool,
+    userId: event.user.userId,
+  });
+  grantedCards.set(
+    toolCallId,
+    everything
+      ? 'allowed everything in this thread'
+      : 'allowed for the rest of this thread'
+  );
+  try {
+    await chat().processAction(
+      {
+        actionId: `tool_approve:${toolCallId}`,
+        adapter: event.adapter,
+        messageId: event.messageId,
+        raw: event.raw,
+        threadId: event.threadId,
+        user: event.user,
+        ...(event.triggerId ? { triggerId: event.triggerId } : {}),
+      },
+      undefined
+    );
+  } finally {
+    grantedCards.delete(toolCallId);
+  }
+}
+
 export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
   if (
     await refusedByBan({
@@ -444,6 +575,21 @@ export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
     return;
   }
   if (await refusedApproval(event)) {
+    return;
+  }
+  const allow = /^tool_allow_(thread|all):(.+)$/.exec(event.actionId);
+  if (allow?.[2]) {
+    await allowAndApprove({
+      event,
+      everything: allow[1] === 'all',
+      toolCallId: allow[2],
+    });
+    return;
+  }
+  // A decision resumes the run, which may call more tools while the person
+  // who answered is still here.
+  if (event.thread && /^tool_(?:approve|deny):/.test(event.actionId)) {
+    await whileLive({ run: defaultHandler, threadId: event.thread.id });
     return;
   }
   await defaultHandler();

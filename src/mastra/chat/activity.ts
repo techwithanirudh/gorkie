@@ -14,7 +14,7 @@ import {
 import type { TurnFooter } from '../types/thread';
 import { threadJobs } from '../workspace/jobs';
 import { answerStream } from './answer';
-import { approvalCard } from './approval-card';
+import { approvalCard, grantedCards } from './approval-card';
 import { slack } from './client';
 import { footerBlocks, postFooter } from './feedback';
 import { followTask } from './follow-task';
@@ -354,11 +354,13 @@ export const toolDisplay = Object.assign(
     }
     if (event.kind === 'approved' || event.kind === 'denied') {
       const verb = event.kind === 'approved' ? '✓ Approved' : '✗ Denied';
+      const decision = event.byUser ? `${verb} by ${event.byUser}` : verb;
+      const granted = grantedCards.get(event.toolCallId);
       return {
         kind: 'post',
         message: approvalCard({
           ...event,
-          decision: event.byUser ? `${verb} by ${event.byUser}` : verb,
+          decision: granted ? `${decision}, ${granted}` : decision,
         }),
       };
     }

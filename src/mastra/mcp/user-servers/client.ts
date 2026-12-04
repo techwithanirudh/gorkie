@@ -89,7 +89,10 @@ async function buildClient({
         server.name,
         {
           ...serverConnection({ server, url: new URL(server.url) }),
-          requireToolApproval: approvalFor(server.permission),
+          requireToolApproval: approvalFor({
+            permission: server.permission,
+            serverName: server.name,
+          }),
         },
       ])
     ),

@@ -18,6 +18,10 @@ export const commandList = (userId: string) =>
     ...list([
       ['!stop', 'stop the current turn and any background work'],
       ['!compact', "condense this thread's memory"],
+      [
+        '!approvals',
+        'list what runs without asking you here; `allow <tool>`, `allow all` or `reset` to change it',
+      ],
     ]),
     ...(isModerator(userId)
       ? [

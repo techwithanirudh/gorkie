@@ -2,6 +2,7 @@ import type { Message, Thread } from 'chat';
 import { z } from 'zod';
 
 export type CommandHandler = (options: {
+  args: string;
   message: Message;
   thread: Thread;
 }) => Promise<void>;

@@ -1,4 +1,5 @@
 import { createTool } from '@mastra/core/tools';
+import { grantAllows } from '../../chat/state';
 import { sh } from '../../lib/utils';
 import { branchSchema, repositorySchema } from '../../types';
 import { input } from '../../types/tools/index';
@@ -17,7 +18,16 @@ export const pushTool = ({
     transform: { display: { input: () => ({ summary: 'pushing a branch' }) } },
     description:
       'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; main and master are refused. Use this when a change spans more than a couple of files, then open the pull request with github_create_pull_request.',
-    requireApproval: approval,
+    // The repo's default branch is unknown until the push runs, so a '*'
+    // grant never covers a push; only a grant naming this tool does.
+    requireApproval: approval
+      ? async (_input, ctx) =>
+          !(await grantAllows({
+            everything: false,
+            requestContext: ctx?.requestContext,
+            toolName: 'github_push_branch',
+          }))
+      : false,
     inputSchema: input({
       repository: repositorySchema.describe(
         'Where to push, as "owner/repo". Usually the repo you checked out.'

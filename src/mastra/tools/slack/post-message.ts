@@ -4,9 +4,10 @@ import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
+import { grantAllows } from '../../chat/state';
 import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
-import { rawId } from '../../lib/ids';
+import { parseSlackId, rawId } from '../../lib/ids';
 import { assertWithinLimit, limitRefusal } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
@@ -26,6 +27,25 @@ function isDmToRequester({
     Boolean(ctx.userId) &&
     rawId(target.id) === rawId(ctx.userId ?? '')
   );
+}
+
+function isCurrentThread({
+  ctx,
+  target,
+}: {
+  ctx: ChannelContext;
+  target: Target;
+}): boolean {
+  if (target.type !== 'thread' || !ctx.threadId) {
+    return false;
+  }
+  const { channel, threadTs } = slack.decodeThreadId(ctx.threadId);
+  const {
+    channel: targetChannel,
+    threadTs: targetThreadTs,
+    ts,
+  } = parseSlackId(target.id);
+  return channel === targetChannel && threadTs === (targetThreadTs ?? ts);
 }
 
 async function checkDestination({
@@ -104,11 +124,17 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     link: z.string().optional(),
     reason: z.string().optional(),
   }),
-  requireApproval: (input, ctx) =>
-    !isDmToRequester({
-      ctx: channelContext(ctx?.requestContext),
-      target: input.target,
-    }),
+  requireApproval: async ({ target }, ctx) => {
+    const context = channelContext(ctx?.requestContext);
+    if (isDmToRequester({ ctx: context, target })) {
+      return false;
+    }
+    return !(await grantAllows({
+      everything: isCurrentThread({ ctx: context, target }),
+      requestContext: ctx?.requestContext,
+      toolName: 'post_message',
+    }));
+  },
   beforeApproval: async ({ target }, ctx) => {
     try {
       await checkDestination({
