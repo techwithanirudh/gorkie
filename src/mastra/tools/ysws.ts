@@ -493,10 +493,19 @@ export const yswsLookupTool = createTool({
       };
     });
     // Full facts only for the programs asked about, so a call stays small.
-    const wanted = (asked ?? '')
-      .split(',')
+    // A program named in `item` ("crossroads") counts as asked about too;
+    // the model often puts it there, and then got no facts back.
+    const programKeys = new Set(
+      verified.flatMap(({ apiSlug, name }) => [key(name), key(apiSlug ?? '')])
+    );
+    const namedInItem = (item ?? '')
+      .split(/,|\/|\bor\b/i)
       .map(key)
-      .filter((name) => name.length > 2);
+      .filter((name) => programKeys.has(name));
+    const wanted = [
+      ...(asked ?? '').split(',').map(key),
+      ...namedInItem,
+    ].filter((name) => name.length > 2);
     // Programs that pay for an item without stocking it (Tickets' cinema
     // snacks, a grant only described in Slack) show up only in their facts.
     const factText = (entry: YswsVerifiedProgram) =>

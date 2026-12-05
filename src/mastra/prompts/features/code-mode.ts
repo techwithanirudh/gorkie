@@ -10,6 +10,8 @@ const rows = pages.flatMap((page) => page.messages);
 await external_write_file({ path: '${sandbox.workdir}/thread-export.json', content: JSON.stringify(rows, null, 2) });
 return { path: '${sandbox.workdir}/thread-export.json', count: rows.length, sample: rows.slice(0, 3) };
 
+external_read_file returns what read_file shows: a header line and numbered lines, not the raw file, so JSON.parse on it always fails. To load a file you wrote, read it with Node: JSON.parse(await (await import('node:fs/promises')).readFile(path, 'utf8')).
+
 Node built-ins also work, but the program body is a function body, so load them with dynamic import (const { writeFile } = await import('node:fs/promises')) instead of a top-level import.
 
 Paths must stay under ${sandbox.workdir}. Files persist for the whole thread, so a later turn can read_file, grep, or execute_command over them, or upload_file the result to Slack.
