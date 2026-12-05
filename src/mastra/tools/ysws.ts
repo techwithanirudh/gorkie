@@ -169,11 +169,14 @@ const shopSources = [
 
 interface Snapshot {
   fetchedAt: number;
+  instructions: string;
   notes: string;
   ongoing: YswsEvent[];
   shops: YswsShop[];
   upcoming: YswsEvent[];
 }
+
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
 
 let cached: Promise<Snapshot> | undefined;
 let cachedAt = 0;
@@ -198,14 +201,25 @@ async function load(): Promise<Snapshot> {
         }),
       }))
   );
-  const notes = await readFile(
-    join(skillsPath, 'ysws/references/notes.md'),
-    'utf8'
-  ).catch((error: unknown) => {
-    logger.warn('[ysws] could not read the notes', { error });
-    return '';
-  });
-  return { fetchedAt: Date.now(), notes, ongoing, upcoming, shops };
+  const [skill = '', notes = ''] = await Promise.all(
+    ['ysws/SKILL.md', 'ysws/references/notes.md'].map((path) =>
+      readFile(join(skillsPath, path), 'utf8').catch((error: unknown) => {
+        logger.warn('[ysws] could not read a skill file', { error, path });
+        return '';
+      })
+    )
+  );
+  // The model often calls this tool without loading the ysws skill, so the
+  // skill's rules ride in every result, like the notes.
+  const instructions = skill.replace(FRONTMATTER, '').trim();
+  return {
+    fetchedAt: Date.now(),
+    instructions,
+    notes,
+    ongoing,
+    upcoming,
+    shops,
+  };
 }
 
 function snapshot(): Promise<Snapshot> {
@@ -235,7 +249,7 @@ function matches({ query, text }: { query: string[]; text: string }) {
 export const yswsLookupTool = createTool({
   id: 'ysws_lookup',
   description:
-    'Look up Hack Club YSWS programs and shop items from live data: which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else. Only open programs are returned. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). Read the notes before answering.',
+    'Look up Hack Club YSWS programs and shop items from live data: which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else. Only open programs are returned. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). The result starts with `instructions`, the rules for YSWS answers: follow them and read the notes before answering.',
   inputSchema: input({
     item: z
       .string()
@@ -257,6 +271,7 @@ export const yswsLookupTool = createTool({
       ),
   }),
   outputSchema: output({
+    instructions: z.string(),
     fetchedAt: z.string(),
     ongoing: z.array(z.record(z.string(), z.unknown())),
     upcoming: z.array(z.record(z.string(), z.unknown())),
@@ -276,7 +291,8 @@ export const yswsLookupTool = createTool({
     },
   },
   execute: async ({ bestValue, country, item }) => {
-    const { fetchedAt, notes, ongoing, upcoming, shops } = await snapshot();
+    const { fetchedAt, instructions, notes, ongoing, upcoming, shops } =
+      await snapshot();
     const alternatives = (item ?? '')
       .split(/,|\/|\bor\b/i)
       .map(words)
@@ -374,6 +390,7 @@ export const yswsLookupTool = createTool({
             });
     const covered = new Set(shops.map(({ program: slug }) => slug));
     return {
+      instructions,
       fetchedAt: new Date(fetchedAt).toISOString(),
       ongoing: ongoing.map(program),
       upcoming: upcoming.map(program),
