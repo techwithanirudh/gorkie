@@ -3,8 +3,9 @@
 Things organisers and participants said in Slack that no API or public page
 shows. Each line has its channel and date. Cite them that way ("per #embassy,
 nov 27"). Older than two weeks, or about to decide someone's plan: confirm with
-`search_slack` in that channel first, newest message wins. Programs not open in
-`ysws_lookup` are closed whatever this file says.
+`search_slack` in that channel first, newest message wins. Programs that are
+neither open in `ysws_lookup` nor listed under "Open, but missing from the
+lookup's program list" below are closed.
 
 ## Embassy (#embassy, #embassy-help; shop needs a login)
 
@@ -27,8 +28,10 @@ nov 27"). Older than two weeks, or about to decide someone's plan: confirm with
   nov 28). Consoles are separate shop items.
 - No phone grant is planned (organizer).
 - Design-only hardware projects are allowed.
-- Which hours count is disputed: the FAQ says from aug 6 2026, an organizer
-  said any time in 2026. Tell people to check #phantom.
+- Only hours logged with Lapse or Hackatime from aug 6 2026 count (FAQ, and
+  the program's start date). Confirmed in #phantom-help on nov 28, nov 29 and
+  dec 5. Earlier hours, June and July included, do not count. An oct 2
+  message saying "any time during 2026" is superseded: never cite it.
 - Reviews take about 7 to 15 days (participants, late nov).
 - Some items need a verified account (`verifiedOnly` in the lookup).
 
@@ -58,10 +61,25 @@ nov 27"). Older than two weeks, or about to decide someone's plan: confirm with
   can be shipped again (HQ, nov 3).
 - Time spent with AI is reduced in review, so log real hours.
 
+## Open, but missing from the lookup's program list
+
+Checked on their own sites on dec 5. Treat these as open alongside the
+lookup's list, with the dates given here.
+
+- Grandma (#grandma, grandma.hackclub.com): software only, ages 13 to 18.
+  Earns cookies, 32.5 per approved hour before the demand multiplier (site
+  guide "cookie-formula"). Shop is the "pantry" on the site.
+- Shipmas (#shipmas, shipmas.hackclub.com): dec 1 to 20. One event across
+  Alchemize, Carnival and Syscall/TerminalCraft; you ship to one of those.
+  Daily challenges, a Christmas cap for everyone who ships.
+- Alchemize (#alchemize, alchemize.hackclub.com): taking projects again
+  through Shipmas. Earns Aqua Regia.
+
 ## Not open, often asked about
 
 - Bestsellr (books) has not launched (#bestsellr, nov 25).
 - Pitstop (Japan F1 event) is undecided (#ysws-finder, nov 12).
 - Coral's shop is not stocked yet.
-- Pixl, Crescent, Alchemize and Scraps are closed even though their shops are
-  still online.
+- 3am: submissions closed, shop closed dec 3.
+- Pixl, Crescent and Scraps are closed even though their shops are still
+  online.
