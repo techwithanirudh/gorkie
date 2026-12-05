@@ -4,43 +4,43 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
 import {
-  forgePageSchema,
-  githubContentsSchema,
+  forgeItemSchema,
+  githubEntrySchema,
   input,
   output,
-  phantomShopSchema,
-  taiyakiItemsSchema,
-  torqueMarqueeSchema,
+  phantomProductSchema,
+  taiyakiItemSchema,
+  torqueItemSchema,
   type YswsEvent,
   type YswsItem,
   type YswsShop,
   type YswsVerifiedProgram,
-  yswsEventsSchema,
+  yswsEventSchema,
   yswsVerifiedSchema,
 } from '../types/tools/index';
 import { skillsPath } from '../workspace';
+import { createSync, fetchWithRetry, validItems } from './ysws-sync';
 
 async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-  if (!response.ok) {
-    throw new Error(`${url} returned ${response.status}`);
-  }
-  return response.json();
+  return (await fetchWithRetry(url)).json();
 }
 
 async function events(status: 'ongoing' | 'upcoming'): Promise<YswsEvent[]> {
-  return yswsEventsSchema.parse(
-    await getJson(
-      `https://hackclub.com/api/v1/events?status=${status}&limit=100`
-    )
-  ).data;
+  const { data } = z
+    .object({ data: z.unknown() })
+    .parse(
+      await getJson(
+        `https://hackclub.com/api/v1/events?status=${status}&limit=100`
+      )
+    );
+  return validItems(yswsEventSchema, data, `events ${status}`);
 }
 
 async function phantom(): Promise<YswsItem[]> {
-  const { products } = phantomShopSchema.parse(
-    await getJson('https://phantom.hackclub.com/api/shop')
-  );
-  return products
+  const { products } = z
+    .object({ products: z.unknown() })
+    .parse(await getJson('https://phantom.hackclub.com/api/shop'));
+  return validItems(phantomProductSchema, products, 'phantom')
     .filter(({ available }) => available)
     .map((product) => ({
       name: product.name,
@@ -59,10 +59,11 @@ async function phantom(): Promise<YswsItem[]> {
 }
 
 async function taiyaki(): Promise<YswsItem[]> {
-  const items = taiyakiItemsSchema.parse(
-    await getJson('https://taiyaki.hackclub.com/api/shop/items')
-  );
-  return items
+  return validItems(
+    taiyakiItemSchema,
+    await getJson('https://taiyaki.hackclub.com/api/shop/items'),
+    'taiyaki'
+  )
     .filter(({ isActive, isDraft }) => isActive && !isDraft)
     .map((item) => ({
       name: item.name,
@@ -73,75 +74,90 @@ async function taiyaki(): Promise<YswsItem[]> {
     }));
 }
 
+const CROSSROADS_COLUMNS = ['item', 'hours_after'];
+
 // Crossroads keeps its live shop behind a login but publishes a dated price
 // sheet in its repo; the newest file is the current one.
 async function crossroads(): Promise<YswsItem[]> {
-  const files = githubContentsSchema
-    .parse(
-      await getJson(
-        'https://api.github.com/repos/hackclub/crossroads/contents/planning'
-      )
-    )
+  const latest = validItems(
+    githubEntrySchema,
+    await getJson(
+      'https://api.github.com/repos/hackclub/crossroads/contents/planning'
+    ),
+    'crossroads planning folder'
+  )
     .map(({ name }) => name)
     .filter((name) => /^shop-price-per-hour.*\.csv$/.test(name))
-    .sort();
-  const response = await fetch(
-    `https://raw.githubusercontent.com/hackclub/crossroads/main/planning/${files.at(-1)}`,
-    { signal: AbortSignal.timeout(20_000) }
+    .sort((a, b) => a.localeCompare(b))
+    .at(-1);
+  if (!latest) {
+    throw new Error('crossroads: no shop-price-per-hour sheet in planning/');
+  }
+  const response = await fetchWithRetry(
+    `https://raw.githubusercontent.com/hackclub/crossroads/HEAD/planning/${latest}`
   );
   const [header = '', ...rows] = (await response.text()).trim().split('\n');
   const columns = header.split(',');
-  return rows.map((row) => {
-    const cells = row
-      .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
-      .map((cell) => cell.replace(/^"|"$/g, ''));
-    const cell = (name: string) => cells[columns.indexOf(name)] ?? '';
-    return {
-      name: cell('item'),
-      description: cell('notes'),
-      hours: Number(cell('hours_after')),
-      usdPerHour: Number(cell('US $/hour')) || undefined,
-      allowedIn: [],
-      blockedIn: cell('excluded_countries').split(' ').filter(Boolean),
-    };
-  });
+  const missing = CROSSROADS_COLUMNS.filter((name) => !columns.includes(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `crossroads: ${latest} has no ${missing.join(', ')} column`
+    );
+  }
+  return rows
+    .map((row) => {
+      const cells = row
+        .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+        .map((cell) => cell.replace(/^"|"$/g, ''));
+      const cell = (name: string) => cells[columns.indexOf(name)] ?? '';
+      return {
+        name: cell('item'),
+        description: cell('notes'),
+        hours: Number(cell('hours_after')),
+        usdPerHour: Number(cell('US $/hour')) || undefined,
+        allowedIn: [],
+        blockedIn: cell('excluded_countries').split(' ').filter(Boolean),
+      };
+    })
+    .filter(({ hours, name }) => name && Number.isFinite(hours) && hours > 0);
 }
 
 // Torque's full shop needs a login; the marquee is its public sample.
 async function torque(): Promise<YswsItem[]> {
-  return torqueMarqueeSchema
-    .parse(await getJson('https://torque.hackclub.com/api/shop/marquee'))
-    .map((item) => ({
-      name: item.name,
-      description: item.description ?? '',
-      price: { amount: item.price, unit: 'torque points' },
-      allowedIn: [],
-      blockedIn: [],
-    }));
+  return validItems(
+    torqueItemSchema,
+    await getJson('https://torque.hackclub.com/api/shop/marquee'),
+    'torque'
+  ).map((item) => ({
+    name: item.name,
+    description: item.description ?? '',
+    price: { amount: item.price, unit: 'torque volts' },
+    allowedIn: [],
+    blockedIn: [],
+  }));
 }
 
 async function forge(): Promise<YswsItem[]> {
-  const response = await fetch('https://forge.hackclub.com/shop', {
-    signal: AbortSignal.timeout(20_000),
-  });
+  const response = await fetchWithRetry('https://forge.hackclub.com/shop');
   const page = /<script data-page="app"[^>]*>(.*?)<\/script>/s.exec(
     await response.text()
   )?.[1];
   if (!page) {
     throw new Error('forge.hackclub.com/shop has no page data');
   }
-  return forgePageSchema
-    .parse(JSON.parse(page))
-    .props.shop_items.map((item) => ({
-      name: item.name,
-      description: item.description ?? '',
-      price: {
-        amount: item.coin_cost,
-        unit: 'forge coins (rest-of-world price)',
-      },
-      allowedIn: [],
-      blockedIn: [],
-    }));
+  const { props } = z
+    .object({ props: z.object({ shop_items: z.unknown() }) })
+    .parse(JSON.parse(page));
+  return validItems(forgeItemSchema, props.shop_items, 'forge').map((item) => ({
+    name: item.name,
+    description: item.description ?? '',
+    price: {
+      amount: item.coin_cost,
+      unit: 'forge coins (rest-of-world price)',
+    },
+    allowedIn: [],
+    blockedIn: [],
+  }));
 }
 
 const shopSources = [
@@ -169,7 +185,31 @@ const shopSources = [
   { program: 'forge', source: 'forge.hackclub.com/shop', load: forge },
 ];
 
+const SYNC_INTERVAL_MS = 30 * 60_000;
+// Data older than this is flagged in the result so the answer can say so.
+const STALE_MINUTES = 6 * 60;
+// How long a question waits for the very first sync when nothing is saved.
+const FIRST_SYNC_WAIT_MS = 15_000;
+
+const eventSync = createSync<YswsEvent>({
+  intervalMs: SYNC_INTERVAL_MS,
+  name: 'ysws-events',
+  sources: {
+    ongoing: () => events('ongoing'),
+    upcoming: () => events('upcoming'),
+  },
+});
+
+const shopSync = createSync<YswsItem>({
+  intervalMs: SYNC_INTERVAL_MS,
+  name: 'ysws-shops',
+  sources: Object.fromEntries(
+    shopSources.map(({ program, load }) => [program, load])
+  ),
+});
+
 interface Snapshot {
+  dataProblems: string[];
   fetchedAt: number;
   instructions: string;
   notes: string;
@@ -209,69 +249,113 @@ async function verifiedPrograms() {
 
 const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
 
-let cached: Promise<Snapshot> | undefined;
-let cachedAt = 0;
+// The skill files only change with a deploy, which restarts the process.
+let skillFiles:
+  | Promise<{
+      instructions: string;
+      notes: string;
+      verified: YswsVerifiedProgram[];
+      verifiedAt: string;
+    }>
+  | undefined;
 
-async function load(): Promise<Snapshot> {
-  const [ongoing, upcoming] = await Promise.all([
-    events('ongoing'),
-    events('upcoming'),
+function loadSkillFiles() {
+  skillFiles ??= (async () => {
+    const [skill = '', notes = ''] = await Promise.all(
+      ['ysws/SKILL.md', 'ysws/references/notes.md'].map((path) =>
+        readFile(join(skillsPath, path), 'utf8').catch((error: unknown) => {
+          logger.warn('[ysws] could not read a skill file', { error, path });
+          return '';
+        })
+      )
+    );
+    const { verifiedAt, programs } = await verifiedPrograms();
+    // The model often calls this tool without loading the ysws skill, so the
+    // skill's rules ride in every result, like the notes.
+    return {
+      instructions: skill.replace(FRONTMATTER, '').trim(),
+      notes,
+      verified: programs,
+      verifiedAt,
+    };
+  })();
+  return skillFiles;
+}
+
+function problems() {
+  const label = (sync: 'events' | 'shop', source: string) =>
+    sync === 'events' ? `events API (${source})` : `${source} shop`;
+  return [
+    ...eventSync
+      .health()
+      .map((health) => ({ ...health, sync: 'events' as const })),
+    ...shopSync
+      .health()
+      .map((health) => ({ ...health, sync: 'shop' as const })),
+  ].flatMap(({ ageMinutes, error, items, source, sync }) => {
+    if (ageMinutes === null) {
+      return [
+        `${label(sync, source)}: never loaded${error ? ` (${error})` : ''}, no data from it`,
+      ];
+    }
+    if (error || ageMinutes > STALE_MINUTES) {
+      return [
+        `${label(sync, source)}: showing ${items} items from ${ageMinutes} minutes ago${error ? `, the latest fetch failed (${error})` : ''}`,
+      ];
+    }
+    return [];
+  });
+}
+
+async function snapshot(): Promise<Snapshot> {
+  await Promise.all([
+    eventSync.ready({ maxWaitMs: FIRST_SYNC_WAIT_MS }),
+    shopSync.ready({ maxWaitMs: FIRST_SYNC_WAIT_MS }),
   ]);
-  const { verifiedAt, programs: verified } = await verifiedPrograms();
+  const files = await loadSkillFiles();
+  const ongoing = eventSync.items('ongoing');
+  const upcoming = eventSync.items('upcoming');
   const ended = new Set(
-    verified
+    files.verified
       .filter(({ status }) => !OPEN_STATUSES.has(status))
       .flatMap(({ apiSlug }) => (apiSlug ? [apiSlug] : []))
   );
+  // Open by the events API or by the verified facts, so an events API outage
+  // does not hide every shop.
   const open = new Set(
-    ongoing.map(({ slug }) => slug).filter((slug) => !ended.has(slug))
+    [
+      ...ongoing.map(({ slug }) => slug),
+      ...files.verified
+        .filter(({ status }) => OPEN_STATUSES.has(status))
+        .flatMap(({ apiSlug }) => (apiSlug ? [apiSlug] : [])),
+    ].filter((slug) => !ended.has(slug))
   );
-  // A shop whose program is not in the ongoing list is closed even if the
-  // shop still answers, so it never reaches an answer.
-  const shops = await Promise.all(
-    shopSources
-      .filter(({ program }) => open.has(program))
-      .map(async ({ program, source, load: loadItems }) => ({
-        program,
-        source,
-        items: await loadItems().catch((error: unknown) => {
-          logger.warn('[ysws] shop fetch failed', { error, program });
-          return [];
-        }),
-      }))
+  // A shop with no data (never loaded) is left out, so it shows up under
+  // noShopData instead of looking searched and empty.
+  const shops = shopSources
+    .filter(({ program }) => open.has(program))
+    .map(({ program, source }) => ({
+      program,
+      source,
+      items: shopSync.items(program),
+    }))
+    .filter(({ items }) => items.length > 0);
+  const fetchedAt = Math.min(
+    ...eventSync
+      .health()
+      .map(({ ageMinutes }) => Date.now() - (ageMinutes ?? 0) * 60_000)
   );
-  const [skill = '', notes = ''] = await Promise.all(
-    ['ysws/SKILL.md', 'ysws/references/notes.md'].map((path) =>
-      readFile(join(skillsPath, path), 'utf8').catch((error: unknown) => {
-        logger.warn('[ysws] could not read a skill file', { error, path });
-        return '';
-      })
-    )
-  );
-  // The model often calls this tool without loading the ysws skill, so the
-  // skill's rules ride in every result, like the notes.
-  const instructions = skill.replace(FRONTMATTER, '').trim();
   return {
-    fetchedAt: Date.now(),
-    instructions,
-    notes,
+    dataProblems: problems(),
+    fetchedAt,
+    instructions: files.instructions,
+    notes: files.notes,
     ongoing,
     upcoming,
     shops,
-    verified,
-    verifiedAt,
+    verified: files.verified,
+    verifiedAt: files.verifiedAt,
   };
-}
-
-function snapshot(): Promise<Snapshot> {
-  if (!cached || Date.now() - cachedAt > 30 * 60_000) {
-    cachedAt = Date.now();
-    cached = load().catch((error: unknown) => {
-      cached = undefined;
-      throw error;
-    });
-  }
-  return cached;
 }
 
 function words(text: string): string[] {
@@ -330,6 +414,7 @@ export const yswsLookupTool = createTool({
     note: z.string().optional(),
     shopsSearched: z.array(z.string()),
     noShopData: z.array(z.string()),
+    dataProblems: z.array(z.string()).optional(),
     notes: z.string(),
   }),
   transform: {
@@ -343,6 +428,7 @@ export const yswsLookupTool = createTool({
   },
   execute: async ({ bestValue, country, item, program: asked }) => {
     const {
+      dataProblems,
       fetchedAt,
       instructions,
       notes,
@@ -559,6 +645,7 @@ export const yswsLookupTool = createTool({
           (entry) => !('slug' in entry && entry.slug && covered.has(entry.slug))
         )
         .map(({ name }) => name),
+      ...(dataProblems.length > 0 ? { dataProblems } : {}),
       notes,
     };
   },

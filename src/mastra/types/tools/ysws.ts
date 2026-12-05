@@ -12,8 +12,6 @@ export const yswsEventSchema = z.object({
   slackUrl: z.string().nullish(),
 });
 
-export const yswsEventsSchema = z.object({ data: z.array(yswsEventSchema) });
-
 // Hand-verified program facts (workspace/skills/ysws/references/programs.json).
 // The events API misses open programs and keeps ended ones as ongoing, so
 // these override its status and dates.
@@ -50,55 +48,43 @@ export type YswsVerifiedProgram = z.infer<typeof yswsVerifiedProgramSchema>;
 
 export type YswsEvent = z.infer<typeof yswsEventSchema>;
 
-export const phantomShopSchema = z.object({
-  products: z.array(
-    z.object({
-      name: z.string(),
-      description: z.string().nullish(),
-      available: z.boolean(),
-      priceHours: z.number(),
-      prices: z.record(z.string(), z.object({ priceHours: z.number() })),
-      countries: z.object({
-        blocked: z.array(z.string()),
-        allowed: z.array(z.string()),
-      }),
-      requiresEligibility: z.boolean(),
-    })
-  ),
+// Shop readers parse each item on its own (validItems in tools/ysws-sync.ts),
+// so these describe one item, not the whole response.
+export const phantomProductSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  available: z.boolean(),
+  priceHours: z.number(),
+  prices: z.record(z.string(), z.object({ priceHours: z.number() })),
+  countries: z.object({
+    blocked: z.array(z.string()),
+    allowed: z.array(z.string()),
+  }),
+  requiresEligibility: z.boolean(),
 });
 
-export const taiyakiItemsSchema = z.array(
-  z.object({
-    name: z.string(),
-    description: z.string().nullish(),
-    cost: z.number(),
-    regions: z.array(z.string()),
-    isActive: z.boolean(),
-    isDraft: z.boolean(),
-  })
-);
+export const taiyakiItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  cost: z.number(),
+  regions: z.array(z.string()),
+  isActive: z.boolean(),
+  isDraft: z.boolean(),
+});
 
-export const githubContentsSchema = z.array(z.object({ name: z.string() }));
+export const githubEntrySchema = z.object({ name: z.string() });
 
-export const torqueMarqueeSchema = z.array(
-  z.object({
-    name: z.string(),
-    description: z.string().nullish(),
-    price: z.number(),
-  })
-);
+export const torqueItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  price: z.number(),
+});
 
 // Forge renders its shop server-side and embeds the page props as JSON.
-export const forgePageSchema = z.object({
-  props: z.object({
-    shop_items: z.array(
-      z.object({
-        name: z.string(),
-        description: z.string().nullish(),
-        coin_cost: z.number(),
-      })
-    ),
-  }),
+export const forgeItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  coin_cost: z.number(),
 });
 
 export interface YswsItem {

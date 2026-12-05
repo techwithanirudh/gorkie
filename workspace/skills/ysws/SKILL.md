@@ -46,6 +46,10 @@ It returns:
   dates.
   If `verifiedAt` is more than two weeks old, confirm a date or rate on the
   program site before it decides someone's plan.
+- `dataProblems` (only present when something failed): a shop or the
+  events API could not be loaded, or its data is hours old. Say in the answer
+  that prices or programs from that source may be missing or out of date, and
+  check that program site before quoting a price from it.
 - `upcoming`: launching soon or announced but not open. Never send someone
   to build for these yet.
 - `closed`: programs that have ended, with why. Never recommend one, even if
