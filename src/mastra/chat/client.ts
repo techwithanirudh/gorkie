@@ -3,6 +3,7 @@ import { env } from '@/env';
 import { logger } from '../lib/logger';
 import { slackWebLogger } from '../lib/logger/slack';
 import { SlackAgentAdapter } from './adapter';
+import { slackFileTransport } from './file-transport';
 
 // Defined before the adapter, which reads the starters at construction.
 export const content = {
@@ -36,6 +37,7 @@ export const slack = new SlackAgentAdapter({
   appToken: env.SLACK_APP_TOKEN,
   botToken: env.SLACK_BOT_TOKEN,
   logger: toChatLogger(logger, { component: 'chat' }),
+  fileTransport: slackFileTransport,
   // Native streaming silently loses the whole reply when a long turn's
   // placeholder is expired by Slack (chat.stopStream -> message_not_found; the
   // buffered fallback posts nothing). Disabled until the adapter is patched to
