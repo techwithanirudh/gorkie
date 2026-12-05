@@ -417,20 +417,21 @@ export const yswsLookupTool = createTool({
       [entry.earn, entry.build, entry.deadlines, ...(entry.facts ?? [])]
         .filter(Boolean)
         .join(' ');
-    const mentioning =
-      alternatives.length === 0
-        ? []
-        : verified
-            .filter(
-              (entry) =>
-                OPEN_STATUSES.has(entry.status) &&
-                alternatives.some((query) =>
-                  matches({ query, text: factText(entry) })
-                )
-            )
-            .map(({ name }) => name);
-    // A broad word ("grant") matches most programs; then only name them.
-    const expand = new Set(mentioning.length <= MAX_EXPANDED ? mentioning : []);
+    // Per search term, so a broad term ("food") cannot crowd out a narrow
+    // one ("snack"); a term matching most programs only names them.
+    const perTerm = alternatives.map((query) =>
+      verified
+        .filter(
+          (entry) =>
+            OPEN_STATUSES.has(entry.status) &&
+            matches({ query, text: factText(entry) })
+        )
+        .map(({ name }) => name)
+    );
+    const mentioning = [...new Set(perTerm.flat())];
+    const expand = new Set(
+      perTerm.filter((names) => names.length <= MAX_EXPANDED).flat()
+    );
     const isWanted = (name: string) =>
       expand.has(name) ||
       wanted.some(
