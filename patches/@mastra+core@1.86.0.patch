@@ -1,5 +1,5 @@
 diff --git a/dist/run-registry-Bk6QxNE4.cjs b/dist/run-registry-Bk6QxNE4.cjs
-index 52109a3e060ed083b2c7094e681056f25518150a..55e87355012dff6f8b730273a20d31534fb442b3 100644
+index 52109a3e060ed083b2c7094e681056f25518150a..c3c6e60ace90318e4dbd83d5ed09e629147e7345 100644
 --- a/dist/run-registry-Bk6QxNE4.cjs
 +++ b/dist/run-registry-Bk6QxNE4.cjs
 @@ -48832,6 +48832,7 @@ var MastraStateAdapter = class {
@@ -48,7 +48,7 @@ index 52109a3e060ed083b2c7094e681056f25518150a..55e87355012dff6f8b730273a20d3153
  		const now = Date.now();
  		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
 diff --git a/dist/run-registry-Bx06ZIN_.js b/dist/run-registry-Bx06ZIN_.js
-index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..54f318cc00f7ddb8bf8226de51ef01fd9ae607be 100644
+index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79ba5d66fb 100644
 --- a/dist/run-registry-Bx06ZIN_.js
 +++ b/dist/run-registry-Bx06ZIN_.js
 @@ -47730,8 +47730,16 @@ const PLAN_TITLE = "Working\u2026";
@@ -427,6 +427,22 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..54f318cc00f7ddb8bf8226de51ef01fd
  					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
  				};
  			}
+@@ -100663,6 +100762,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+ 				metadata: processOutputStepTripwire.options?.metadata,
+ 				processorId: processOutputStepTripwire.processorId
+ 			} : void 0;
++			const previousStep = steps.at(-1);
++			if (previousStep?.response?.messages?.length) previousStep.response = {
++				...previousStep.response,
++				messages: []
++			};
++			if (previousStep?.request?.body !== void 0) {
++				const { body: _body, ...previousRequest } = previousStep.request;
++				previousStep.request = previousRequest;
++			}
+ 			steps.push(new DefaultStepResult({
+ 				warnings: outputStream._getImmediateWarnings(),
+ 				providerMetadata: runState.state.providerOptions,
 diff --git a/dist/stream-D9JOykz7.js b/dist/stream-D9JOykz7.js
 index ae35251fb0efc0b0b3690a978303ade2a9b13b93..a3409aa3408c935ba60e57cfa3e37366d19a66b6 100644
 --- a/dist/stream-D9JOykz7.js
@@ -451,3 +467,19 @@ index ae35251fb0efc0b0b3690a978303ade2a9b13b93..a3409aa3408c935ba60e57cfa3e37366
  		this.prefix = prefix;
  		this.callId = callId;
  		this.name = name;
+diff --git a/dist/stream-DVy0Z-m0.js b/dist/stream-DVy0Z-m0.js
+index 207b1d61e16be98183b330bbd98b97c9af8490d1..f15f5a6cbd37f27b8927d213e046da55be7d05f0 100644
+--- a/dist/stream-DVy0Z-m0.js
++++ b/dist/stream-DVy0Z-m0.js
+@@ -7674,6 +7674,11 @@ var MastraModelOutput = class extends MastraBase {
+ 							...self.#model.modelId && self.#model.provider && self.#model.version ? { model: self.#model } : {},
+ 							...stepResult
+ 						});
++						const previousStep = self.#bufferedSteps.at(-1);
++						if (previousStep?.request?.body !== void 0) {
++							const { body: _body, ...previousRequest } = previousStep.request;
++							previousStep.request = previousRequest;
++						}
+ 						self.#bufferedSteps.push(stepResult);
+ 						self.#lastStepUsage = stepResult.usage;
+ 						if (stepTripwire?.retry) {

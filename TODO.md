@@ -230,6 +230,14 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   object, the same 1:1 string/object climb `mem.jsonl` shows). Patched with a
   sweep of expired keys at most once a minute. Check `mem.jsonl` after a day:
   if `string` and `Object` counts still climb, there is a second cause.
+  Second cause found 2026-12-05: a long run kept one copy of its prompt per
+  step (`bufferedSteps[].request.body` in the stream output, and
+  `steps[].response.messages` in the loop), and each tool-approval suspend
+  serialized all of them into the workflow snapshot. A 101-step run with 39
+  `view_image` calls wrote 226 MB of snapshots per suspend, the heap reached
+  1.3 GB, and the watchdog killed the thrashing process at 06:31 UTC. Patched
+  to keep those fields on the latest step only; a 40-step approval repro went
+  from 270 MB of snapshots to 53 MB, now linear in steps.
 - [ ] Turns that end with only reasoning: 28 `turn ended without a reply` in
   14 days; in `16f1a425` the last step is 10,042 characters of reasoning with
   `finishReason: stop` and no text. Unproven as the general cause.
