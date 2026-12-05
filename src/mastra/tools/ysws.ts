@@ -187,6 +187,8 @@ const OPEN_STATUSES = new Set([
   'between-rounds',
 ]);
 
+const MAX_EXPANDED = 8;
+
 const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 async function verifiedPrograms() {
@@ -323,6 +325,7 @@ export const yswsLookupTool = createTool({
     upcoming: z.array(z.record(z.string(), z.unknown())),
     closed: z.array(z.record(z.string(), z.unknown())),
     verifiedAt: z.string(),
+    programsMentioningItem: z.array(z.string()),
     items: z.array(z.record(z.string(), z.unknown())),
     note: z.string().optional(),
     shopsSearched: z.array(z.string()),
@@ -408,7 +411,28 @@ export const yswsLookupTool = createTool({
       .split(',')
       .map(key)
       .filter((name) => name.length > 2);
+    // Programs that pay for an item without stocking it (Tickets' cinema
+    // snacks, a grant only described in Slack) show up only in their facts.
+    const factText = (entry: YswsVerifiedProgram) =>
+      [entry.earn, entry.build, entry.deadlines, ...(entry.facts ?? [])]
+        .filter(Boolean)
+        .join(' ');
+    const mentioning =
+      alternatives.length === 0
+        ? []
+        : verified
+            .filter(
+              (entry) =>
+                OPEN_STATUSES.has(entry.status) &&
+                alternatives.some((query) =>
+                  matches({ query, text: factText(entry) })
+                )
+            )
+            .map(({ name }) => name);
+    // A broad word ("grant") matches most programs; then only name them.
+    const expand = new Set(mentioning.length <= MAX_EXPANDED ? mentioning : []);
     const isWanted = (name: string) =>
+      expand.has(name) ||
       wanted.some(
         (want) => key(name).includes(want) || want.includes(key(name))
       );
@@ -518,6 +542,7 @@ export const yswsLookupTool = createTool({
       instructions,
       fetchedAt: new Date(fetchedAt).toISOString(),
       verifiedAt,
+      programsMentioningItem: mentioning,
       ongoing: openPrograms,
       upcoming: soon,
       closed,

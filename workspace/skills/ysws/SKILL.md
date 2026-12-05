@@ -50,6 +50,10 @@ It returns:
   to build for these yet.
 - `closed`: programs that have ended, with why. Never recommend one, even if
   its site and shop are still up.
+- `programsMentioningItem`: open programs whose own facts mention the item,
+  such as a program that pays for snacks or headphones without a shop item
+  for them. Each of these is an answer: check its entry (full facts come
+  with it when there are 8 or fewer) and include it.
 - Matching items from the public shops with hours and country limits,
   `shopsSearched`, and `noShopData`: the open programs whose shops it cannot
   see.
