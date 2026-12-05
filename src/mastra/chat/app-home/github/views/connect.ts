@@ -1,6 +1,6 @@
 import type { ModalView } from '@slack/web-api';
 import { env } from '@/env';
-import type { DeviceLogin } from '../../../../lib/github';
+import type { DeviceLogin } from '../../../../types';
 import { section } from '../../blocks';
 import { ids } from '../ids';
 

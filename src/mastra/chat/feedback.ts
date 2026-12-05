@@ -3,28 +3,48 @@ import type { ActionEvent, ModalCloseEvent, ModalSubmitEvent } from 'chat';
 import { Modal, TextInput } from 'chat';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
-import { getMastra } from './mastra-instance';
+import { feedbackMetadataSchema } from '../types';
+import type { TurnFooter } from '../types/thread';
+import { slack } from './client';
+import { getMastra } from './instance';
 
 export const feedbackIds = {
   action: 'message_feedback',
   modal: 'message_feedback_modal',
 };
 
-const metadataSchema = z.object({
-  messageId: z.string().optional(),
-  threadId: z.string(),
-  traceId: z.string().optional(),
-});
+export function footerBlocks({ text, traceId }: TurnFooter) {
+  return [
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `_${text}_` }] },
+    // buildFeedbackButtonsBlock is typed as a plain record.
+    z.looseObject({ type: z.string() }).parse(
+      buildFeedbackButtonsBlock({
+        actionId: feedbackIds.action,
+        positiveValue: `up:${traceId ?? ''}`,
+        negativeValue: `down:${traceId ?? ''}`,
+      })
+    ),
+  ];
+}
 
-export function feedbackBlock(
-  traceId: string | undefined
-): Record<string, unknown> {
-  const suffix = traceId ?? '';
-  return buildFeedbackButtonsBlock({
-    actionId: feedbackIds.action,
-    positiveValue: `up:${suffix}`,
-    negativeValue: `down:${suffix}`,
-  });
+export async function postFooter({
+  footer,
+  threadId,
+}: {
+  footer: TurnFooter;
+  threadId: string;
+}): Promise<void> {
+  try {
+    const { channel, threadTs } = slack.decodeThreadId(threadId);
+    await slack.webClient.chat.postMessage({
+      channel,
+      thread_ts: threadTs || undefined,
+      blocks: footerBlocks(footer),
+      text: footer.text,
+    });
+  } catch (error) {
+    logger.warn('[feedback] failed to post the footer', { threadId, error });
+  }
 }
 
 async function recordFeedback({
@@ -119,7 +139,7 @@ export async function recordFeedbackDetails({
   comment?: string;
   event: ModalCloseEvent | ModalSubmitEvent;
 }): Promise<void> {
-  const metadata = metadataSchema.safeParse(
+  const metadata = feedbackMetadataSchema.safeParse(
     JSON.parse(event.privateMetadata || '{}')
   );
   if (!metadata.success) {

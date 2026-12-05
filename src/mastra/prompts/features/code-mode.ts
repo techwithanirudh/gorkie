@@ -10,7 +10,7 @@ const rows = pages.flatMap((page) => page.messages);
 await external_write_file({ path: '${sandbox.workdir}/thread-export.json', content: JSON.stringify(rows, null, 2) });
 return { path: '${sandbox.workdir}/thread-export.json', count: rows.length, sample: rows.slice(0, 3) };
 
-Overwriting a file that already exists requires reading it earlier in the same program; a new path needs no read. Node built-ins also work, but the program body is a function body, so load them with dynamic import (const { writeFile } = await import('node:fs/promises')) instead of a top-level import.
+Node built-ins also work, but the program body is a function body, so load them with dynamic import (const { writeFile } = await import('node:fs/promises')) instead of a top-level import.
 
 Paths must stay under ${sandbox.workdir}. Files persist for the whole thread, so a later turn can read_file, grep, or execute_command over them, or upload_file the result to Slack.
 </files>
@@ -25,7 +25,7 @@ export function codeModePrompt({
 }): string {
   return `\
 <code-mode>
-Slack code mode is for several Slack reads, paging, filtering, joining, deduplication, sorting, counting, aggregation, and MCP tool calls that benefit from code-side orchestration. Use direct tools for single lookups. Only the external_* functions declared below can reach your tools. Return final results, not intermediate pages.
+Slack code mode is for several Slack reads, paging, filtering, joining, deduplication, sorting, counting, aggregation, and calls to the built-in documentation MCP tools that benefit from code-side orchestration. People's own MCP servers are not reachable from code mode; call their tools directly. Use direct tools for single lookups. Only the external_* functions declared below can reach your tools. Return final results, not intermediate pages.
 
 Reads are metered per call, and the workspace's rate limit is shared with everyone else using Slack. Ask for the narrowest range that answers the question, prefer a bigger page size over more pages, stop as soon as you have enough, and say what you sampled rather than silently reading everything. A turn that runs past its call budget is cut off mid-program, losing every page it had read but not yet written down.
 

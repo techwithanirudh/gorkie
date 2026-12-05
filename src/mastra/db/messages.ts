@@ -1,7 +1,5 @@
 import type { MemoryStorage } from '@mastra/core/storage';
-import { z } from 'zod';
-
-const viewedImage = z.object({ path: z.string(), mediaType: z.string() });
+import { viewedImage } from '../types';
 
 // A rejected or aborted call also lands in state `result`, without those fields
 // or any image bytes, so it passes through as it is.

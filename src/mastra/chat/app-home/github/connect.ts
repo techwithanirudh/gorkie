@@ -4,11 +4,11 @@ import {
 } from '../../../db/queries/github';
 import {
   awaitDeviceLogin,
-  type DeviceLogin,
   githubUser,
   startDeviceLogin,
 } from '../../../lib/github';
 import { logger } from '../../../lib/logger';
+import type { DeviceLogin } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';

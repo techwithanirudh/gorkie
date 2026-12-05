@@ -14,6 +14,8 @@ import { slackError } from '../lib/slack-error';
 import { slack } from './client';
 import { notify } from './notify';
 
+export const optInIds = { accept: 'opt_in_accept' };
+
 export async function offerOptIn({
   thread,
   user,
@@ -37,10 +39,9 @@ export async function offerOptIn({
           ),
           Actions([
             Button({
-              id: 'opt_in_accept',
+              id: optInIds.accept,
               label: 'i accept, opt me in',
               style: 'primary',
-              value: thread.id,
             }),
           ]),
         ],
@@ -75,7 +76,9 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
       messageId: event.messageId,
-      text: "I couldn't opt you in just now. Try the button again in a minute.",
+      text: env.OPT_IN_CHANNEL
+        ? `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`
+        : "I couldn't opt you in just now. Try the button again in a minute.",
       thread,
       user,
     });

@@ -19,7 +19,6 @@ export const killSandboxTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'resetting the sandbox' }),
-      output: () => ({ summary: 'sandbox reset' }),
     },
   },
   execute: async ({ reason }, { requestContext }) => {

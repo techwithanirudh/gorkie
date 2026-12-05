@@ -3,8 +3,10 @@ import { env } from '@/env';
 import { send as config } from '../config';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
+import { membersPageSchema } from '../types';
 import { slack } from './client';
-import { moderationIds } from './moderation/ids';
+import { chat } from './instance';
+import { moderationIds } from './moderation/cards';
 
 const refusals: Record<string, string> = {
   channel_not_found:
@@ -16,7 +18,7 @@ const refusals: Record<string, string> = {
   ekm_access_denied: "I'm not allowed to post in that channel.",
 };
 
-function refusal(error: unknown): Error {
+function sendRefusalError(error: unknown): Error {
   const text = refusals[slackError(error) ?? ''];
   return new Error(text ?? 'Slack refused the message, so nothing was sent.', {
     cause: error,
@@ -30,20 +32,17 @@ export async function isChannelMember({
   channel: string;
   userId: string;
 }): Promise<boolean> {
-  let cursor: string | undefined;
-  for (let page = 0; page < config.maxMemberPages; page++) {
-    // biome-ignore lint/performance/noAwaitInLoops: each page needs the previous cursor
-    const response = await slack.webClient.conversations.members({
-      channel,
-      limit: 1000,
-      ...(cursor ? { cursor } : {}),
-    });
-    if (response.members?.includes(userId)) {
+  let pages = 0;
+  for await (const page of slack.webClient.paginate('conversations.members', {
+    channel,
+    limit: 1000,
+  })) {
+    if (membersPageSchema.safeParse(page).data?.members?.includes(userId)) {
       return true;
     }
-    cursor = response.response_metadata?.next_cursor;
-    if (!cursor) {
-      return false;
+    pages += 1;
+    if (pages >= config.maxMemberPages) {
+      break;
     }
   }
   return false;
@@ -61,7 +60,7 @@ export async function assertCanSendTo({
   const info = await slack.webClient.conversations
     .info({ channel })
     .catch((error: unknown) => {
-      throw refusal(error);
+      throw sendRefusalError(error);
     });
   const details = info.channel;
   if (details?.is_archived) {
@@ -92,20 +91,49 @@ export async function assertCanSendTo({
   }
 }
 
-export async function deliver({
-  avatarUrl,
+// Slack can't post as a person, so the message shows under their name and
+// avatar marked [gorkie].
+export async function postAsPerson({
+  blocks,
   channel,
+  fallbackName,
+  text,
+  threadTs,
+  userId,
+}: {
+  blocks?: KnownBlock[];
+  channel: string;
+  fallbackName: string;
+  text: string;
+  threadTs?: string;
+  userId: string;
+}) {
+  const user = await chat()
+    .getUser(userId)
+    .catch(() => null);
+  return slack.webClient.chat.postMessage({
+    channel,
+    ...(threadTs ? { thread_ts: threadTs } : {}),
+    text,
+    ...(blocks ? { blocks } : {}),
+    username: `${user?.userName || fallbackName} [gorkie]`.slice(0, 80),
+    unfurl_links: false,
+    ...(user?.avatarUrl ? { icon_url: user.avatarUrl } : {}),
+  });
+}
+
+export async function deliver({
+  channel,
+  fallbackName,
   message,
   requesterId,
   threadTs,
-  username,
 }: {
-  avatarUrl?: string;
   channel: string;
+  fallbackName: string;
   message: string;
   requesterId: string;
   threadTs?: string;
-  username: string;
 }): Promise<string | undefined> {
   const blocks: KnownBlock[] = [
     { type: 'markdown', text: message },
@@ -116,8 +144,6 @@ export async function deliver({
       ],
     },
   ];
-  // A report goes to the logs channel, so without one the button can only
-  // fail.
   if (env.LOGS_CHANNEL) {
     blocks.push({
       type: 'actions',
@@ -132,14 +158,13 @@ export async function deliver({
     });
   }
   const post = () =>
-    slack.webClient.chat.postMessage({
-      channel,
-      ...(threadTs ? { thread_ts: threadTs } : {}),
-      text: message,
+    postAsPerson({
       blocks,
-      username,
-      unfurl_links: false,
-      ...(avatarUrl ? { icon_url: avatarUrl } : {}),
+      channel,
+      fallbackName,
+      text: message,
+      threadTs,
+      userId: requesterId,
     });
   const sent = await post()
     .catch(async (error: unknown) => {
@@ -151,7 +176,7 @@ export async function deliver({
     })
     .catch((error: unknown) => {
       logger.warn('[send] delivery failed', { error, channel });
-      throw refusal(error);
+      throw sendRefusalError(error);
     });
   if (!sent.ts) {
     return;

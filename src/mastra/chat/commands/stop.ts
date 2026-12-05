@@ -4,25 +4,20 @@ import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
 import type { CommandHandler } from '../../types';
 import { killJobs } from '../../workspace/jobs';
-import { getMastra } from '../mastra-instance';
+import { getMastra } from '../instance';
 import { notify } from '../notify';
-import { setThreadState } from '../state';
+import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';
 
-// A stop someone asked for is confirmed by the command or by Slack itself, so
-// the orchestrator's abort notice and the turn footer both skip it. Kept
-// briefly, because an abort that lands in an input processor never reaches
-// onAbort.
-const stoppedAt = new Map<string, number>();
-
-export function stoppedByUser({
+export async function wasStoppedByUser({
   since,
   threadId,
 }: {
   since: number;
   threadId: string;
-}): boolean {
-  return (stoppedAt.get(threadId) ?? 0) >= since;
+}): Promise<boolean> {
+  const state = await threadState({ id: threadId });
+  return (state?.dropMessagesBefore ?? 0) >= since;
 }
 
 async function cancelBackgroundTasks(threadId: string): Promise<number> {
@@ -45,9 +40,11 @@ async function cancelBackgroundTasks(threadId: string): Promise<number> {
   return tasks.length;
 }
 
-async function stopThread(
-  threadId: string
-): Promise<'aborted' | 'cancelled' | 'idle'> {
+async function stopThread(threadId: string): Promise<{
+  outcome: 'aborted' | 'cancelled' | 'idle';
+  killed: number;
+  cancelled: number;
+}> {
   const orchestrator = getMastra().getAgentById(agentConfig.id);
   const killed = await killJobs(threadId);
   const threadMemory = await memoryThread({
@@ -55,7 +52,7 @@ async function stopThread(
     externalThreadId: threadId,
   });
   if (!threadMemory) {
-    return killed > 0 ? 'cancelled' : 'idle';
+    return { outcome: killed > 0 ? 'cancelled' : 'idle', killed, cancelled: 0 };
   }
   const scope = {
     threadId: threadMemory.id,
@@ -71,30 +68,26 @@ async function stopThread(
     }
   );
   const active = Boolean(orchestrator.getActiveThreadRunId(scope));
-  // Marked before the abort, since onAbort reads it. getActiveThreadRunId can
-  // miss a run that abortThreadStream still stops, so its answer counts too.
-  const at = Date.now();
-  stoppedAt.set(threadId, at);
   // Also between turns: the open untilIdle stream starts a follow-up turn when a
   // task ends, even a cancelled one, unless it is closed too.
   const aborted = orchestrator.abortThreadStream({
     ...scope,
     clearPendingSignals: true,
   });
-  setTimeout(() => {
-    if (stoppedAt.get(threadId) === at) {
-      stoppedAt.delete(threadId);
-    }
-  }, 60_000).unref();
+  // getActiveThreadRunId can miss a run that abortThreadStream still stops.
   if (active || aborted) {
     const context = runContexts.get(threadId);
     runContexts.delete(threadId);
     await closeActivity(context).catch((error: unknown) => {
       logger.warn('[commands] could not close the plan', { error, threadId });
     });
-    return 'aborted';
+    return { outcome: 'aborted', killed, cancelled };
   }
-  return cancelled > 0 || killed > 0 ? 'cancelled' : 'idle';
+  return {
+    outcome: cancelled > 0 || killed > 0 ? 'cancelled' : 'idle',
+    killed,
+    cancelled,
+  };
 }
 
 // Slack's own stop button on an agent session. The adapter only aborts Chat
@@ -114,14 +107,23 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const outcome = await stopThread(thread.id);
+  const { outcome, killed, cancelled } = await stopThread(thread.id);
   if (outcome !== 'idle') {
-    await thread.post('_stopped._').catch((error: unknown) => {
-      logger.warn('[commands] Failed to post stop confirmation', {
-        error,
-        threadId: thread.id,
+    const what = [
+      outcome === 'aborted' ? 'the current turn' : '',
+      killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',
+      cancelled > 0
+        ? `${cancelled} background task${cancelled === 1 ? '' : 's'}`
+        : '',
+    ].filter(Boolean);
+    await thread
+      .post(`_stopped ${what.join(', ')}._`)
+      .catch((error: unknown) => {
+        logger.warn('[commands] Failed to post stop confirmation', {
+          error,
+          threadId: thread.id,
+        });
       });
-    });
     return;
   }
   await notify({

@@ -14,9 +14,10 @@ thread, a short list of live topics for a channel.
 `list_threads`, `get_channel_info`, and the canvas and scheduled-task tools sit
 behind tool search, so search for them before saying they are unavailable.
 
-- **One thread:** call `summarize_thread`, defaulting to the current thread. It
-  reads up to 100 messages. For a longer thread, or when exact wording matters,
-  page through `read_conversation_history` with the thread id.
+- **One thread:** call `summarize_thread`, defaulting to the current thread. Its
+  description says how many messages it reads. For a thread longer than that, or
+  when exact wording matters, page through `read_conversation_history` with the
+  thread id.
 - **A channel:** call `list_threads` for recent threads (it returns each root
   message, reply count and last reply time), then `summarize_thread` on the few
   that carry the discussion. For "since Monday" or "this week", filter by

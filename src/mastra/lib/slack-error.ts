@@ -1,8 +1,4 @@
-import { z } from 'zod';
-
-const slackErrorSchema = z.looseObject({
-  data: z.looseObject({ error: z.string().optional() }).optional(),
-});
+import { slackErrorSchema } from '../types';
 
 export function slackError(error: unknown): string | undefined {
   return slackErrorSchema.safeParse(error).data?.data?.error;

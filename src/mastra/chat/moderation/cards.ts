@@ -1,11 +1,17 @@
 import { formatSlackDate, formatSlackUser } from '@chat-adapter/slack/format';
 import { Actions, Button, Card, CardText, Field, Fields } from 'chat';
-import { formatDuration, intervalToDuration } from 'date-fns';
+import { formatDuration } from '../../lib/utils';
 import type { BanStatus, ModerationEvent } from '../../types';
-import { moderationIds } from './ids';
+
+export const moderationIds = {
+  report: 'moderation_report',
+  unban: 'moderation_unban',
+};
+
+export const moderatorsOnly = 'Only Gorkie moderators can do that.';
 
 // Slack renders the date token in each reader's own timezone.
-export function until(expiresAt: Date | null): string {
+export function formatBanExpiry(expiresAt: Date | null): string {
   return expiresAt
     ? formatSlackDate(
         expiresAt,
@@ -48,26 +54,25 @@ export function decisionCard({
   closed?: string;
   event: ModerationEvent;
 }) {
-  const banned = event.action === 'ban';
+  const isBan = event.action === 'ban';
   return Card({
-    title: banned ? 'Banned' : 'Unbanned',
+    title: isBan ? 'Banned' : 'Unbanned',
     children: [
       Fields([
         Field({ label: 'User', value: formatSlackUser(event.userId) }),
         Field({ label: 'By', value: formatSlackUser(event.actorId) }),
-        ...(banned
+        ...(isBan
           ? [
               Field({
                 label: 'Duration',
                 value: event.expiresAt
                   ? `${
-                      formatDuration(
-                        intervalToDuration({
-                          start: event.createdAt,
-                          end: event.expiresAt,
-                        })
-                      ) || 'under a minute'
-                    }, until ${until(event.expiresAt)}`
+                      formatDuration({
+                        ms:
+                          event.expiresAt.getTime() - event.createdAt.getTime(),
+                        verbose: true,
+                      }) || 'under a minute'
+                    }, until ${formatBanExpiry(event.expiresAt)}`
                   : 'Permanent',
               }),
             ]
@@ -75,7 +80,7 @@ export function decisionCard({
       ]),
       CardText(`*Reason:* ${event.reason ?? 'none given'}`),
       ...(closed ? [CardText(`_${closed}_`)] : []),
-      ...(banned && !closed
+      ...(isBan && !closed
         ? [
             Actions([
               Button({
@@ -91,7 +96,7 @@ export function decisionCard({
 }
 
 export function banNotice(expiresAt: Date | null): string {
-  return `You're banned from Gorkie${expiresAt ? ` until ${until(expiresAt)}` : ''}. Talk to a moderator if you think this is a mistake.`;
+  return `You're banned from Gorkie${expiresAt ? ` until ${formatBanExpiry(expiresAt)}` : ''}. Talk to a moderator if you think this is a mistake.`;
 }
 
 export function banRefusal(result: BanStatus): string {

@@ -3,6 +3,11 @@ export const sandbox = {
   template: 'gorkie-workspace:2.0',
   executionTimeout: 15 * 60 * 1000,
   autoBackgroundMs: 2 * 60 * 1000,
+  // Starting a command takes under 2s on a healthy sandbox. A hung one took
+  // 20 to 57s per spawn, and the model kept probing it for many minutes.
+  spawnTimeoutMs: 20_000,
+  // A Slack scan that needs longer than this should be narrowed, not waited on.
+  codeModeTimeoutMs: 5 * 60 * 1000,
   maxJobs: 3,
   timeout: 16 * 60 * 1000,
   // A cold clone or a large push runs well past E2B's 60s request default, and
@@ -40,11 +45,19 @@ export const agentmail = {
 
 export const agent = {
   id: 'orchestrator',
-  maxTokens: { input: 1_000_000, output: 64_000 },
+  // TokenLimiterProcessor counts system and conversation messages with a
+  // heuristic estimate, not tool schemas or the reply, so the 1M window also
+  // has to hold the tool definitions, the 64k output and the estimate's error.
+  maxTokens: { input: 800_000, output: 64_000 },
   maxProcessorRetries: 2,
   batchWindowMs: 500,
   maxSteps: 1000,
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
+  turnTimeoutMs: 45 * 60 * 1000,
+};
+
+export const userMCP = {
+  discoveryTimeoutMs: 10_000,
 };
 
 export const exa = {
@@ -53,8 +66,7 @@ export const exa = {
 };
 
 export const gate = {
-  // Room for the JSON wrapper Output.choice asks for, not just the word.
-  maxTokens: { output: 64 },
+  maxTokens: { output: 16 },
   contextMessages: 8,
   maxMessageChars: 1200,
   timeoutMs: 10_000,
@@ -69,11 +81,9 @@ export const scheduledTasks = {
   minInterval: env.NODE_ENV === 'production' ? 30 * 60 * 1000 : 60 * 1000,
 };
 
-export const workingModel = {
-  ttl: 30 * 60 * 1000,
-};
-
 export const limitWindowHours = 5;
+
+export const dayMs = 24 * 60 * 60 * 1000;
 
 export const limits = {
   tokens: { max: 3_000_000, noun: 'tokens' },
@@ -97,8 +107,9 @@ export const subagent = {
 };
 
 export const wrapUp = {
-  warnBeforeTimeoutMs: 3 * 60 * 1000,
-  stopBeforeTimeoutMs: 2 * 60 * 1000,
+  subagent: { warnBeforeMs: 3 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
+  // The orchestrator needs time to write and post its answer, PR links included.
+  orchestrator: { warnBeforeMs: 5 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
 };
 
 const taskTimeoutMs = 15 * 60 * 1000;
@@ -119,20 +130,26 @@ export const threadReads = {
 export const emoji = {
   listTtl: 5 * 60 * 1000,
   searchUrl: 'https://emojis.raygen.dev',
+  proxyUrl: 'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji',
   searchResults: 8,
   searchTimeoutMs: 3000,
 };
 
 export const activity = {
   // Slack refuses the bot past about 50 chat.update calls a minute across
-  // every thread.
+  // every thread, so edits share one limiter at 40 a minute, smoothed.
   editIntervalMs: 2000,
+  slackEdits: { limit: 2, interval: 3000 },
+  // The Slack adapter's DEFAULT_STREAM_SEGMENT_MAX_AGE_MS: a native stream
+  // older than this is continued in a new message.
+  streamSegmentMaxAgeMs: 240_000,
   maxPhases: 8,
   maxTools: 32,
   taskPollMs: 5000,
   // Slack rejects markdown_text past 12,000 characters, so a long answer moves
   // to a new message at the first line break past answerSplitChars.
   answerSplitChars: 10_000,
+  maxMarkdownChars: 12_000,
   maxMessageChars: 11_500,
   maxTitleChars: 48,
   channelLookupMs: 1000,

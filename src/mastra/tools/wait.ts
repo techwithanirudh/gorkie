@@ -1,8 +1,8 @@
 import { createTool } from '@mastra/core/tools';
-import { formatDuration, intervalToDuration } from 'date-fns';
 import { z } from 'zod';
 import { agent as agentConfig } from '../config';
 import { channelContext } from '../lib/context';
+import { formatDuration } from '../lib/utils';
 import { output } from '../types/tools/index';
 import { isAgentSchedule } from './scheduled-tasks/queries';
 
@@ -11,13 +11,7 @@ export const waitTool = createTool({
   description:
     'Pause the conversation and automatically resume it later, without blocking. Use for one-time delays, spaced polling, or giving a background job or external event time to progress. The activity card retains your reason and delay as Waiting. Call this last and stop; any text before it is posted as usual. For recurring work, use create_scheduled_task instead.',
   inputSchema: z.strictObject({
-    seconds: z
-      .number()
-      .int()
-      .min(1)
-      // The resume cron has no year field, so a wait of a year or more fires early.
-      .max(364 * 24 * 60 * 60)
-      .describe('How many seconds to wait, at most 364 days.'),
+    seconds: z.number().int().min(1).describe('How many seconds to wait.'),
     reason: z
       .string()
       .min(1)
@@ -27,10 +21,7 @@ export const waitTool = createTool({
   transform: {
     display: {
       input: ({ input }) => ({
-        summary: `waiting ${formatDuration(intervalToDuration({ start: 0, end: (input?.seconds ?? 0) * 1000 })) || 'a moment'}`,
-      }),
-      output: ({ input, output }) => ({
-        summary: `waiting ${output?.seconds ?? 0} seconds for ${input?.reason ?? 'the next check'}`,
+        summary: `waiting ${formatDuration({ ms: (input?.seconds ?? 0) * 1000, verbose: true }) || 'a moment'}`,
       }),
     },
   },
@@ -62,13 +53,9 @@ export const waitTool = createTool({
         .map((task) => schedules.delete(task.id))
     );
 
-    const fireAt = new Date(Date.now() + seconds * 1000);
-    const cron = `${fireAt.getUTCSeconds()} ${fireAt.getUTCMinutes()} ${fireAt.getUTCHours()} ${fireAt.getUTCDate()} ${fireAt.getUTCMonth() + 1} *`;
-
     await schedules.create({
       agentId: agentConfig.id,
-      cron,
-      timezone: 'UTC',
+      runAt: Date.now() + seconds * 1000,
       prompt: `Your ${seconds}s wait is over (waiting for: ${reason}). Continue and respond in this same Slack conversation with the result.`,
       threadId,
       resourceId: memoryResourceId,

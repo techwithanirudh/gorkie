@@ -7,6 +7,7 @@ import { env } from '@/env';
 import { agentmail as config } from '../config';
 import { channelContext } from '../lib/context';
 import { formatBytes } from '../lib/media';
+import { dateRange } from '../types/tools/agentmail';
 import { requireSandbox } from '../workspace';
 import { confinePath } from '../workspace/path';
 
@@ -134,21 +135,13 @@ const listThreadsTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'checking email threads' }),
-      output: () => ({ summary: 'listed email threads' }),
     },
   },
   description: `List the requester's email threads in gorkie's inbox, newest first: mail they had gorkie send and the replies to it. Previews only; read one with agentmail_get_thread. ${untrusted}`,
   inputSchema: z.strictObject({
     limit: z.number().int().min(1).max(100).optional(),
     pageToken: z.string().optional(),
-    before: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
-    after: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
+    ...dateRange,
     senders: z.array(z.string()).optional(),
     recipients: z.array(z.string()).optional(),
     subject: z.array(z.string()).optional(),
@@ -167,7 +160,6 @@ const getThreadTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'reading an email thread' }),
-      output: () => ({ summary: 'read an email thread' }),
     },
   },
   description: `Read one of the requester's email threads with its messages. The first page holds the newest messages; pass nextPageToken as pageToken for older ones. ${untrusted}`,
@@ -185,21 +177,13 @@ const listMessagesTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'checking sent emails' }),
-      output: () => ({ summary: 'listed sent emails' }),
     },
   },
   description: `List messages gorkie sent for the requester. Replies from outside senders are not listed here; find those with agentmail_list_threads. ${untrusted}`,
   inputSchema: z.strictObject({
     limit: z.number().int().min(1).max(100).optional(),
     pageToken: z.string().optional(),
-    before: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
-    after: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe('ISO datetime.'),
+    ...dateRange,
     to: z.array(z.string()).optional(),
     subject: z.array(z.string()).optional(),
   }),
@@ -217,7 +201,6 @@ const getMessageTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'reading an email' }),
-      output: () => ({ summary: 'read an email' }),
     },
   },
   description: `Read one message in the requester's email threads with its full body. ${untrusted}`,
@@ -231,7 +214,6 @@ const getAttachmentTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'getting an email attachment' }),
-      output: () => ({ summary: 'fetched an email attachment' }),
     },
   },
   description: `Get an attachment from one of the requester's email threads: metadata, a short-lived download URL, and extracted text for PDF and DOCX. Download it in the sandbox with curl if you need the file. ${untrusted}`,
@@ -254,9 +236,6 @@ const sendMessageTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'sending an email' }),
-      output: ({ input }) => ({
-        summary: `emailed ${input?.to.join(', ') ?? 'someone'}`,
-      }),
     },
   },
   description: `Send a new email from ${config.inbox} for the requester. Only when the requester asked for this send in this turn. Attachments are sandbox file paths.`,
@@ -287,7 +266,6 @@ const replyToMessageTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'replying to an email' }),
-      output: () => ({ summary: 'replied to an email' }),
     },
   },
   description: `Reply to a message in one of the requester's email threads. Replies to the sender unless replyAll or to is set. Only when the requester asked for this reply in this turn. Attachments are sandbox file paths.`,

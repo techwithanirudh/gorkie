@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { getMastra } from '../chat/mastra-instance';
+import { getMastra } from '../chat/instance';
 import { channelContext } from '../lib/context';
 import { rawId } from '../lib/ids';
 import { logger } from '../lib/logger';
@@ -27,9 +27,6 @@ export const submitFeedbackTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'saving feedback' }),
-      output: ({ output: result }) => ({
-        summary: `logged ${result?.kind ?? ''} feedback`,
-      }),
     },
   },
   execute: async ({ kind, body }, context) => {

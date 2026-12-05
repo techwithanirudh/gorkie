@@ -1,3 +1,4 @@
+import { callSlackApiTool } from './call-api';
 import { getChannelInfoTool } from './get-channel-info';
 import { getPermalinkTool } from './get-permalink';
 import { getSlackFileTool } from './get-slack-file';
@@ -13,6 +14,7 @@ import { summarizeThreadTool } from './summarize-thread';
 import { uploadFileTool } from './upload-file';
 
 export const slackTools = {
+  call_slack_api: callSlackApiTool,
   react: reactTool,
   search_slack: searchSlackTool,
   read_conversation_history: readConversationHistoryTool,
