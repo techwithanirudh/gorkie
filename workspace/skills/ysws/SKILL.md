@@ -24,18 +24,39 @@ Call `ysws_lookup` first, every time:
 - `bestValue: true` for "best rate", "most $ per hour" or "best returns":
   it ranks items across shops by dollars per hour, using only rates the
   shops state. Say which shops it could not rank (`noShopData`).
+- `program`: the program(s) the question names or your answer will
+  recommend, comma separated ("phantom, crossroads"). Only these come back
+  with full `facts`, `build` and `shop`; the rest are a short summary. Call
+  again with `program` set before you recommend a program you have no facts
+  for.
 - `country`: their two-letter country code when they said it or it is in
   their profile. Shops block countries and price some items differently.
 
-It returns the open and upcoming programs (deadlines, channel links,
-descriptions), matching items from the public shops with hours and country
-limits, `shopsSearched`, and `noShopData`: the open programs whose shops it
-cannot see. That list, plus the notes' "Open, but missing from the lookup's
-program list", is the source for open or closed. A program in neither is
-closed, even if its site and shop are still up. Never reason your way around
-this ("it has no end date, so it's missing"): if a program you think is open
-is in neither list, open its site with `fetch_url` and only call it open if
-the site takes submissions.
+It returns:
+
+- `ongoing`: open programs. Most were checked by hand on `verifiedAt`, and
+  those carry `status`, `endDate` (the last day a new ship counts),
+  `deadlines`, `build` (what to build, who can join), `hoursCountFrom`,
+  `earn` (currency and rate), `shop` and `facts` with their sources. These
+  beat anything else you find, including the program's API dates. Check the
+  `status`: `clubs-only` means individuals cannot submit,
+  `existing-projects-only` means no new projects, `between-rounds` means
+  nothing can be shipped right now. An entry marked "not verified by hand"
+  has only the events API behind it, so check its site before relying on its
+  dates.
+  If `verifiedAt` is more than two weeks old, confirm a date or rate on the
+  program site before it decides someone's plan.
+- `upcoming`: launching soon or announced but not open. Never send someone
+  to build for these yet.
+- `closed`: programs that have ended, with why. Never recommend one, even if
+  its site and shop are still up.
+- Matching items from the public shops with hours and country limits,
+  `shopsSearched`, and `noShopData`: the open programs whose shops it cannot
+  see.
+
+A program in none of the lists is unknown. Never reason your way around this
+("it has no end date, so it's missing"): open its site with `fetch_url` and
+only call it open if the site takes submissions.
 
 ## 2. Fill the gaps
 
@@ -65,8 +86,8 @@ the FAQ settle it. When sources still conflict, answer with the higher-ranked
 rule. Do not lead with the exception or present it as an option; at most add
 "ask in #channel to be sure".
 
-Hours count from the program's `startDate` in the lookup unless its FAQ says
-otherwise. Never tell someone that hours from before a program's start date
+Hours count from the program's `hoursCountFrom`, or its `startDate` when
+that is missing, unless its FAQ says otherwise. Never tell someone that hours from before a program's start date
 count unless the program's own FAQ or site says so.
 
 ## 4. Rules for every answer

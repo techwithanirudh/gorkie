@@ -1,0 +1,1441 @@
+{
+  "verifiedAt": "2026-12-05",
+  "programs": [
+    {
+      "name": "Phantom",
+      "apiSlug": "phantom",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://phantom.hackclub.com",
+      "channels": [
+        "#phantom",
+        "#phantom-help",
+        "#phantom-bulletin"
+      ],
+      "endDate": "2027-02-28",
+      "deadlines": "submit by feb 28 2027; event feb 12-14 2027, philadelphia; shop orders until sometime in march (organiser, nov 6)",
+      "build": "any creative project, software or hardware (more support for software); multiple projects add up; group projects ok, each logs own time. ages 13-18",
+      "hoursFrom": "2026-08-06",
+      "earn": "10 fragments per approved hour; flight stipend $8.50 per 10 fragments (1h)",
+      "shop": "public (/api/shop)",
+      "facts": [
+        "only time after aug 6 2026 counts; organiser's oct 2 'any time in 2026' reply was superseded (project form, organiser nov 21-22)",
+        "invite to phantom = 500 fragments (50h), limit 1; stay + food covered, flights via stipend (site, bulletin)",
+        "$50 laptop/pc/tablet/filming grants = 100 fragments each, stackable; $10 grants 20; $5 hardware grant 10 (shop api, dec 5)",
+        "no double dipping: project must not be shipped to another hack club program (project form)",
+        "heavy AI not allowed; project must stand without AI parts; AI-written README = instant rejection (site expectations)",
+        "1 hour minimum to ship; commit as you build, one big upload gets rejected (organiser, oct 2)",
+        "visa letter needs >=250 fragments; regional prices us/ca/in/worldwide since nov 27; customs not covered (bulletin, organiser nov 21)"
+      ]
+    },
+    {
+      "name": "Crossroads",
+      "apiSlug": "crossroads",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://crossroads.hackclub.com",
+      "channels": [
+        "#crossroads",
+        "#crossroads-help",
+        "#crossroads-station"
+      ],
+      "endDate": null,
+      "deadlines": "no ship deadline announced; trip in feb 2027, exact dates being picked by a poll on the platform (organiser, dec 3)",
+      "build": "any technical open-source project (hardware added dec 2026 with journaling + $20 grant); ship needs public repo, demo, screenshot, linked hackatime project. ages 13-18",
+      "hoursFrom": "2026-08-01",
+      "earn": "30 tickets per approved hour (tickets were formerly called stamps)",
+      "shop": "login only",
+      "facts": [
+        "rail pass (the trip) = 1,800 tickets = 60 approved hours (landing page's '65 hours' is outdated); 30 spots, one each (repo PRODUCT.md)",
+        "hackatime counts from aug 1 2026 00:00 utc (changed nov 19 from oct 30; not retroactive for ships already approved or in review) (repo PRODUCT.md)",
+        "trip: 5-day train trip across europe, ~30 teens, berlin > paris > brussels > milan (route may change); trains, food, lodging free (site)",
+        "reship ok: each ship claims only time since the last one; reviewer-cut time can't be reshipped, rejected time can (site docs)",
+        "shop prices nov 23: $600 amp credits 900, bambu a1 mini 1000, $100 laptop grant 460, $100 travel stipend 360, steam deck 3810 (repo csv)"
+      ]
+    },
+    {
+      "name": "Shredder",
+      "apiSlug": "shredder",
+      "status": "open",
+      "statusNote": "api end date mar 31 2027 is not confirmed by any site or organiser source",
+      "url": "https://shredder.hackclub.com",
+      "channels": [
+        "#shredder",
+        "#shredder-help",
+        "#shredder-announcements"
+      ],
+      "endDate": null,
+      "deadlines": "irl rhythm-game event feb 26-28 2027, montreal (organiser, dec 4); mini jam ships until dec 6 9pm EST",
+      "build": "rhythm games (guides for godot, conductor, midi plugin, ren'py). ages 13-18",
+      "hoursFrom": null,
+      "earn": "~10 swag points per hour ('400 swag points ~ 40 hours', organiser, dec 4)",
+      "shop": "login only",
+      "facts": [
+        "shredder ticket (invite to montreal) 400 swag points, discounted to 350 until dec 31 2026 (organiser, dec 4)",
+        "mini rhythm game jam: ships until dec 6 9pm EST are auto-entered; favourites get +50 swag points (organiser, nov 28)",
+        "hours already submitted to another ysws won't count (participant, dec 4)",
+        "flight / need-based stipend details not decided yet (participant, dec 4)"
+      ]
+    },
+    {
+      "name": "Bashed",
+      "apiSlug": "bashed",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://bashed.hackclub.com",
+      "channels": [
+        "#bashed"
+      ],
+      "endDate": "2027-02-28",
+      "deadlines": null,
+      "build": "shell scripts (bash, powershell, fish; zsh/nushell ok); public repo installable via curl/wget, readme (no AI), license, screenshot, real demo (not just a video). ages 13-18",
+      "hoursFrom": null,
+      "earn": "5 bits per approved hackatime hour (organiser, nov 28); challenge multipliers",
+      "shop": "login only",
+      "facts": [
+        "AI ok as a tool but project must not be substantially AI-generated, aim under 33%; README must not use AI; AI declaration required (site, organiser nov 13)",
+        "ships of 10+ hours get the 'fast pass' (faster reviews on average) (site guides/ship)",
+        "custom TTY client challenge pays 1.1x until dec 7 (bashed announcement, nov 29)",
+        "multiple projects allowed; link the hackatime project when shipping (site)"
+      ]
+    },
+    {
+      "name": "Hacklet",
+      "apiSlug": "hacklet",
+      "status": "open",
+      "statusNote": "api end feb 1 2027 not confirmed on site or by organiser",
+      "url": "https://hacklet.hackclub.com",
+      "channels": [
+        "#hacklet"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "an original javascript bookmarklet, finished. ages 13-18. clubs can run a hacklet workshop instead (forms.hackclub.com/hacklet-workshop)",
+      "hoursFrom": null,
+      "earn": "flat: $10 domain grant per individual submission; clubs get club coins (amount not stated)",
+      "shop": "none",
+      "facts": [
+        "2 hour hackatime minimum (rules page)",
+        "all AI use is banned (rules page)"
+      ]
+    },
+    {
+      "name": "Survive",
+      "apiSlug": "survive",
+      "status": "open",
+      "statusNote": "actually launched nov 13 (organiser); no end date anywhere",
+      "url": "https://survive.hackclub.com",
+      "channels": [
+        "#survive",
+        "#survive-help",
+        "#survive-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a project that works fully offline or is about the outdoors/survival (survival game, offline trail map, weather station). teams ok, each tracks own time; repo link to ship. ages not stated",
+      "hoursFrom": null,
+      "earn": "5 wood per approved hour (repo, organiser nov 16)",
+      "shop": "login only",
+      "facts": [
+        "hike grants: plan a hike with friends, fund food etc with wood via HCB card, 1 wood per $1 (repo, organiser nov 13)",
+        "rejected projects can be fixed and resubmitted (site faq)",
+        "no formal AI rule; organiser: keep hackatime honest and write READMEs yourself (organiser, nov 18)"
+      ]
+    },
+    {
+      "name": "Torque",
+      "apiSlug": "torque",
+      "status": "open",
+      "statusNote": "funding path closed nov 30, no extension (organiser, dec 5); you can still join without funding (organiser, dec 2)",
+      "url": "https://torque.hackclub.com",
+      "channels": [
+        "#torque",
+        "#torque-announcements"
+      ],
+      "endDate": "2026-12-30",
+      "deadlines": "design (funding) ships closed nov 30; build ships by dec 30 2026; shop closes jan 6 2027 (all US eastern)",
+      "build": "hardware where a motor makes it physically move (servo, stepper, DC, brushless); levels 1-4. ages 13-18; public repo",
+      "hoursFrom": null,
+      "earn": "build ship: leftover hours become volts at level rate (L1 35-40, L2 40-50, L3 45-55, L4 55-65 volts/hr); design funding was $5/hr grant",
+      "shop": "public (/api/shop/marquee; buying needs login)",
+      "facts": [
+        "each ship needs >=1h journaled time not covered by an earlier approved ship (site docs)",
+        "AI ok in moderation and disclosed; can't design/code the core; AI journal entries = instant rejection (site docs)",
+        "approved ship unlocks its level's shop tier and all below (site docs)",
+        "shop: $10 filament/hardware/motor/soldering grants 100 volts; pinecil v2 350; bambu a1 mini 2400; bambu a1 3500; $100 laptop grant 1000 (shop api, dec 5)"
+      ]
+    },
+    {
+      "name": "Dayoneof",
+      "apiSlug": "dayoneof",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://dayoneof.hackclub.com",
+      "channels": [
+        "#dayoneof",
+        "#dayoneof-help",
+        "#dayoneof-submissions"
+      ],
+      "endDate": "2026-12-07",
+      "deadlines": "ends dec 7 2026 (site); extended to dec 10 only for people who already have a streak (organiser, dec 3)",
+      "build": "post a short-form video (>=15s) every day on youtube shorts, tiktok or reels about what you're learning, mentioning hack club's day one of. ages 13-18, verified",
+      "hoursFrom": null,
+      "earn": "no currency: streak prizes",
+      "shop": "none",
+      "facts": [
+        "streak prizes stack: 2 days 5 stickers; 7 t-shirt; 15 socks + enamel pin; 25 orpheus plushie (site)",
+        "$500 grand prize for most total views at the end (site)",
+        "day ends 3am local; 1 streak freeze per 2 days posted, hold up to 3 (site)",
+        "no hackatime or lapse needed; same account every day; no pre-made/scheduled videos or plain timelapses (site)"
+      ]
+    },
+    {
+      "name": "Fallen",
+      "apiSlug": "fallen",
+      "status": "open",
+      "statusNote": "api end dec 14 is the event end; you can still submit after dec 9 for shop prizes (organiser, dec 4)",
+      "url": "https://fallen.hackclub.com",
+      "channels": [
+        "#fallen",
+        "#fallen-help",
+        "#fallen-journals"
+      ],
+      "endDate": null,
+      "deadlines": "trip qualification dec 9 2026 11:59pm ET; maker faire shenzhen dec 11-14 2026; stipends earnable until apr 10 2027 (docs)",
+      "build": "one large physical hardware project you can demo at maker faire shenzhen; side projects ok; teams ok, each journals own hours. ages 13-18",
+      "hoursFrom": null,
+      "earn": "8 xp per journaled hour base (+team multipliers); every xp past 1000 = $1 travel stipend / shop balance (docs)",
+      "shop": "login only",
+      "facts": [
+        "qualify for shenzhen: 1000 xp + one approved built project, ~80-125 hours (docs)",
+        "trip covers experience, food, lodging; flights not covered (use xp stipends); need-based stipends up to $1000 need >=500 xp (docs)",
+        "parts funded via HCB grant card after design approval, based on BOM not hours (docs)",
+        "AI ok as helper but tick 'I used AI'; AI-made designs or journals rejected (docs)"
+      ]
+    },
+    {
+      "name": "Battletown",
+      "apiSlug": "battletown",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://battletown.hackclub.com",
+      "channels": [
+        "#battletown"
+      ],
+      "endDate": "2026-12-31",
+      "deadlines": null,
+      "build": "any coding project tracked in hackatime; ships must be playable (unfinished ok); old projects ok, only new time counts. ages 13-18",
+      "hoursFrom": "2026-11-23",
+      "earn": "10 coins per approved hour (repo); ship hours beyond 6 since last ship earn 8/hr; streak bonus up to +20%",
+      "shop": "public (prices on landing page; ordering needs login)",
+      "facts": [
+        "hours count from nov 23 and never before your own sign-up date; daily cap 12h (repo)",
+        "shop in hours: $25 steam 10, $50 steam 20, pinecil 23.8, $100 steam 40, aula f75 40, mx master 4 53.8, bambu a1 mini 110.2 (site)",
+        "AI allowed up to 30%, rules page not updated yet (organiser, dec 2)",
+        "time can count toward only one ysws (site)",
+        "need 1 coded hour since last ship to ship; reshipping the same project is encouraged (repo; organiser dec 2)"
+      ]
+    },
+    {
+      "name": "Tickets",
+      "apiSlug": "tickets",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://tickets.hackclub.com",
+      "channels": [
+        "#tickets-ysws"
+      ],
+      "endDate": "2027-01-04",
+      "deadlines": "ends jan 4 2027, may be shortened (site faq)",
+      "build": "a website, game or other project themed around a movie you love; own work, public repo, live link, 'unaffiliated fan project' disclaimer. ages 13-18, anywhere",
+      "hoursFrom": null,
+      "earn": "$5 per approved hour as HCB grant, not rounded (site faq; organiser dec 5)",
+      "shop": "none",
+      "facts": [
+        "grant only for movie tickets and snacks bought at the cinema (organiser, dec 4)",
+        "AI only for debugging and learning; code and design must be yours (site faq)",
+        "fraud review runs in batches once >=5 projects are queued (organiser, dec 4); ~1 week review (participant)",
+        "updates can be resubmitted; say exactly what you changed (organiser, dec 4)"
+      ]
+    },
+    {
+      "name": "TTY",
+      "apiSlug": "tty",
+      "status": "open",
+      "statusNote": "submit via tty.hackclub.com/submit (hc submit); organiser's forms.hackclub.com/tty link was 404 on dec 5",
+      "url": "https://tty.hackclub.com",
+      "channels": [
+        "#tty"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "terminal apps / TUIs; CLIs ship binaries via github releases as the play link; personal tools fine, not school assignments. ages not published",
+      "hoursFrom": null,
+      "earn": "shop is priced directly in approved hours; steam gift card 1h per $5 (site shop)",
+      "shop": "public (/shop)",
+      "facts": [
+        "shop hours: hack club magazine 2, terraria 3, hollow knight 4, stardew 4, t-shirt 5, blahaj 6, minecraft 8, 8bitdo controller 12, raspberry pi 3b 12 (site shop)",
+        "AI: organiser answered '30%' (organiser, nov 25)",
+        "end date unconfirmed; api says jan 10 2027 but no site/organiser source"
+      ]
+    },
+    {
+      "name": "Fellows Fund",
+      "apiSlug": "fellows",
+      "status": "open",
+      "statusNote": "api end feb 28 2027 is likely program end, not the application deadline (unverified)",
+      "url": "https://fellows.hackclub.com",
+      "channels": [
+        "#fellows-fund",
+        "#fellows-help",
+        "#fellows-bulletin"
+      ],
+      "endDate": "2026-12-20",
+      "deadlines": "first-round applications close dec 20 2026 (organiser, dec 4); then 10 weeks: 9 online + 1 week in san francisco",
+      "build": "startup idea. apply with any project you built (2+ hackatime hours, github, live link, screenshot, 1-min unlisted youtube video). teams up to 4. teenagers",
+      "hoursFrom": null,
+      "earn": "none; application fee is 2 hackatime hours per team member",
+      "shop": "none",
+      "facts": [
+        "fee hours are used up and can't go to another program; the project's other hours still can (site docs)",
+        "after acceptance: weekly reships, each with >=10 new hackatime hours per member (site docs)",
+        "week 10 funded SF trip to pitch investors: site says the cohort, organiser said top 10 go (organiser, nov 20)",
+        "brand-new hack clubbers can ask for financial aid instead: no project, no fee, once only (site)"
+      ]
+    },
+    {
+      "name": "Haggle",
+      "apiSlug": "haggle",
+      "status": "between-rounds",
+      "statusNote": "week 1 closed dec 2; week 2 'really soon', week 1 reviews/prizes delayed (organiser, dec 5). api end jan 15 2027 unverified",
+      "url": "https://haggle.hackclub.com",
+      "channels": [
+        "#haggle",
+        "#haggle-help"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a python ML model for each weekly challenge (week 1: predict project hours, RMSLE); public repo with predict.py. solo only, ages 13-18",
+      "hoursFrom": null,
+      "earn": "1 coin per approved hour after the weekly 2-hour fee (site)",
+      "shop": "public (/shop, 'opens soon', draft prices)",
+      "facts": [
+        "first 2 approved hours each week are the fee; a project counts only with 2h across its ships that week (site rules)",
+        "hackatime in vs code required; colab/kaggle/browser notebook time doesn't count (site rules)",
+        "commit every 30 min; >60 min coding without a commit disqualifies the ship (site rules)",
+        "draft shop: hack club tee 8, anker 67w charger 13, mx keys s combo 50, sony zv-1f 138, macbook neo 175 coins (site, dec 5)"
+      ]
+    },
+    {
+      "name": "Fjording it",
+      "apiSlug": "fjording-it",
+      "status": "not-launched",
+      "statusNote": "main program launches at 2000 sign-ups (1013 on dec 5); only the northern challenge side event is open (site)",
+      "url": "https://fjording.hackclub.com",
+      "channels": [
+        "#fjording",
+        "#fjording-help",
+        "#fjording-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": "northern challenge closes dec 6 2026 11:59pm ET; main event: a week on a fjord near bergen, norway, april 2027",
+      "build": "main: code 100 hours for a week in norway (40 teens), rules unpublished. northern challenge: any software project, >=5 tracked hours, playable url + github; 13-18, signed up",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": "none",
+      "facts": [
+        "northern challenge: top 5 (HQ vote) each get a $300 flight stipend, unlocked when you buy your ticket (site /hackathon)",
+        "northern challenge: everyone who ships 5+ tracked hours gets a cap (site /hackathon)"
+      ]
+    },
+    {
+      "name": "Molten",
+      "apiSlug": "molten",
+      "status": "not-launched",
+      "statusNote": "rsvp stage; organisers say start building now with hackatime (bulletin, nov 18)",
+      "url": "https://molten.hackclub.com",
+      "channels": [
+        "#molten",
+        "#molten-help",
+        "#molten-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": "hackathon in reykjavik, iceland, february 2027 (site); no submission deadline published",
+      "build": "anything: hardware, software, games (organiser, nov 29); hardware: submit the design, buy parts with hours. ages not published",
+      "hoursFrom": "2026-11-17",
+      "earn": "currency is hours; the event ticket is bought with hours (organiser, nov 22)",
+      "shop": "none (promised, not published)",
+      "facts": [
+        "minimum hours provisional: organiser said 55 hours (nov 29), earlier 'to be announced' (nov 19); not on site",
+        "unsubmitted hours from other programs can be used if logged after nov 17 (organiser, nov 19)",
+        "flight grants '$8/hr' is unverified (participant, nov 27)"
+      ]
+    },
+    {
+      "name": "Modrinth Jam",
+      "apiSlug": "modrinth",
+      "status": "not-launched",
+      "statusNote": "announced dec 5 as 'coming soon'; jam.modrinth.com doesn't resolve; api dates dec 4 - jan 7 unverified",
+      "url": "https://jam.modrinth.com",
+      "channels": [
+        "#modrinth",
+        "#modrinth-bulletin",
+        "#modrinth-help"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "unverified; implied minecraft-related, nothing official published",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "run by barnav and emma with modrinth; 'updates will be sent out soon' (#modrinth-bulletin, dec 5)"
+      ]
+    },
+    {
+      "name": "Embassy",
+      "apiSlug": "embassy",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://embassy.hackclub.com",
+      "channels": [
+        "#embassy",
+        "#embassy-help",
+        "#embassy-bulletin"
+      ],
+      "endDate": "2027-01-07",
+      "deadlines": null,
+      "build": "software or hardware, any theme; more than a basic project: unique features, effort, proper README. ages not stated on site",
+      "hoursFrom": null,
+      "earn": "10 stamps per hour; 11/hour if a reviewer accepts a zine with the project (site faq)",
+      "shop": "login only",
+      "facts": [
+        "T1 review within hours; fraud review in batches of 10; fraud rejections give no reason (site faq)",
+        "grants via HCB virtual card: need an HCB account with the same email; fulfilment ~1 week after HCB is funded (site faq)",
+        "moving a project from another ysws ok if not submitted there; else get it rejected there first unless approved (site faq)",
+        "DMing reviewers to rush = project rejected (organiser, nov 28)",
+        "prizes include NFC passport/ID usable at events; shipping 2-3 weeks from HQ incl EU; no bundle discount (site faq)"
+      ]
+    },
+    {
+      "name": "Mipmap",
+      "apiSlug": "mipmap",
+      "status": "open",
+      "statusNote": "end unconfirmed: api + a participant say jan 1 2027; organiser said nov 21 'another month or so'",
+      "url": "https://mipmap.hackclub.com",
+      "channels": [
+        "#mipmap"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a video game WITHOUT a game engine; tiers quebec (2D, js canvas/pygame), romeo (opengl/dx11/metal/webgl), sierra (vulkan/dx12/bare metal/software renderer). ages 13-18",
+      "hoursFrom": null,
+      "earn": "15-25 mips per hackatime hour by tier + bonuses; '18 mips is roughly an hour' (organiser, nov 30)",
+      "shop": "login only (tech tree prices public in repo)",
+      "facts": [
+        "any AI allowed but AI time counts about a third less; retyping LLM code not allowed (site)",
+        "tech tree list prices: minecraft 100, blahaj 150, flipper zero 750, $200 computer grant 1000, macbook neo 2000, macbook air 5000 mips (repo)",
+        "item unlocks currently 15% off; each unlocked token node lets you claim one unlocked item (repo)"
+      ]
+    },
+    {
+      "name": "Taiyaki",
+      "apiSlug": "taiyaki",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://taiyaki.hackclub.com",
+      "channels": [
+        "#taiyaki",
+        "#taiyaki-help",
+        "#taiyaki-bulletin"
+      ],
+      "endDate": "2027-02-28",
+      "deadlines": "buy the osaka ticket by jan 14 2027 (organiser, dec 1); event jan 28 - feb 1 2027, osaka; online end 'for now' feb 28 (organiser, dec 1)",
+      "build": "games; engine/renderer projects only if a game made in it is the main project. ages 13-18",
+      "hoursFrom": "2026-10-01",
+      "earn": "shop priced in approved hours (1 approved hour = 1 unit)",
+      "shop": "public (/api/shop/items)",
+      "facts": [
+        "taiyaki ticket = 75 approved hours (max 1): lodging, merch, food during the event; travel separate (site)",
+        "shop: $25 steam 5h, minecraft 6h, blahaj 6h, $100 laptop grant 19h, bambu a1 mini 60h, flipper zero 60h (shop api, dec 5)",
+        "code via hackatime only (no lapse for code); art via lapse on the game's project, max 30% (site faq)",
+        "AI generally limited to 30%; vibecoded games get big cuts or rejection; no AI art (site faq)",
+        "only hours from october 2026 count; continuing an old project needs 5+ new hours (site faq)"
+      ]
+    },
+    {
+      "name": "Half Life",
+      "apiSlug": "half-life",
+      "status": "open",
+      "statusNote": "whether brand-new sign-ups can still meaningfully join is unverified",
+      "url": "https://halflife.hackclub.com",
+      "channels": [
+        "#half-life",
+        "#half-life-help",
+        "#half-life-bulletin"
+      ],
+      "endDate": "2027-01-17",
+      "deadlines": "design resubmissions by dec 20 2026; builds by jan 17 2027 (organiser, nov 30)",
+      "build": "10 weeks: 5 design weeks then matching builds (pcbs, cad, music/synth, displays, breadboard logic computer); starter projects for beginners. ages 13-18",
+      "hoursFrom": null,
+      "earn": "5 coins/hour for design hours past the tier's funded hours and every build hour; +25 per completed theme (repo)",
+      "shop": "login only",
+      "facts": [
+        "design grants per tier: T1 $30, T2 $65, T3 $100 (repo); site says up to $100 per project",
+        "3D printer for completing all 5 themes (site, repo)",
+        "no AI graphics; >30% AI code deflates hours; journals and README must not use AI (repo)",
+        "week 5 theme: site says breadboard logic, repo PRODUCT.md says freestyle (unresolved)"
+      ]
+    },
+    {
+      "name": "Fabricate",
+      "apiSlug": "fabricate",
+      "status": "open",
+      "statusNote": "extended from dec 31 to jan 31 2027 (organiser, dec 2)",
+      "url": "https://fabricate.hackclub.com",
+      "channels": [
+        "#fabricate",
+        "#fabricate-help",
+        "#fabricate-announcements",
+        "#fabricate-ships"
+      ],
+      "endDate": "2027-01-31",
+      "deadlines": null,
+      "build": "original hardware projects (design then build), tiered by complexity + polish. teenagers worldwide; transfers only from stardance/forge; no hackatime-banned users",
+      "hoursFrom": null,
+      "earn": "scraps per tier, not per hour: T1 1000, T2 500, T3 250, T4 100, T5 50; 10 scraps = $5 hardware grant (docs)",
+      "shop": "none (tool path rewards)",
+      "facts": [
+        "grant caps: T1 $500 (~67+h), T2 $250, T3 $125, T4 $50, T5 $25; hours are estimates (docs)",
+        "+50% bonus scraps on design ships until dec 31 2026 11:59pm ET; bonus only for path, not grant (docs)",
+        "leftover scraps become chips at physical build; path: 100 chips pinecil, 750 bambu a1 mini / oscilloscope / flipper zero (repo)",
+        "tracked via JOURNAL.md, entries under 5h with images, not hackatime (docs)",
+        "banned: AI PCB/CAD, AI README/journal, AI art, fully AI firmware, autorouting; disclose any AI (docs)"
+      ]
+    },
+    {
+      "name": "Storyboard V3",
+      "apiSlug": "storyboard-v3",
+      "status": "open",
+      "statusNote": "api end feb 28 2027 not confirmed on site",
+      "url": "https://storyboard.hackclub.com",
+      "channels": [
+        "#storyboard",
+        "#storyboard-help"
+      ],
+      "endDate": "2027-01-10",
+      "deadlines": "ship your game by jan 10 2027 (site); december advent calendar running",
+      "build": "a visual novel (ren'py recommended), monthly theme; publish to github + itch.io; ~5 min gameplay minimum (organiser, nov 1). ages 13-18",
+      "hoursFrom": null,
+      "earn": "no currency: tiered prizes by hours + quality",
+      "shop": "public (prize tiers on site)",
+      "facts": [
+        "tiers: T1 fat cat or ikea plushie; T2 keyboard/headphones/digicam; T3 steam dev license or screenless tablet; T4 screen tablet (repo)",
+        "screen drawing tablet needs both hackatime and lapse tracking (site)",
+        "advent: a sticker for every day you work on your VN in december, post in thread (organiser, dec 3)"
+      ]
+    },
+    {
+      "name": "Terra",
+      "apiSlug": "terra",
+      "status": "open",
+      "statusNote": "laptop needs all 12 weeks unless missed weeks are bought with water, so late joiners mostly earn shop items (faq canvas)",
+      "url": "https://terra.hackclub.com",
+      "channels": [
+        "#terra",
+        "#terra-help",
+        "#terra-announcements"
+      ],
+      "endDate": "2027-01-10",
+      "deadlines": "12 main weeks oct 19 2026 - jan 10 2027, mon-sun ET with monday grace to ship",
+      "build": "software only, one shipped project a week (demo link + public repo), weekly theme. ages 13-18 and 18 or under for the whole program; ID + address needed",
+      "hoursFrom": null,
+      "earn": "1 water per logged hour (resets weekly); 10 rent crops = 20 coins, extra crops sell for 20-75 coins",
+      "shop": "login only",
+      "facts": [
+        "10 hours/week required (rent) each of the 12 main weeks (faq canvas)",
+        "prize: framework 12 (8GB/512GB) with upgrades; if framework can't ship to you, $700 HCB laptop/tablet grant (faq canvas)",
+        "AI coding time counts at 1/3; single-prompt projects rejected (faq canvas)",
+        "no double dipping; research/tutorial time doesn't count; school projects not allowed (faq canvas)",
+        "art via lapse capped at 30%; reviews target 3-4 days (faq canvas)"
+      ]
+    },
+    {
+      "name": "Expedition",
+      "apiSlug": "expedition",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://expedition.hackclub.com",
+      "channels": [
+        "#expedition-ireland",
+        "#expedition-help",
+        "#expedition-bulletin"
+      ],
+      "endDate": "2027-01-01",
+      "deadlines": "galway hackathon dec 4-6 2026 (qualifying closed nov 20); fulfilment starts after the event",
+      "build": "anything (software, hardware, games); checkpoint every 5 hours; hardware needs JOURNAL.md, BOM, CAD. old unfinished projects ok, new hours only. ages 13-18",
+      "hoursFrom": null,
+      "earn": "no points: hours unlock gear-grant drops or bank toward travel at $8 per approved hour (site)",
+      "shop": "public (/rewards trail; balances need login)",
+      "facts": [
+        "drops: 5h cap + stickers, 10h mouse, 15h 65w charger, 20h earbuds, 25h mic, 30h speaker, 35h instant camera, 40h secret (site)",
+        "reviews and shipping done within about a week after the galway event (organiser, dec 3)"
+      ]
+    },
+    {
+      "name": "Twisted",
+      "apiSlug": "twisted",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://twisted.hackclub.com",
+      "channels": [
+        "#twisted",
+        "#twisted-help",
+        "#twisted-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "software or hardware; time-boxed 'pathways' unlock shops (pc parts, laptop). ages 13-18 worldwide; ID verification; ship needs >=60 logged min, playable url, screenshot",
+      "hoursFrom": "2026-09-07",
+      "earn": null,
+      "shop": "login only",
+      "facts": [
+        "earn rate unverified: participants say ~50 twists/hr; repo constant is 50 but repo docs say nothing awards twists yet; ask #twisted-help",
+        "hours convert to twists after review; pathway closing != shop closing (organiser, nov 28)",
+        "hackatime counts from sep 7 2026 (repo)",
+        "software needs hackatime; hardware journals max 180 min each; art <= ~40% (docs)",
+        "AI ok but unreviewed dumped code = rejection; no AI journals (docs)"
+      ]
+    },
+    {
+      "name": "CQ",
+      "apiSlug": "cq",
+      "status": "open",
+      "statusNote": "software open; hardware not ready yet (organiser, nov 17)",
+      "url": "https://cq.hackclub.com",
+      "channels": [
+        "#cq",
+        "#cq-help",
+        "#cq-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "amateur radio hardware or software (antenna, SDR, digital mode, satellite, RF tool); no licence needed unless transmitting; explain the ham-radio link. ages not stated",
+      "hoursFrom": null,
+      "earn": "5 hertz per approved hour (repo)",
+      "shop": "login only",
+      "facts": [
+        "hours count from when you link the hackatime project to CQ, not a fixed date (repo)",
+        "planned to run ~4 months from sept 1 (organiser, aug 5); no confirmed end date",
+        "radio orders to india, NZ, other countries need manual review (repo)"
+      ]
+    },
+    {
+      "name": "Folktale",
+      "apiSlug": "folktale",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://folktale.hackclub.com",
+      "channels": [
+        "#folktale",
+        "#folktale-help"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a python text adventure game following the guide (beginner). ages 13-18; ID verification",
+      "hoursFrom": null,
+      "earn": "fixed prize: custom sticker sheet; club workshops get club coins instead",
+      "shop": "none",
+      "facts": [
+        "no AI at all (site faq)",
+        "hackatime required unless done in a clubs workshop (organiser, nov 9-10)",
+        "sticker sheets ran out; restock ~1 week then mailed (organiser, dec 3)"
+      ]
+    },
+    {
+      "name": "Forge",
+      "apiSlug": "forge",
+      "status": "existing-projects-only",
+      "statusNote": "new project creation closed dec 1 (bulletin, dec 1)",
+      "url": "https://forge.hackclub.com",
+      "channels": [
+        "#forge",
+        "#forge-help",
+        "#forge-bulletin",
+        "#forgery"
+      ],
+      "endDate": "2027-01-01",
+      "deadlines": "submit existing projects by jan 1 2027, then 2 chances if review fails; shop open until feb 1 2027 (bulletin)",
+      "build": "hardware where most work is hardware (keyboards, printers, PCBs); tier 1 pitched in #forgery; no autorouting, no blender/tinkercad CAD. ages 13-18",
+      "hoursFrom": null,
+      "earn": "T1 7.5c/h, T2 6.5, T3 5.0, T4 4.5; streak up to 1.25x; 1 coin = $1 of project funding (docs)",
+      "shop": "public (/shop page data, no login)",
+      "facts": [
+        "shop (rest of world): $5 steam 10, pinecil 75, $100 laptop/pc grant 119, bambu a1 400, flipper zero 500, macbook neo 950 (shop, dec 5)",
+        "flight reimbursement 8 coins = $10; streak freeze 5 coins; regional prices (shop)",
+        "no double dipping with stardance, stasis or any other program (docs faq)",
+        "AI design files = rejection/ban; no AI READMEs (docs, bulletin)"
+      ]
+    },
+    {
+      "name": "Coral",
+      "apiSlug": "coral",
+      "status": "open",
+      "statusNote": "api end feb 28 2027 not confirmed on site",
+      "url": "https://coral.hackclub.com",
+      "channels": [
+        "#coral",
+        "#coral-help",
+        "#coral-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": "event ticket deadline 'early jan', stipends earnable to end of feb; dates not confirmed (organiser, oct 19)",
+      "build": "anything: games, websites, apps, robots, hardware. ages not stated on site",
+      "hoursFrom": "2026-08-10",
+      "earn": "5 shells per eligible tracked hour (docs)",
+      "shop": "login only",
+      "facts": [
+        "40 logged hours lets you get the event ticket, redeemed in the shop (docs; organiser nov 3)",
+        "event: four-day hackathon on a beach in australia, city and dates TBA (docs)",
+        "travel: ~70h covers ~70% of your travel, ~106h all of it; calculator at /docs/stipend-calculator (organiser, oct 1-2)",
+        "AI allowed up to 30% with disclosure (docs)"
+      ]
+    },
+    {
+      "name": "Club Shop",
+      "apiSlug": "club-shop",
+      "status": "clubs-only",
+      "statusNote": null,
+      "url": "https://clubs.hackclub.com/shop",
+      "channels": [
+        "#leaders"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "clubs ship workshop projects (boba drops, sprig, swirl, vibes, etc.) on the clubs platform. club must be approved at apply.hackclub.com, in a middle/high school; 13-18",
+      "hoursFrom": null,
+      "earn": "club coins per workshop, variable (scope, hours, bonuses) (docs faq)",
+      "shop": "clubs shop",
+      "facts": [
+        "food grant 25 coins ($5); cloudflare/pcb/digikey/domain grants 50 ($10); socks 120; pinecil 150; bambu a1 mini 920; bambu p2s 3000 (shop, dec 5)",
+        "reviews ~1-3 weekdays; redemptions ship in 1-3 days on average (docs faq)"
+      ]
+    },
+    {
+      "name": "Re-Dream",
+      "apiSlug": "re-dream",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://re-dream.hackclub.com",
+      "channels": [
+        "#re-dream",
+        "#re-dream-help",
+        "#re-dream-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": "ends late december 2026, exact day not announced (organiser, oct 31)",
+      "build": "any video game. ages 13-18; existing projects ok but only time after the official start counts",
+      "hoursFrom": null,
+      "earn": "500 chips per approved 10-hour devlog (50/h); 10 chips = $1 (organiser, nov 22)",
+      "shop": "none (chips are a project budget spent via grant applications)",
+      "facts": [
+        "chips buy art commissions, assets, tools via grants; steam publishing key 1000 chips (site)",
+        "first 10 hours before your first budget; one devlog per 10 hours; sticker sheet with first devlog (site)",
+        "no AI music or art; code up to 30% AI (site faq)",
+        "no double dipping unless the other program allows it (site faq)"
+      ]
+    },
+    {
+      "name": "jame gam",
+      "apiSlug": "jame-gam",
+      "status": "open",
+      "statusNote": "rolling monthly jams; api end dec 18 is only this cycle",
+      "url": "https://jamegam.hackclub.com",
+      "channels": [
+        "#jame-gam",
+        "#jame-gam-help"
+      ],
+      "endDate": null,
+      "deadlines": "current: MFG gambler's jam dec 5-13 2026, itch voting to dec 20; jame gam form stays open ~4 days after the jam (repo)",
+      "build": "a fully custom game made for that month's chosen itch jam; submit to both the itch jam and jame gam; solo or team. ages 13-18, ID-verified",
+      "hoursFrom": null,
+      "earn": "per jam: pick one prize or any 2 indie games, plus custom stickers",
+      "shop": "public (/prizes; ordering after you submit)",
+      "facts": [
+        "no hour minimum; hackatime optional (site)",
+        "no generative AI for art or audio; AI code allowed but mildly discouraged (site)",
+        "game must be made for this month's jam; no games from other jams or tutorials (site)",
+        "prizes incl $25 steam, $25 fangamer, $20 bandcamp, blahaj, pico-8, minecraft, ~37 indie games; some blocked for india/pakistan (site)"
+      ]
+    },
+    {
+      "name": "flavorless",
+      "apiSlug": "flavorless",
+      "status": "clubs-only",
+      "statusNote": "clubs only, no individual submissions (organiser, nov 11); api end jul 2027 unsupported",
+      "url": "https://flavorless.hackclub.com",
+      "channels": [
+        "#flavorless"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a functional website with NO CSS (not even inline) and no canvas; JS ok. clubs only, run as a clubs platform workshop",
+      "hoursFrom": null,
+      "earn": "club coins: 10-20 per website (5+ html features), 15-30 with a JS function (clubs catalog)",
+      "shop": "clubs shop",
+      "facts": [
+        "site still says $3/$5 per website (old wording); clubs catalog coin amounts are current",
+        "1 ship per person, 6-month cooldown (clubs catalog)"
+      ]
+    },
+    {
+      "name": "Vibes",
+      "apiSlug": "vibes",
+      "status": "clubs-only",
+      "statusNote": null,
+      "url": "https://vibes.hackclub.com",
+      "channels": [
+        "#vibes"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a website: prompt AI to build it, then hand-edit styling/content and add features. ~1h club workshop via clubs.hackclub.com/workshops",
+      "hoursFrom": null,
+      "earn": "club coins, usually ~17 per ship (14-22) (organiser, nov 25; catalog)",
+      "shop": "clubs shop",
+      "facts": [
+        "vibes patch bonus nov 1 - dec 25 2026: organiser says ship 5 projects, catalog says 4; ship 5 to be safe; max 10 per club",
+        "AI is required for the base build (site)"
+      ]
+    },
+    {
+      "name": "Swirl",
+      "apiSlug": "swirl",
+      "status": "clubs-only",
+      "statusNote": "clubs only, not accepting individual submissions (organiser, dec 4)",
+      "url": "https://swirl.hackclub.com",
+      "channels": [
+        "#swirl"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "static website, HTML + CSS (JS optional), 3 pages, favicon + title, unique 'scoops'; no frameworks or backend; no previous swirl grant",
+      "hoursFrom": null,
+      "earn": "club coins per submission (rate not published)",
+      "shop": "clubs shop",
+      "facts": [
+        "no AI in any way, including content (site)",
+        "requirements page's $5/$7/$9 food grant tiers look like the old individual flow; clubs get coins (organiser, nov 26)",
+        "club members don't need ID verification (organiser, nov 26)"
+      ]
+    },
+    {
+      "name": "BakeBuild",
+      "apiSlug": "bakebuild",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://bakebuild.hackclub.com",
+      "channels": [
+        "#bakebuild"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "CAD cookie cutters, each max 100x100x100mm with a proper lip; individuals need 3 cutters; clubs up to 3 per person. 18 and under",
+      "hoursFrom": null,
+      "earn": "3D-printed cutters + a cookie grant (amount not stated); clubs 8-18 coins per ship (catalog)",
+      "shop": "none (clubs: clubs shop)",
+      "facts": [
+        "no time tracking required (site)",
+        "only resubmit if rejected; no second grant/cutters (organiser, dec 1)",
+        "brand logos are allowed (organiser, dec 3)",
+        "grant may be withheld for past food-grant misuse (organiser, dec 4)"
+      ]
+    },
+    {
+      "name": "Hackcraft Mod Edition",
+      "apiSlug": "hackcraft-mod-edition",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://hackcraft.hackclub.com",
+      "channels": [
+        "#mc-modding"
+      ],
+      "endDate": "2026-12-31",
+      "deadlines": "'until the end of the year and however long i procrastinate after that' (organiser, nov 26)",
+      "build": "a new minecraft mod (fabric, neoforge, etc) or shader, on modrinth with source on github",
+      "hoursFrom": null,
+      "earn": "stickers + one prize: minecraft, hytale, nest hosting, $30 server grant, or $800 computer grant if you did previous events (repo form)",
+      "shop": "none",
+      "facts": [
+        "hackatime required; form lists projects >15 min; under 4 hours is unlikely to be approved (repo)",
+        "no MCreator and no AI; code it yourself (site faq; organiser dec 5)",
+        "bonus terraria if the mod hits 300 downloads in its first month (repo)",
+        "fulfilment is running late (organiser, dec 5)"
+      ]
+    },
+    {
+      "name": "Boba Drops",
+      "apiSlug": "boba-drops",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://boba.hackclub.com",
+      "channels": [
+        "#boba"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "personal website in HTML + CSS only (no JS) on github pages, 5+ features. ages 13-18; individuals must be in the USA; clubs anywhere",
+      "hoursFrom": null,
+      "earn": "$5 boba grant per approved submission",
+      "shop": "none",
+      "facts": [
+        "club workshops are back up; individuals use the old flow at boba.hackclub.com (organiser, dec 5)",
+        "no AI; handwritten only (site)",
+        "2+ month waits for grants reported (participant, dec 3)"
+      ]
+    },
+    {
+      "name": "Sprig",
+      "apiSlug": "sprig",
+      "status": "open",
+      "statusNote": null,
+      "url": "https://sprig.hackclub.com",
+      "channels": [
+        "#sprig"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "original tile-based JS game in the sprig editor, >=1 min gameplay, PR to hackclub/sprig games/. high school or younger for the device",
+      "hoursFrom": null,
+      "earn": "a sprig console kit per approved game; clubs 0-10 coins + console (catalog)",
+      "shop": "none",
+      "facts": [
+        "review = bot check then human playtest; ~3 weeks seen, big PR queue (github)",
+        "ships everywhere except sanctioned countries; recipient may owe customs (repo docs)",
+        "substantially AI-generated games may not be approved (PR template)"
+      ]
+    },
+    {
+      "name": "Uplink",
+      "apiSlug": "uplink",
+      "status": "upcoming",
+      "statusNote": "organizer apps closed; platform launch 'coming soon' (site); api start dec 11 unverified",
+      "url": "https://uplink.hackclub.com",
+      "channels": [
+        "#uplink"
+      ],
+      "endDate": null,
+      "deadlines": "in-person events every weekend feb 19 - mar 28 2027 in 6 US cities, locations TBA (site)",
+      "build": "guided hardware projects; qualify by making a hackpad. ages 13-18",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "anyone can build and earn a ticket; travel from outside US/canada may exceed stipends (site)"
+      ]
+    },
+    {
+      "name": "Wonders",
+      "apiSlug": "wonders",
+      "status": "not-launched",
+      "statusNote": "site 404; organiser said 'not running anymore' nov 11, then 'soon' nov 12; api lists jan 1 - mar 1 2027 (unverified)",
+      "url": "https://wonders.hackclub.com",
+      "channels": [
+        "#wonders"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "draft pitch: creative projects, no currency or shop, surprise rewards (organiser, oct 24)"
+      ]
+    },
+    {
+      "name": "FuseRing",
+      "apiSlug": "fusering",
+      "status": "ended",
+      "statusNote": "closed dec 2 (organiser); only already-active workshops honoured; api still says ongoing",
+      "url": "https://fusering.hackclub.com",
+      "channels": [
+        "#fusering"
+      ],
+      "endDate": "2026-12-02",
+      "deadlines": null,
+      "build": "(historical) vector art keyring in onshape, max 80x80x6mm",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "fulfilment backlog being cleared (organiser, dec 2)"
+      ]
+    },
+    {
+      "name": "Shipmas",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": null,
+      "url": "https://shipmas.hackclub.com",
+      "channels": [
+        "#shipmas"
+      ],
+      "endDate": "2026-12-23",
+      "deadlines": "build dec 1-20; submissions close dec 23 2026 23:59 utc; macbook pick live dec 23 (site)",
+      "build": "any project; it's routed on submit: extensions/plugins -> carnival, CLI/low-level -> syscall, everything else incl hardware -> alchemize",
+      "hoursFrom": "2026-12-01",
+      "earn": "$5 per hour as credit in the routed program's shop (site)",
+      "shop": "public (/shop, combined view of the 3 programs)",
+      "facts": [
+        "submit from 4 hours; macbook neo goes to one of the best projects with >=13 approved hours, picked not random (site)",
+        "every project gets a 48h human review (site)",
+        "referrals: $5 each when the referee logs >=4h from dec 1 and submits (organiser, dec 3)",
+        "AI: launch post said under 20%; site says nothing (organiser, nov 26)",
+        "shop: mac mini ~220h, ipad air ~150h, macbook neo ~140h, bambu ~100h, flipper zero ~34h (site shop)"
+      ]
+    },
+    {
+      "name": "Carnival",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "site countdown says gates closed oct 31, but organiser said it's indefinite (dec 1) and shipmas routes extensions here",
+      "url": "https://carnival.hackclub.com",
+      "channels": [
+        "#carnival"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "extensions/plugins/widgets for existing editors and apps (chrome, neovim, vs code, vim); solve a real annoyance; open source; solo. browser extensions must be on chrome or firefox store",
+      "hoursFrom": null,
+      "earn": "$5 per honest hackatime hour (site), paid in tokens; 10 tokens/hour (participant, nov 29)",
+      "shop": "public (via shipmas shop)",
+      "facts": [
+        "bonuses: +$10 first extension for a new editor, +$25 if viral (100+ stars or 250+ likes), +$5-20 wildcard (site)",
+        "no double dipping (site faq)",
+        "orders are HCB grants fulfilled by hand by josias; non-refundable; can't merge with another ysws grant; a PC is ok (organiser, nov 24-30)"
+      ]
+    },
+    {
+      "name": "Alchemize",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "season 2 docs 'coming soon'; projects mostly arrive via shipmas",
+      "url": "https://alchemize.hackclub.com",
+      "channels": [
+        "#alchemize",
+        "#alchemize-help"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "themed projects; software must be open source; hardware needs BOM, PCB source, editable CAD (STEP), firmware, no blender/tinkercad. ages 13-18 worldwide",
+      "hoursFrom": null,
+      "earn": "1 aqua regia ($5) per approved hour (docs)",
+      "shop": "public (/shop)",
+      "facts": [
+        "shop: $5 book grant 1, $10 cloud hosting 2, figma pro month 5, $50 monitor/ram grant 10, $100 laptop grant 20, nothing phone 3a lite 64 (site shop)",
+        "item shipped or given as an HCB grant; off-shop prizes on request (docs; organiser nov 29)",
+        "art time follows a 30% rule (hardware docs)",
+        "no published end date; 'indefinite' (participant, nov 29)"
+      ]
+    },
+    {
+      "name": "Syscall / TerminalCraft",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": null,
+      "url": "https://syscall.hackclub.com",
+      "channels": [
+        "#syscall-ysws",
+        "#terminal-craft"
+      ],
+      "endDate": "2026-12-31",
+      "deadlines": "site countdown ends dec 31 2026 11:00 utc",
+      "build": "systems projects in C or Zig only (http server, parser, toy shell...); open source; runnable. ages 13-18, any country. terminalcraft submit leads to syscall",
+      "hoursFrom": null,
+      "earn": "hardware grant; rate not on site (shipmas credit is $5/hour)",
+      "shop": "public (via shipmas shop)",
+      "facts": [
+        "hardware grant items: flipper zero ~34h, tang nano 9k fpga ~3h, esp32-c6 / pico 2 w ~2h (shipmas shop)",
+        "old terminalcraft faq allowed any language; syscall site says C and Zig only (site)"
+      ]
+    },
+    {
+      "name": "Grandma",
+      "apiSlug": "grandma",
+      "status": "open",
+      "statusNote": "api lists ended nov 30, but organiser keeps extending it",
+      "url": "https://grandma.hackclub.com",
+      "channels": [
+        "#grandma",
+        "#grandma-help",
+        "#grandma-bulletin"
+      ],
+      "endDate": "2026-12-07",
+      "deadlines": "dec 7 as of dec 4 and still extending: every 2 shipped hours add 1 hour (organiser, dec 2-4)",
+      "build": "any software project (no hardware), optional 'demands' raise the multiplier; solo only. ages 13-18",
+      "hoursFrom": null,
+      "earn": "cookies = 32.5 x multiplier (1.0-1.85) x approved hours; 50 cookies = $5 grant (site)",
+      "shop": "public (/shop)",
+      "facts": [
+        "every prize is an HCB card grant: send product link + full cart screenshot; same price everywhere (site shop)",
+        "shop: blahaj 300, raspberry pi grant 200, mx master 3s 1000, flipper zero 1700, kindle 2000, bambu a1 mini 2200 cookies (site shop)",
+        "blue ribbon shelf (macbook air 13000) only for ribbon holders; none awarded yet (site)",
+        "AI under 30%, declared; no double dipping (site guides)",
+        "three demands pay about 1.5x a plain build (organiser, oct 16)"
+      ]
+    },
+    {
+      "name": "Cupid",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "launched dec 5 (launch post)",
+      "url": "https://cupid.hackclub.com",
+      "channels": [
+        "#cupid"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "LOVE/lua games in the browser editor. ages 13-18 worldwide; no AI; no games already shipped elsewhere",
+      "hoursFrom": null,
+      "earn": "coins + reviewer quality bonuses (rate not stated)",
+      "shop": "unverified (site mentions steam cards to 3D printers)",
+      "facts": [
+        "only hackatime-tracked coding time counts (site)"
+      ]
+    },
+    {
+      "name": "Relive",
+      "apiSlug": null,
+      "status": "upcoming",
+      "statusNote": "launch post dec 5, stream starting ~dec 6; site only shows a title",
+      "url": "https://relive.hackclub.com",
+      "channels": [
+        "#relive"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "each hour shipped extends the stream 5 min; first city to 3000 hours gets an IRL event; macbooks, flights to HQ (launch post, dec 5)"
+      ]
+    },
+    {
+      "name": "Disposition",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "launched dec 2 (launch post)",
+      "url": "https://disposition.hackclub.com",
+      "channels": [
+        "#disposition"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "build anything; 'a physical-media based ysws'",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": [
+        "shop has physical music (vinyl, cassette, CD), headphones, IEMs (launch post, dec 2)"
+      ]
+    },
+    {
+      "name": "Hideout",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "season 1: 4 rounds of 2 weeks from nov 25 (launch post)",
+      "url": "https://hideout.hackclub.com",
+      "channels": [
+        "#hideout"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "software only, build or break; >=5h hackatime per project per round; up to 3 ships a round. ages 13-18, free",
+      "hoursFrom": null,
+      "earn": "10 acorns per approved hour (site); 'up to $10/hr' (launch post, nov 24)",
+      "shop": null,
+      "facts": [
+        "AI-made projects allowed if tracked with Kairos (launch post, nov 24)"
+      ]
+    },
+    {
+      "name": "HackCast",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "launched nov 6; details thin",
+      "url": "https://hackcast.hackclub.com",
+      "channels": [
+        "#hackcast"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "build and log hours; approved hours earn podcast question entries and unlock shop grants (launch post, nov 6)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Castoff",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": null,
+      "url": "https://castoff.hackclub.com",
+      "channels": [
+        "#castoff"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a rhythm game published on itch.io",
+      "hoursFrom": null,
+      "earn": "sticker sheet for shipping; beanie for a polished game (site)",
+      "shop": null,
+      "facts": [
+        "AI art prohibited; art hours max 25% (site)"
+      ]
+    },
+    {
+      "name": "Scraps",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "no end date published; organiser mentions 'before scraps ends' (dec 5)",
+      "url": "https://scraps.hackclub.com",
+      "channels": [
+        "#scraps",
+        "#scraps-bulletin"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "ship any project for a chance at leftover HQ prizes (flavortown/stardance leftovers)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Throttle",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "launched dec 4 (launch post)",
+      "url": "https://throttle.hackclub.com",
+      "channels": [
+        "#throttle"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "anything that flies. ages 13-18",
+      "hoursFrom": null,
+      "earn": "design hours -> HCB grant for parts; build hours -> shop 'fuel' (site)",
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Holiday Hardware Swap",
+      "apiSlug": null,
+      "status": "open",
+      "statusNote": "status unclear: launched oct 24 but site says 'very much in construction' (dec 5)",
+      "url": "https://swap.hackclub.com",
+      "channels": [
+        "#holiday-hardware-swap"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": "make a PCB, get 5, keep 2 and trade 3 (launch post, oct 24)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Rival",
+      "apiSlug": null,
+      "status": "not-launched",
+      "statusNote": "site live with 'start building' but no launch post found (dec 5)",
+      "url": "https://rival.hackclub.com",
+      "channels": [],
+      "endDate": null,
+      "deadlines": null,
+      "build": "bots that play games (chess, connect 4, 2048, wordle) for prizes (site)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Bytebeat",
+      "apiSlug": null,
+      "status": "not-launched",
+      "statusNote": "site live but said to be unfinished (#leaders, dec 3)",
+      "url": "https://bytebeat.hackclub.com",
+      "channels": [],
+      "endDate": null,
+      "deadlines": null,
+      "build": "a one-line bytebeat track with >=1h on lapse (site)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Hackvault",
+      "apiSlug": null,
+      "status": "not-launched",
+      "statusNote": "unclear: site says it 'has changed due to some internal errors' and hour requirements were modified (dec 5)",
+      "url": "https://hackvault.hackclub.com",
+      "channels": [],
+      "endDate": null,
+      "deadlines": null,
+      "build": "cybersecurity ysws (repo description)",
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "3am",
+      "apiSlug": "3am",
+      "status": "ended",
+      "statusNote": "site shows 'submissions closed'",
+      "url": "https://3am.hackclub.com",
+      "channels": [],
+      "endDate": "2026-11-25",
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Pixl",
+      "apiSlug": null,
+      "status": "ended",
+      "statusNote": "submissions definitively closed after nov 20 11:59pm utc (organiser); shop closes 3 days after all reviews are done",
+      "url": null,
+      "channels": [
+        "#pixl"
+      ],
+      "endDate": "2026-11-20",
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Crescent",
+      "apiSlug": "crescent",
+      "status": "ended",
+      "statusNote": "api lists ended (sep 21 - nov 22 2026)",
+      "url": null,
+      "channels": [],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Stardance",
+      "apiSlug": "stardance",
+      "status": "ended",
+      "statusNote": "ran june 1 - oct 31 2026 (site)",
+      "url": "https://stardance.hackclub.com",
+      "channels": [],
+      "endDate": "2026-10-31",
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Macondo",
+      "apiSlug": null,
+      "status": "ended",
+      "statusNote": "closed; final post oct 20, #macondo archived; leftover problems go to the fulfillment bounty until ~apr 2027 (organiser)",
+      "url": null,
+      "channels": [
+        "#macondo"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Retroverse",
+      "apiSlug": null,
+      "status": "ended",
+      "statusNote": "cancelled before launch (organiser, nov 30); site doesn't resolve",
+      "url": null,
+      "channels": [
+        "#retroverse"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Bestsellr",
+      "apiSlug": null,
+      "status": "not-launched",
+      "statusNote": "organiser still beta-testing the submission flow (dec 2)",
+      "url": null,
+      "channels": [
+        "#bestsellr"
+      ],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "Harvest",
+      "apiSlug": "harvest",
+      "status": "ended",
+      "statusNote": "api lists ended (nov 12 - dec 4 2026)",
+      "url": null,
+      "channels": [],
+      "endDate": null,
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    },
+    {
+      "name": "C-LI",
+      "apiSlug": "c-li",
+      "status": "ended",
+      "statusNote": "site: 'C-LI ended on July 30th 2026'",
+      "url": "https://c-li.hackclub.com",
+      "channels": [],
+      "endDate": "2026-07-30",
+      "deadlines": null,
+      "build": null,
+      "hoursFrom": null,
+      "earn": null,
+      "shop": null,
+      "facts": []
+    }
+  ]
+}

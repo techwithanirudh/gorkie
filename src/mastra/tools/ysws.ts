@@ -14,7 +14,9 @@ import {
   type YswsEvent,
   type YswsItem,
   type YswsShop,
+  type YswsVerifiedProgram,
   yswsEventsSchema,
+  yswsVerifiedSchema,
 } from '../types/tools/index';
 import { skillsPath } from '../workspace';
 
@@ -174,6 +176,33 @@ interface Snapshot {
   ongoing: YswsEvent[];
   shops: YswsShop[];
   upcoming: YswsEvent[];
+  verified: YswsVerifiedProgram[];
+  verifiedAt: string;
+}
+
+const OPEN_STATUSES = new Set([
+  'open',
+  'clubs-only',
+  'existing-projects-only',
+  'between-rounds',
+]);
+
+const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+async function verifiedPrograms() {
+  try {
+    return yswsVerifiedSchema.parse(
+      JSON.parse(
+        await readFile(
+          join(skillsPath, 'ysws/references/programs.json'),
+          'utf8'
+        )
+      )
+    );
+  } catch (error) {
+    logger.warn('[ysws] could not read the verified programs', { error });
+    return { verifiedAt: 'unavailable', programs: [] };
+  }
 }
 
 const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
@@ -186,7 +215,15 @@ async function load(): Promise<Snapshot> {
     events('ongoing'),
     events('upcoming'),
   ]);
-  const open = new Set(ongoing.map(({ slug }) => slug));
+  const { verifiedAt, programs: verified } = await verifiedPrograms();
+  const ended = new Set(
+    verified
+      .filter(({ status }) => !OPEN_STATUSES.has(status))
+      .flatMap(({ apiSlug }) => (apiSlug ? [apiSlug] : []))
+  );
+  const open = new Set(
+    ongoing.map(({ slug }) => slug).filter((slug) => !ended.has(slug))
+  );
   // A shop whose program is not in the ongoing list is closed even if the
   // shop still answers, so it never reaches an answer.
   const shops = await Promise.all(
@@ -219,6 +256,8 @@ async function load(): Promise<Snapshot> {
     ongoing,
     upcoming,
     shops,
+    verified,
+    verifiedAt,
   };
 }
 
@@ -249,7 +288,7 @@ function matches({ query, text }: { query: string[]; text: string }) {
 export const yswsLookupTool = createTool({
   id: 'ysws_lookup',
   description:
-    'Look up Hack Club YSWS programs and shop items from live data: which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else. Only open programs are returned. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). The result starts with `instructions`, the rules for YSWS answers: follow them and read the notes before answering.',
+    'Look up Hack Club YSWS programs and shop items from live and hand-verified data (pass `program` for full program facts): which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else. Only open programs are returned. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). The result starts with `instructions`, the rules for YSWS answers: follow them and read the notes before answering.',
   inputSchema: input({
     item: z
       .string()
@@ -257,6 +296,13 @@ export const yswsLookupTool = createTool({
       .optional()
       .describe(
         'Item or grant to find in shops. Separate alternatives with commas: "ps5, xbox, console". Omit to only list programs.'
+      ),
+    program: z
+      .string()
+      .max(200)
+      .optional()
+      .describe(
+        'Program(s) the question is about, comma separated: "phantom, crossroads". Returns their full facts (what to build, rules, items, gotchas). Other programs come back as a short summary.'
       ),
     country: z
       .string()
@@ -275,6 +321,8 @@ export const yswsLookupTool = createTool({
     fetchedAt: z.string(),
     ongoing: z.array(z.record(z.string(), z.unknown())),
     upcoming: z.array(z.record(z.string(), z.unknown())),
+    closed: z.array(z.record(z.string(), z.unknown())),
+    verifiedAt: z.string(),
     items: z.array(z.record(z.string(), z.unknown())),
     note: z.string().optional(),
     shopsSearched: z.array(z.string()),
@@ -290,9 +338,17 @@ export const yswsLookupTool = createTool({
       }),
     },
   },
-  execute: async ({ bestValue, country, item }) => {
-    const { fetchedAt, instructions, notes, ongoing, upcoming, shops } =
-      await snapshot();
+  execute: async ({ bestValue, country, item, program: asked }) => {
+    const {
+      fetchedAt,
+      instructions,
+      notes,
+      ongoing,
+      upcoming,
+      shops,
+      verified,
+      verifiedAt,
+    } = await snapshot();
     const alternatives = (item ?? '')
       .split(/,|\/|\bor\b/i)
       .map(words)
@@ -308,6 +364,75 @@ export const yswsLookupTool = createTool({
       channelUrl: event.slackUrl,
       description: event.description?.slice(0, 200),
     });
+    // Verified facts win over the events API: it lists ended and unlaunched
+    // programs as ongoing, misses open ones, and has stale end dates.
+    const facts = (entry: YswsVerifiedProgram) => ({
+      name: entry.name,
+      status: entry.status,
+      ...(entry.statusNote ? { statusNote: entry.statusNote } : {}),
+      url: entry.url,
+      channels: entry.channels,
+      endDate: entry.endDate ?? 'none confirmed',
+      deadlines: entry.deadlines,
+      build: entry.build,
+      hoursCountFrom: entry.hoursFrom,
+      earn: entry.earn,
+      shop: entry.shop,
+      facts: entry.facts,
+    });
+    const bySlug = new Map(
+      verified.flatMap((entry) =>
+        entry.apiSlug ? [[entry.apiSlug, entry] as const] : []
+      )
+    );
+    const byName = new Map(verified.map((entry) => [key(entry.name), entry]));
+    const seen = new Set<YswsVerifiedProgram>();
+    const merged = [...ongoing, ...upcoming].map((event) => {
+      const entry = bySlug.get(event.slug) ?? byName.get(key(event.name));
+      if (!entry) {
+        return {
+          ...program(event),
+          status: event.status === 'upcoming' ? 'upcoming' : 'open',
+          statusNote: 'not verified by hand, from the events API only',
+        };
+      }
+      seen.add(entry);
+      return {
+        ...program(event),
+        ...facts(entry),
+        channelUrl: event.slackUrl,
+      };
+    });
+    // Full facts only for the programs asked about, so a call stays small.
+    const wanted = (asked ?? '')
+      .split(',')
+      .map(key)
+      .filter((name) => name.length > 2);
+    const isWanted = (name: string) =>
+      wanted.some(
+        (want) => key(name).includes(want) || want.includes(key(name))
+      );
+    const all = [
+      ...merged,
+      ...verified.filter((entry) => !seen.has(entry)).map(facts),
+    ].map((entry) =>
+      isWanted(entry.name) || !('facts' in entry)
+        ? entry
+        : {
+            ...entry,
+            build: undefined,
+            shop: undefined,
+            facts: undefined,
+            description: undefined,
+          }
+    );
+    const openPrograms = all.filter(({ status }) => OPEN_STATUSES.has(status));
+    const soon = all.filter(
+      ({ status }) => status === 'upcoming' || status === 'not-launched'
+    );
+    const closed = all
+      .filter(({ status }) => status === 'ended')
+      .map(({ name, statusNote }) => ({ name, statusNote }));
     // Dollars per hour only where the shop states both numbers: its own
     // column, or a dollar amount in the item name over its hour price.
     const usdPerHour = (entry: YswsItem) => {
@@ -392,8 +517,10 @@ export const yswsLookupTool = createTool({
     return {
       instructions,
       fetchedAt: new Date(fetchedAt).toISOString(),
-      ongoing: ongoing.map(program),
-      upcoming: upcoming.map(program),
+      verifiedAt,
+      ongoing: openPrograms,
+      upcoming: soon,
+      closed,
       items,
       ...(grants.length > 0
         ? {
@@ -401,9 +528,11 @@ export const yswsLookupTool = createTool({
           }
         : {}),
       shopsSearched: [...covered],
-      noShopData: ongoing
-        .map(({ slug }) => slug)
-        .filter((slug) => !covered.has(slug)),
+      noShopData: openPrograms
+        .filter(
+          (entry) => !('slug' in entry && entry.slug && covered.has(entry.slug))
+        )
+        .map(({ name }) => name),
       notes,
     };
   },
