@@ -87,22 +87,17 @@ export const forgeItemSchema = z.object({
   coin_cost: z.number(),
 });
 
-export interface YswsItem {
+// Priced in hours (with per-region prices where the shop has them), or in a
+// shop's own currency. Keyed by field rather than a tag, so items saved by an
+// earlier version of the sync still parse.
+export type YswsItem = {
   allowedIn: string[];
   blockedIn: string[];
   description: string;
-  // Set when the shop prices in hours; otherwise `price` is in its currency.
-  hours?: number;
   name: string;
-  price?: { amount: number; unit: string };
-  // Hours by region where the shop prices them differently.
-  regionalHours?: Record<string, number>;
   usdPerHour?: number;
   verifiedOnly?: boolean;
-}
-
-export interface YswsShop {
-  items: YswsItem[];
-  program: string;
-  source: string;
-}
+} & (
+  | { hours: number; regionalHours?: Record<string, number> }
+  | { price: { amount: number; unit: string } }
+);
