@@ -97,42 +97,36 @@ const endedAt = (step: ActivityStep) =>
 
 // Durations show only once something ends. A running count would need an edit
 // every few seconds per plan, and Slack refuses the bot past about 50 a minute.
-const timed = ({
-  from,
-  text,
-  to,
-}: {
-  from: number;
-  text: string;
-  to?: number;
+const timed = (span: {
+  completedAt: number | undefined;
+  startedAt: number;
+  title: string;
 }) =>
-  to === undefined
-    ? sentenceCase(text)
-    : `${sentenceCase(text)} · ${formatDuration({ ms: to - from })}`;
+  span.completedAt === undefined
+    ? sentenceCase(span.title)
+    : `${sentenceCase(span.title)} · ${formatDuration({ ms: span.completedAt - span.startedAt })}`;
 
+const taskEnds = {
+  completed: 'done',
+  failed: 'failed',
+  cancelled: 'stopped',
+} as const;
 const taskEndSchema = z.enum(['completed', 'failed', 'cancelled']);
 
-const taskChunkSchema = z.looseObject({
-  payload: z
-    .looseObject({
-      payload: z
-        .looseObject({
-          output: z
-            .looseObject({
-              type: z.string(),
-              payload: z
-                .looseObject({
-                  args: z.unknown(),
-                  title: z.string().optional(),
-                  toolName: z.string(),
-                })
-                .optional(),
-            })
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional(),
+// A tool call inside a subagent's background-task stream.
+const subagentCallSchema = z.object({
+  payload: z.object({
+    payload: z.object({
+      output: z.object({
+        type: z.literal('tool-call'),
+        payload: z.object({
+          args: z.unknown(),
+          title: z.string().optional(),
+          toolName: z.string(),
+        }),
+      }),
+    }),
+  }),
 });
 
 type FollowEnd = 'done' | 'failed' | 'stopped';
@@ -172,11 +166,7 @@ class ActivityPlan {
 
   async #render(): Promise<void> {
     const model: PlanModel & { gorkieActivity: true } = {
-      title: timed({
-        from: this.startedAt,
-        text: this.title,
-        to: this.completedAt,
-      }),
+      title: timed(this),
       // Slack caps a plan block at 50 tasks; the oldest drop off.
       tasks: [...this.steps.values()].slice(-50).map((step) => {
         const lines = step.details
@@ -188,11 +178,7 @@ class ActivityPlan {
           : [];
         return {
           id: step.id,
-          title: timed({
-            from: step.startedAt,
-            text: step.title,
-            to: endedAt(step),
-          }),
+          title: timed({ ...step, completedAt: endedAt(step) }),
           status: step.status,
           details:
             lines.length === 0 && step.status === 'complete' ? ['Done'] : lines,
@@ -393,16 +379,10 @@ class ActivityPlan {
     } finally {
       controller.abort();
     }
-    this.end({
-      id: step.id,
-      status:
-        status === undefined || status === 'failed' ? 'error' : 'complete',
-    });
+    const end = status ? taskEnds[status] : 'failed';
+    this.end({ id: step.id, status: end === 'failed' ? 'error' : 'complete' });
     this.schedule();
-    if (status === 'cancelled') {
-      return 'stopped';
-    }
-    return status === 'completed' ? 'done' : 'failed';
+    return end;
   }
 
   async #watchActions({
@@ -417,8 +397,8 @@ class ActivityPlan {
     let subagentTools: Promise<Record<string, unknown> | undefined> | undefined;
     for await (const value of stream) {
       const call =
-        taskChunkSchema.safeParse(value).data?.payload?.payload?.output;
-      if (!(call?.type === 'tool-call' && call.payload)) {
+        subagentCallSchema.safeParse(value).data?.payload.payload.output;
+      if (!call) {
         continue;
       }
       subagentTools ??= Promise.resolve(
