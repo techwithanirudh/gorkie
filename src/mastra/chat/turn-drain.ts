@@ -3,7 +3,7 @@ import type { WorkerStopOptions } from '@mastra/core/worker';
 import { MastraWorker } from '@mastra/core/worker';
 import { agent as agentConfig, shutdown } from '../config';
 import { logger } from '../lib/logger';
-import { closeActivity, runContexts } from './status';
+import { closeActivity, liveRuns } from './status';
 
 async function pollWhile<T>({
   check,
@@ -90,8 +90,8 @@ export class TurnDrainWorker extends MastraWorker {
     // The process can exit before an aborted stream's last plan edit lands,
     // leaving the plan on "Working" for good, so close it as !stop does.
     await Promise.all(
-      [...runContexts].map(([threadId, context]) => {
-        runContexts.delete(threadId);
+      [...liveRuns].map(([threadId, { context }]) => {
+        liveRuns.delete(threadId);
         return closeActivity(context).catch((error: unknown) => {
           logger.warn('[shutdown] could not close a plan', {
             error,

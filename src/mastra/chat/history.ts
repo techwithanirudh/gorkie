@@ -1,7 +1,7 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
 import { isComment, rawText, withoutLeadingMentions } from './message';
-import { inFlightMessages, threadState } from './state';
+import { threadState, threadTurns } from './state';
 
 export async function withHistory({
   message,
@@ -23,7 +23,7 @@ export async function withHistory({
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
   const state = await threadState(thread);
-  const inFlight = inFlightMessages.get(thread.id);
+  const inFlight = threadTurns.get(thread.id)?.newestMessageId;
   const lines: string[] = [];
   let scanned = 0;
   let comments = 0;

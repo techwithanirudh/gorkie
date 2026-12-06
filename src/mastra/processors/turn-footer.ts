@@ -5,11 +5,64 @@ import type {
 import { attachFooter } from '../chat/activity';
 import { slack } from '../chat/client';
 import { wasStoppedByUser } from '../chat/commands/stop';
-import { answeredTurns, stoppedBeforeAnswering, turnKey } from '../chat/state';
+import { stoppedBeforeAnswering, threadTurns } from '../chat/state';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { formatDuration } from '../lib/utils';
+
+// When the turn started for the person: the message's own time when the run
+// picked it up within a minute, otherwise the run's start.
+function timing({
+  messageId,
+  state,
+}: {
+  messageId: string | undefined;
+  state: ProcessOutputResultArgs['state'];
+}): { startTime: number | undefined; waited: number } {
+  const sentAt = messageId ? Number(messageId) * 1000 : undefined;
+  const runStart =
+    typeof state.startTime === 'number' ? state.startTime : sentAt;
+  if (sentAt === undefined || runStart === undefined) {
+    return { startTime: runStart, waited: 0 };
+  }
+  const waited = runStart - sentAt;
+  return {
+    startTime: waited > 0 && waited <= 60_000 ? sentAt : runStart,
+    waited,
+  };
+}
+
+async function noReply({
+  args,
+  endedOnPurpose,
+  startTime,
+  threadId,
+}: {
+  args: ProcessOutputResultArgs;
+  endedOnPurpose: boolean;
+  startTime: number | undefined;
+  threadId: string;
+}): Promise<void> {
+  // An errored turn already got channels' formatError message.
+  if (
+    endedOnPurpose ||
+    (await wasStoppedByUser({ since: startTime ?? Date.now(), threadId }))
+  ) {
+    return;
+  }
+  logger.warn('[turn-footer] turn ended without a reply', {
+    threadId,
+    finishReason: args.result.finishReason,
+    steps: args.result.steps.length,
+  });
+  await slack
+    .postMessage(threadId, { markdown: stoppedBeforeAnswering })
+    .catch((error: unknown) =>
+      logger.warn('[turn-footer] failed to post', { threadId, error })
+    );
+  await slack.startTyping(threadId, '');
+}
 
 export const turnFooter = {
   id: 'turn-footer',
@@ -25,26 +78,14 @@ export const turnFooter = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { messageId, threadId } = channelContext(args.requestContext);
-    const sentAt = messageId ? Number(messageId) * 1000 : undefined;
-    const runStart =
-      typeof args.state.startTime === 'number' ? args.state.startTime : sentAt;
-    const waited =
-      sentAt !== undefined && runStart !== undefined ? runStart - sentAt : 0;
-    const startTime =
-      waited > 0 && waited <= 60_000 && sentAt !== undefined
-        ? sentAt
-        : runStart;
-
     if (!threadId) {
       return args.messages;
     }
-    if (args.result.finishReason === 'aborted') {
+    const { finishReason, steps } = args.result;
+    if (finishReason === 'aborted') {
       await closeActivity(args.requestContext);
     }
-    const { steps } = args.result;
-    const failed =
-      args.result.finishReason === 'aborted' ||
-      args.result.finishReason === 'error';
+    const failed = finishReason === 'aborted' || finishReason === 'error';
     const endedSilently = steps.some(
       (step) =>
         (step.pendingToolCalls?.length ?? 0) > 0 ||
@@ -52,48 +93,27 @@ export const turnFooter = {
           ['skip', 'wait', 'react'].includes(payload.toolName)
         )
     );
-    const key = turnKey({ messageId, threadId });
-    if (
-      !failed &&
-      (args.state.replySent === true || endedSilently) &&
-      answeredTurns.has(key)
-    ) {
-      answeredTurns.set(key, true);
+    const replied = args.state.replySent === true;
+    if (messageId && !failed && (replied || endedSilently)) {
+      threadTurns.get(threadId)?.answered.add(messageId);
     }
-    if (args.state.replySent !== true) {
-      // An errored turn already got channels' formatError message.
-      const endedOnPurpose =
-        failed ||
-        endedSilently ||
-        (await wasStoppedByUser({
-          since: startTime ?? Date.now(),
-          threadId,
-        }));
-      if (!endedOnPurpose) {
-        logger.warn('[turn-footer] turn ended without a reply', {
-          threadId,
-          finishReason: args.result.finishReason,
-          steps: steps.length,
-        });
-        await slack
-          .postMessage(threadId, {
-            markdown: stoppedBeforeAnswering,
-          })
-          .catch((error: unknown) =>
-            logger.warn('[turn-footer] failed to post', { threadId, error })
-          );
-        await slack.startTyping(threadId, '');
-      }
+    const { startTime, waited } = timing({ messageId, state: args.state });
+    if (!replied) {
+      await noReply({
+        args,
+        endedOnPurpose: failed || endedSilently,
+        startTime,
+        threadId,
+      });
       return args.messages;
     }
     if (failed) {
       await slack.startTyping(threadId, '');
       return args.messages;
     }
-    if (typeof startTime !== 'number') {
+    if (startTime === undefined) {
       return args.messages;
     }
-
     const elapsed = formatDuration({
       ms: Date.now() - startTime,
       verbose: true,
@@ -105,11 +125,13 @@ export const turnFooter = {
             verbose: true,
           })}`
         : '';
-    const footer = {
-      text: `done in ${elapsed || 'under a second'}${wait}`,
-      traceId: args.tracingContext?.currentSpan?.traceId,
-    };
-    await attachFooter({ footer, threadId });
+    await attachFooter({
+      footer: {
+        text: `done in ${elapsed || 'under a second'}${wait}`,
+        traceId: args.tracingContext?.currentSpan?.traceId,
+      },
+      threadId,
+    });
     // Mastra skips its own clear while a plan edit is in flight, and Slack
     // only clears a status on a new message, so a stale "is …" could stay.
     await slack.startTyping(threadId, '');

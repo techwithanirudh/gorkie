@@ -7,7 +7,7 @@ import { killJobs } from '../../workspace/jobs';
 import { getMastra } from '../instance';
 import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
-import { closeActivity, runContexts } from '../status';
+import { closeActivity, liveRuns } from '../status';
 
 export async function wasStoppedByUser({
   since,
@@ -76,8 +76,8 @@ async function stopThread(threadId: string): Promise<{
   });
   // getActiveThreadRunId can miss a run that abortThreadStream still stops.
   if (active || aborted) {
-    const context = runContexts.get(threadId);
-    runContexts.delete(threadId);
+    const context = liveRuns.get(threadId)?.context;
+    liveRuns.delete(threadId);
     await closeActivity(context).catch((error: unknown) => {
       logger.warn('[commands] could not close the plan', { error, threadId });
     });
