@@ -5,9 +5,12 @@ import {
   type MCPServerConfig,
   type ToolPermission,
   toolPermissionSchema,
-} from '../../types';
-import { db } from '../client';
+} from '../../types/mcp';
+import { db } from '..';
 import { mcpServers } from '../schema';
+
+const byServer = ({ name, userId }: { name: string; userId: string }) =>
+  and(eq(mcpServers.userId, rawId(userId)), eq(mcpServers.name, name));
 
 export async function listMCPServers(
   userId: string
@@ -26,21 +29,16 @@ export async function listMCPServers(
   }));
 }
 
-export async function setMCPServerError({
-  userId,
+export async function updateMCPServer({
   name,
-  error,
+  set,
+  userId,
 }: {
-  userId: string;
   name: string;
-  error: string | null;
+  set: { lastError: string | null } | { permission: ToolPermission };
+  userId: string;
 }): Promise<void> {
-  await db
-    .update(mcpServers)
-    .set({ lastError: error })
-    .where(
-      and(eq(mcpServers.userId, rawId(userId)), eq(mcpServers.name, name))
-    );
+  await db.update(mcpServers).set(set).where(byServer({ name, userId }));
 }
 
 export async function upsertMCPServer({
@@ -81,33 +79,9 @@ export async function upsertMCPServer({
   });
 }
 
-export async function removeMCPServer({
-  userId,
-  name,
-}: {
-  userId: string;
+export async function removeMCPServer(server: {
   name: string;
-}): Promise<void> {
-  await db
-    .delete(mcpServers)
-    .where(
-      and(eq(mcpServers.userId, rawId(userId)), eq(mcpServers.name, name))
-    );
-}
-
-export async function setMCPServerPermission({
-  name,
-  permission,
-  userId,
-}: {
-  name: string;
-  permission: ToolPermission;
   userId: string;
 }): Promise<void> {
-  await db
-    .update(mcpServers)
-    .set({ permission })
-    .where(
-      and(eq(mcpServers.userId, rawId(userId)), eq(mcpServers.name, name))
-    );
+  await db.delete(mcpServers).where(byServer(server));
 }

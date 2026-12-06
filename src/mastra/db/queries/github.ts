@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '../../lib/crypto';
 import { rawId } from '../../lib/ids';
-import type { GitHubCredential } from '../../types';
-import { db } from '../client';
+import type { GitHubCredential } from '../../types/github';
+import { db } from '..';
 import { githubCredentials } from '../schema';
 
 export async function getGitHubCredential(

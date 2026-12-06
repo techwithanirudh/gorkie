@@ -8,12 +8,10 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type {
-  GitHubPermission,
-  LimitKind,
-  ModerationAction,
-  ToolPermission,
-} from '../types';
+import type { GitHubPermission } from '../types/github';
+import type { LimitKind } from '../types/limits';
+import type { ToolPermission } from '../types/mcp';
+import type { ModerationAction } from '../types/moderation';
 
 export const githubCredentials = pgTable('github_credentials', {
   userId: text('user_id').primaryKey(),

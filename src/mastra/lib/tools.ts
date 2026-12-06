@@ -1,4 +1,4 @@
-import { failedOutput, type MastraStopCondition } from '../types';
+import { failedOutput, type MastraStopCondition } from '../types/tools/common';
 
 // Mastra rebuilds a step's results from the turn's response messages, and
 // Observational Memory can move the previous turn's last message into those, so

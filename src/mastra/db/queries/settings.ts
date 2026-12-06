@@ -1,17 +1,38 @@
 import { eq } from 'drizzle-orm';
 import { rawId } from '../../lib/ids';
-import { type GitHubSettings, githubPermissionSchema } from '../../types';
-import { db } from '../client';
+import {
+  type GitHubSettings,
+  githubPermissionSchema,
+} from '../../types/github';
+import { db } from '..';
 import { userSettings } from '../schema';
+
+async function upsertSettings({
+  set,
+  userId,
+}: {
+  set: Omit<typeof userSettings.$inferInsert, 'updatedAt' | 'userId'>;
+  userId: string;
+}): Promise<void> {
+  const values = { ...set, updatedAt: new Date() };
+  await db
+    .insert(userSettings)
+    .values({ ...values, userId: rawId(userId) })
+    .onConflictDoUpdate({ target: userSettings.userId, set: values });
+}
+
+async function readSettings(userId: string) {
+  const [row] = await db
+    .select()
+    .from(userSettings)
+    .where(eq(userSettings.userId, rawId(userId)));
+  return row;
+}
 
 export async function getInstructions(
   userId: string
 ): Promise<string | undefined> {
-  const [row] = await db
-    .select({ instructions: userSettings.instructions })
-    .from(userSettings)
-    .where(eq(userSettings.userId, rawId(userId)));
-  return row?.instructions ?? undefined;
+  return (await readSettings(userId))?.instructions ?? undefined;
 }
 
 export async function setInstructions({
@@ -21,26 +42,19 @@ export async function setInstructions({
   userId: string;
   instructions: string | undefined;
 }): Promise<void> {
-  const set = { instructions: instructions ?? null, updatedAt: new Date() };
-  await db
-    .insert(userSettings)
-    .values({ ...set, userId: rawId(userId) })
-    .onConflictDoUpdate({ target: userSettings.userId, set });
+  await upsertSettings({
+    set: { instructions: instructions ?? null },
+    userId,
+  });
 }
 
 export async function getGitHubSettings(
   userId: string
 ): Promise<GitHubSettings> {
-  const [row] = await db
-    .select({
-      permission: userSettings.githubPermission,
-      threads: userSettings.githubThreads,
-    })
-    .from(userSettings)
-    .where(eq(userSettings.userId, rawId(userId)));
+  const row = await readSettings(userId);
   return {
-    permission: githubPermissionSchema.parse(row?.permission),
-    threads: row?.threads === true,
+    permission: githubPermissionSchema.parse(row?.githubPermission),
+    threads: row?.githubThreads === true,
   };
 }
 
@@ -49,24 +63,15 @@ export async function setGitHubSettings({
   threads,
   userId,
 }: GitHubSettings & { userId: string }): Promise<void> {
-  const set = {
-    githubPermission: permission,
-    githubThreads: threads,
-    updatedAt: new Date(),
-  };
-  await db
-    .insert(userSettings)
-    .values({ ...set, instructions: null, userId: rawId(userId) })
-    .onConflictDoUpdate({ target: userSettings.userId, set });
+  await upsertSettings({
+    set: { githubPermission: permission, githubThreads: threads },
+    userId,
+  });
 }
 
 export async function clearGitHubSettings(userId: string): Promise<void> {
   await db
     .update(userSettings)
-    .set({
-      githubPermission: null,
-      githubThreads: null,
-      updatedAt: new Date(),
-    })
+    .set({ githubPermission: null, githubThreads: null, updatedAt: new Date() })
     .where(eq(userSettings.userId, rawId(userId)));
 }

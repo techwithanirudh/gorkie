@@ -1,26 +1,16 @@
 import { createTool } from '@mastra/core/tools';
-import { githubAccessToken } from '../../lib/github';
+import { z } from 'zod';
 import { repoAccess } from '../../lib/github/api';
+import { display } from '../../lib/tool';
 import { sh } from '../../lib/utils';
-import { branchSchema, type RepoPush, repositorySchema } from '../../types';
-import { input } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { clonePath, git, withCredential } from './git';
-
-async function checkoutAccess({
-  repository,
-  userId,
-}: {
-  repository: string;
-  userId: string;
-}): Promise<{ private: boolean; push: RepoPush }> {
-  const token = await githubAccessToken(userId);
-  const access = token ? await repoAccess({ repository, token }) : undefined;
-  if (!access || 'error' in access) {
-    return { private: true, push: 'denied' };
-  }
-  return access;
-}
+import {
+  branchSchema,
+  clonePath,
+  git,
+  repositorySchema,
+  withCredential,
+} from './git';
 
 export const checkoutTool = ({
   approval,
@@ -31,16 +21,14 @@ export const checkoutTool = ({
 }) =>
   createTool({
     id: 'github_checkout',
-    transform: {
-      display: { input: () => ({ summary: 'checking out a repository' }) },
-    },
+    transform: display('checking out a repository'),
     description:
       'Clone a repository into the sandbox and check out a branch, so you can build, test, and edit across many files. Required before github_push_branch: pushing needs the repo present in the sandbox first. Safe to run again.',
     requireApproval: approval
       ? async ({ repository }) =>
-          (await checkoutAccess({ repository, userId })).private
+          (await repoAccess({ repository, userId })).private
       : false,
-    inputSchema: input({
+    inputSchema: z.strictObject({
       repository: repositorySchema.describe(
         'Repository to check out, as "owner/repo".'
       ),
@@ -55,7 +43,7 @@ export const checkoutTool = ({
       const path = clonePath(repository);
       const remote = `https://github.com/${repository}.git`;
 
-      const access = await checkoutAccess({ repository, userId });
+      const access = await repoAccess({ repository, userId });
 
       const clone = async () => {
         await git({

@@ -1,6 +1,18 @@
 import { RequestContext } from '@mastra/core/request-context';
-import { type ChannelContext, channelContextSchema } from '../types';
+import { z } from 'zod';
+import type { ChannelContext } from '../types/channel';
 import { logger } from './logger';
+
+const channelContextSchema = z.looseObject({
+  botUserId: z.string().optional(),
+  channelId: z.string().optional(),
+  eventType: z.string().optional(),
+  isDM: z.boolean().optional(),
+  messageId: z.string().optional(),
+  threadId: z.string().optional(),
+  userId: z.string().optional(),
+  userName: z.string().optional(),
+});
 
 // Tool approval predicates get a plain-object view of the request context.
 export function channelContext(
