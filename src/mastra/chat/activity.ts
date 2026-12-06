@@ -183,6 +183,7 @@ class ActivityPlan {
     this.#timer = setTimeout(
       () => {
         this.#timer = undefined;
+        // enqueue logs its own failures.
         this.enqueue().catch(() => undefined);
       },
       Math.max(0, this.#lastSentAt + config.editIntervalMs - Date.now())
@@ -288,6 +289,7 @@ class ActivityPlan {
   }): void {
     this.title = title;
     this.completedAt = undefined;
+    // enqueue logs its own failures.
     this.enqueue().catch(() => undefined);
     Promise.all(ends())
       .then((all) => {
@@ -298,6 +300,7 @@ class ActivityPlan {
           'done';
         return this.finish(titles[end]);
       })
+      // The ends settle without rejecting and finish logs its own failures.
       .catch(() => undefined);
   }
 
