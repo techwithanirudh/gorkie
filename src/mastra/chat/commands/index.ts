@@ -1,7 +1,7 @@
 import type { Message, Thread } from 'chat';
 import type { CommandHandler, SharedCommand } from '../../types';
 import { rawText, withoutLeadingMentions } from '../message';
-import { ban, bans, unban } from '../moderation/commands';
+import { ban, bans, unban } from '../moderation';
 import { notify } from '../notify';
 import { compact } from './compact';
 import { connections } from './connections';

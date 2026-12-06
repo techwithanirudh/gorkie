@@ -6,19 +6,13 @@ import type { SharedCommand } from '../../types';
 export const connections: SharedCommand = async ({ isDM, userId }) => {
   const items = ['• context7 (built in)'];
 
-  try {
-    const github = await githubAccess({ isDM, userId });
-    let status = 'could not read it right now';
-    if (github.state === 'connected') {
-      status = `connected as ${github.credential.login}`;
-    } else if (github.state === 'disconnected') {
-      status = 'not connected';
-    }
-    items.push(`• github: ${status}`);
-  } catch (error) {
-    logger.warn('[commands] failed to read github status', { error, userId });
-    items.push('• github: could not read it right now');
-  }
+  const github = await githubAccess({ isDM, userId });
+  const status = {
+    connected: `connected as ${github.state === 'connected' ? github.credential.login : ''}`,
+    disconnected: 'not connected',
+    unreadable: 'could not read it right now',
+  }[github.state];
+  items.push(`• github: ${status}`);
 
   try {
     for (const server of await listMCPServers(userId)) {

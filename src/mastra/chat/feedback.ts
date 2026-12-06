@@ -13,7 +13,7 @@ export const feedbackIds = {
   modal: 'message_feedback_modal',
 };
 
-export function footerBlocks({ text, traceId }: TurnFooter) {
+function footerBlocks({ text, traceId }: TurnFooter) {
   return [
     { type: 'context', elements: [{ type: 'mrkdwn', text: `_${text}_` }] },
     // buildFeedbackButtonsBlock is typed as a plain record.
@@ -27,13 +27,33 @@ export function footerBlocks({ text, traceId }: TurnFooter) {
   ];
 }
 
+// Under the answer when it fits in one markdown block, otherwise as its own
+// message.
 export async function postFooter({
+  answer,
   footer,
   threadId,
 }: {
+  answer: { id: string; markdown: string } | undefined;
   footer: TurnFooter;
   threadId: string;
 }): Promise<void> {
+  if (answer) {
+    try {
+      await slack.appendBlocks({
+        blocks: footerBlocks(footer),
+        markdown: answer.markdown,
+        messageId: answer.id,
+        threadId,
+      });
+      return;
+    } catch (error) {
+      logger.warn('[activity] could not add the footer to the answer', {
+        error,
+        threadId,
+      });
+    }
+  }
   try {
     const { channel, threadTs } = slack.decodeThreadId(threadId);
     await slack.webClient.chat.postMessage({
