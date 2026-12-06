@@ -9,22 +9,15 @@ import { logger } from '../lib/logger';
 // public shops). Every source keeps its last good data, on disk as well as in
 // memory, so a failed fetch, an outage or a restart never empties an answer.
 
-const TIMEOUT_MS = 10_000;
 const RETRIES = 2;
 // A source that returns under half of what it had is more likely broken than
 // emptied; keep the old data for this many syncs before believing it.
 const MAX_SUSPECT_SYNCS = 2;
-const MIN_ITEMS_FOR_DROP_CHECK = 5;
 
 class PermanentFetchError extends Error {}
 
-const retryable = (status: number) => status >= 500 || status === 429;
-
 /** fetch with a timeout, `ok` checked, and retries on network errors, 5xx and 429. */
-export async function fetchWithRetry(
-  url: string,
-  init: RequestInit = {}
-): Promise<Response> {
+export async function fetchWithRetry(url: string): Promise<Response> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     if (attempt > 0) {
@@ -33,14 +26,13 @@ export async function fetchWithRetry(
     }
     try {
       const response = await fetch(url, {
-        ...init,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(10_000),
       });
       if (response.ok) {
         return response;
       }
       const error = `${url} returned ${response.status}`;
-      if (!retryable(response.status)) {
+      if (response.status < 500 && response.status !== 429) {
         throw new PermanentFetchError(error);
       }
       lastError = new Error(error);
@@ -58,19 +50,20 @@ export async function fetchWithRetry(
  * Parses a list item by item, dropping the ones that do not fit instead of
  * failing the whole source over one malformed or renamed entry.
  */
-export function validItems<T extends z.ZodType>(
-  element: T,
-  raw: unknown,
-  source: string
-): z.infer<T>[] {
+export function validItems<T extends z.ZodType>({
+  raw,
+  schema,
+  source,
+}: {
+  raw: unknown;
+  schema: T;
+  source: string;
+}): z.infer<T>[] {
   const list = z.array(z.unknown()).parse(raw);
-  const valid: z.infer<T>[] = [];
-  for (const entry of list) {
-    const parsed = element.safeParse(entry);
-    if (parsed.success) {
-      valid.push(parsed.data);
-    }
-  }
+  const valid = list.flatMap((entry) => {
+    const parsed = schema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
   if (list.length > 0 && valid.length === 0) {
     throw new Error(`${source}: no item has the expected shape`);
   }
@@ -91,50 +84,135 @@ interface SourceState<T> {
   suspect: number;
 }
 
-export interface SourceHealth {
-  ageMinutes: number | null;
-  error?: string;
-  failures: number;
-  items: number;
-  source: string;
-}
-
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-export function createSync<T>({
-  cachePath,
-  intervalMs,
-  name,
-  sources,
-}: {
-  /** Where the last good data is kept across restarts; null keeps it in memory only. */
-  cachePath?: string | null;
-  intervalMs: number;
-  name: string;
-  sources: Record<string, () => Promise<T[]>>;
-}) {
-  const path =
-    cachePath === undefined
-      ? join(homedir(), '.cache', 'gorkie', `${name}.json`)
-      : cachePath;
-  const states = new Map<string, SourceState<T>>();
-  let lastSync = 0;
-  let syncing: Promise<void> | undefined;
-  let restored: Promise<void> | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
+const savedSchema = z.object({
+  lastSync: z.number(),
+  sources: z.record(
+    z.string(),
+    z.object({ fetchedAt: z.number(), items: z.array(z.unknown()) })
+  ),
+});
 
-  async function refresh(source: string, load: () => Promise<T[]>) {
-    const previous = states.get(source);
+export class SourceSync<T> {
+  readonly #intervalMs: number;
+  readonly #name: string;
+  readonly #path: string;
+  readonly #sources: Record<string, () => Promise<T[]>>;
+  readonly #states = new Map<string, SourceState<T>>();
+  #lastSync = 0;
+  #restored: Promise<void> | undefined;
+  #syncing: Promise<void> | undefined;
+  #timer: ReturnType<typeof setInterval> | undefined;
+
+  constructor({
+    intervalMs,
+    name,
+    sources,
+  }: {
+    intervalMs: number;
+    name: string;
+    sources: Record<string, () => Promise<T[]>>;
+  }) {
+    this.#intervalMs = intervalMs;
+    this.#name = name;
+    this.#path = join(homedir(), '.cache', 'gorkie', `${name}.json`);
+    this.#sources = sources;
+  }
+
+  /**
+   * Makes the data usable: restores the saved copy, starts the background
+   * timer, and when the data is older than one interval waits for a sync (at
+   * most `maxWaitMs`). A failed or slow sync still serves the saved copy.
+   */
+  async ready({ maxWaitMs }: { maxWaitMs: number }): Promise<void> {
+    if (!this.#restored) {
+      this.#restored = this.#restore();
+    }
+    await this.#restored;
+    if (!this.#timer) {
+      this.#timer = setInterval(() => {
+        this.#sync().catch(() => undefined);
+      }, this.#intervalMs);
+      this.#timer.unref();
+    }
+    // Old data (after a restart, or a missed timer) waits for a fresh sync
+    // too, instead of answering from a copy that may be a day old.
+    if (Date.now() - this.#lastSync > this.#intervalMs) {
+      await Promise.race([this.#sync(), sleep(maxWaitMs)]);
+    }
+  }
+
+  items(source: string): T[] {
+    return this.#states.get(source)?.items ?? [];
+  }
+
+  health(): {
+    ageMinutes: number | null;
+    error?: string;
+    items: number;
+    source: string;
+  }[] {
+    return Object.keys(this.#sources).map((source) => {
+      const state = this.#states.get(source);
+      return {
+        ageMinutes: state?.fetchedAt
+          ? Math.round((Date.now() - state.fetchedAt) / 60_000)
+          : null,
+        ...(state?.error ? { error: state.error } : {}),
+        items: state?.items.length ?? 0,
+        source,
+      };
+    });
+  }
+
+  /** Starts a sync unless one is running, and returns it. */
+  #sync(): Promise<void> {
+    this.#syncing ??= this.#syncAll().finally(() => {
+      this.#syncing = undefined;
+    });
+    return this.#syncing;
+  }
+
+  async #syncAll(): Promise<void> {
+    const started = Date.now();
+    await Promise.all(
+      Object.entries(this.#sources).map(([source, load]) =>
+        this.#refresh({ load, source })
+      )
+    );
+    this.#lastSync = Date.now();
+    await this.#persist();
+    logger.info('[ysws] sync done', {
+      ms: this.#lastSync - started,
+      name: this.#name,
+      sources: Object.fromEntries(
+        [...this.#states].map(([source, state]) => [
+          source,
+          state.error ? `stale: ${state.error}` : state.items.length,
+        ])
+      ),
+    });
+  }
+
+  async #refresh({
+    load,
+    source,
+  }: {
+    load: () => Promise<T[]>;
+    source: string;
+  }): Promise<void> {
+    const previous = this.#states.get(source);
     try {
       const items = await load();
       const dropped =
         previous &&
-        previous.items.length >= MIN_ITEMS_FOR_DROP_CHECK &&
+        previous.items.length >= 5 &&
         items.length < previous.items.length / 2 &&
         previous.suspect < MAX_SUSPECT_SYNCS;
       if (dropped) {
-        states.set(source, {
+        this.#states.set(source, {
           ...previous,
           error: `returned ${items.length} items, down from ${previous.items.length}; kept the earlier data`,
           suspect: previous.suspect + 1,
@@ -146,7 +224,7 @@ export function createSync<T>({
         });
         return;
       }
-      states.set(source, {
+      this.#states.set(source, {
         failures: 0,
         fetchedAt: Date.now(),
         items,
@@ -154,7 +232,7 @@ export function createSync<T>({
       });
     } catch (error) {
       const failures = (previous?.failures ?? 0) + 1;
-      states.set(source, {
+      this.#states.set(source, {
         error: message(error),
         failures,
         fetchedAt: previous?.fetchedAt ?? 0,
@@ -171,46 +249,37 @@ export function createSync<T>({
     }
   }
 
-  async function persist() {
-    if (!path) {
-      return;
-    }
+  async #persist(): Promise<void> {
     try {
-      await mkdir(dirname(path), { recursive: true });
-      const temp = `${path}.tmp`;
+      await mkdir(dirname(this.#path), { recursive: true });
+      const temp = `${this.#path}.tmp`;
       await writeFile(
         temp,
-        JSON.stringify({ lastSync, sources: Object.fromEntries(states) })
+        JSON.stringify({
+          lastSync: this.#lastSync,
+          sources: Object.fromEntries(this.#states),
+        })
       );
-      await rename(temp, path);
+      await rename(temp, this.#path);
     } catch (error) {
       logger.warn('[ysws] could not save the sync cache', {
         error: message(error),
-        path,
+        path: this.#path,
       });
     }
   }
 
-  async function restore() {
-    if (!path) {
-      return;
-    }
+  async #restore(): Promise<void> {
     try {
-      const saved = z
-        .object({
-          lastSync: z.number(),
-          sources: z.record(
-            z.string(),
-            z.object({ fetchedAt: z.number(), items: z.array(z.unknown()) })
-          ),
-        })
-        .parse(JSON.parse(await readFile(path, 'utf8')));
+      const saved = savedSchema.parse(
+        JSON.parse(await readFile(this.#path, 'utf8'))
+      );
       for (const [source, { fetchedAt, items }] of Object.entries(
         saved.sources
       )) {
-        if (source in sources && !states.has(source)) {
+        if (source in this.#sources && !this.#states.has(source)) {
           // The file is only ever written by this sync, from typed data.
-          states.set(source, {
+          this.#states.set(source, {
             failures: 0,
             fetchedAt,
             items: items as T[],
@@ -218,90 +287,14 @@ export function createSync<T>({
           });
         }
       }
-      ({ lastSync } = saved);
+      this.#lastSync = saved.lastSync;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         logger.warn('[ysws] could not read the sync cache', {
           error: message(error),
-          path,
+          path: this.#path,
         });
       }
     }
   }
-
-  async function syncAll() {
-    const started = Date.now();
-    await Promise.all(
-      Object.entries(sources).map(([source, load]) => refresh(source, load))
-    );
-    lastSync = Date.now();
-    await persist();
-    logger.info('[ysws] sync done', {
-      ms: lastSync - started,
-      name,
-      sources: Object.fromEntries(
-        [...states].map(([source, state]) => [
-          source,
-          state.error ? `stale: ${state.error}` : state.items.length,
-        ])
-      ),
-    });
-  }
-
-  /** Starts a sync unless one is running, and returns it. */
-  function sync() {
-    syncing ??= syncAll().finally(() => {
-      syncing = undefined;
-    });
-    return syncing;
-  }
-
-  /**
-   * Makes the data usable: restores the saved copy, starts the background
-   * timer, and when the data is older than one interval waits for a sync (at
-   * most `maxWaitMs`). A failed or slow sync still serves the saved copy.
-   */
-  async function ready({ maxWaitMs }: { maxWaitMs: number }) {
-    restored ??= restore();
-    await restored;
-    if (!timer) {
-      timer = setInterval(() => {
-        sync().catch(() => undefined);
-      }, intervalMs);
-      timer.unref();
-    }
-    // Old data (after a restart, or a missed timer) waits for a fresh sync
-    // too, instead of answering from a copy that may be a day old.
-    if (Date.now() - lastSync > intervalMs) {
-      await Promise.race([sync(), sleep(maxWaitMs)]);
-    }
-  }
-
-  function items(source: string): T[] {
-    return states.get(source)?.items ?? [];
-  }
-
-  function health(): SourceHealth[] {
-    return Object.keys(sources).map((source) => {
-      const state = states.get(source);
-      return {
-        ageMinutes: state?.fetchedAt
-          ? Math.round((Date.now() - state.fetchedAt) / 60_000)
-          : null,
-        ...(state?.error ? { error: state.error } : {}),
-        failures: state?.failures ?? 0,
-        items: state?.items.length ?? 0,
-        source,
-      };
-    });
-  }
-
-  function stop() {
-    if (timer) {
-      clearInterval(timer);
-      timer = undefined;
-    }
-  }
-
-  return { health, items, ready, stop, sync };
 }

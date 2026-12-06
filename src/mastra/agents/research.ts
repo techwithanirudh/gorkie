@@ -11,7 +11,7 @@ export const researchAgent = new Agent({
   description: research.description,
   instructions: async () => [
     research.prompt,
-    await codeModeSystemPrompt({ files: false }),
+    await codeModeSystemPrompt('research'),
   ],
   tools: researchTools,
 });

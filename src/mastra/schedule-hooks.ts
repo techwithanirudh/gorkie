@@ -65,29 +65,52 @@ export async function prepareScheduledFire({
   if (!channel || channel.startsWith('D')) {
     return;
   }
-  const member = await slack.webClient.conversations
-    .info({ channel })
-    .then(
-      ({ channel: info }) =>
-        !info?.is_private || isChannelMember({ channel, userId: creator })
-    )
-    .catch((error: unknown) => {
-      logger.warn(
-        oneShot
-          ? '[schedules] could not check the channel, fired the one-shot anyway'
-          : '[schedules] skipped a fire, could not check the channel',
-        { error, scheduleId: schedule.id }
-      );
-      return oneShot ? true : undefined;
+  return await checkChannel({
+    channel,
+    creator,
+    oneShot,
+    scheduleId: schedule.id,
+  });
+}
+
+// A private channel fires only while its creator is still in it. When that
+// cannot be checked, a one-shot fires anyway and a repeating one skips.
+async function checkChannel({
+  channel,
+  creator,
+  oneShot,
+  scheduleId,
+}: {
+  channel: string;
+  creator: string;
+  oneShot: boolean;
+  scheduleId: string;
+}): Promise<null | undefined> {
+  try {
+    const { channel: info } = await slack.webClient.conversations.info({
+      channel,
     });
-  if (member === undefined) {
-    return null;
-  }
-  if (!member) {
+    if (
+      !info?.is_private ||
+      (await isChannelMember({ channel, userId: creator }))
+    ) {
+      return;
+    }
     logger.info('[schedules] skipped a fire, creator left the channel', {
-      scheduleId: schedule.id,
+      scheduleId,
       userId: creator,
     });
+    return null;
+  } catch (error) {
+    logger.warn(
+      oneShot
+        ? '[schedules] could not check the channel, fired the one-shot anyway'
+        : '[schedules] skipped a fire, could not check the channel',
+      { error, scheduleId }
+    );
+    if (oneShot) {
+      return;
+    }
     return null;
   }
 }

@@ -1,9 +1,19 @@
 import type { ProcessOutputResultArgs } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
+import { z } from 'zod';
 import { addUsage } from '../db/queries/usage';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
-import { stepUsageSchema } from '../types';
+
+const stepUsageSchema = z.looseObject({
+  usage: z
+    .looseObject({
+      cachedInputTokens: z.number().nullish(),
+      inputTokens: z.number().nullish(),
+      outputTokens: z.number().nullish(),
+    })
+    .nullish(),
+});
 
 export async function chargeSteps({
   requestContext,
