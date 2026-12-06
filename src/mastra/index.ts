@@ -66,6 +66,12 @@ export const mastra = new Mastra({
         excludeSpanTypes: [
           SpanType.MAPPING,
           SpanType.MEMORY_OPERATION,
+          // One span per model call, each holding the whole prompt: with
+          // screenshots in context that is up to 60MB of base64 per step,
+          // copied and serialized by tracing and the Langfuse exporter. A
+          // 20-screenshot turn pushed gorkie past 2GB and froze it (Dec 6).
+          SpanType.MODEL_INFERENCE,
+          SpanType.MODEL_CHUNK,
           SpanType.MODEL_STEP,
           SpanType.PROCESSOR_RUN,
           SpanType.SKILL_ACTION,
