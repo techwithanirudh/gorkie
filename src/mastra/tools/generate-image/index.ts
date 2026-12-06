@@ -4,8 +4,8 @@ import { APICallError, type FilePart, generateText } from 'ai';
 import { z } from 'zod';
 import { image } from '../../config';
 import { readSandboxImage, viewableImageType } from '../../lib/media';
+import { display } from '../../lib/tool';
 import { images } from '../../providers';
-import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { E2BFilesystem } from '../../workspace/filesystem';
 
@@ -13,7 +13,7 @@ export const generateImageTool = createTool({
   id: 'generate_image',
   description:
     'Generate or edit AI images. With just a prompt it generates from scratch. Pass referenceImages (sandbox file paths to existing images) to edit them instead: change something, add something, restyle, or combine several. Write results into the sandbox downloads/ directory. Use upload_file afterward to send them to Slack (defaults to the current thread; pass target for elsewhere) or process them first (resize, composite, edit) with other sandbox tools.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     prompt: z
       .string()
       .min(1)
@@ -36,38 +36,26 @@ export const generateImageTool = createTool({
         'Sandbox paths of existing images to edit or combine instead of generating from scratch.'
       ),
   }),
-  outputSchema: output({
-    prompt: z.string(),
-    paths: z.array(z.string()),
-  }),
-  transform: {
-    display: {
-      input: () => ({ summary: 'creating an image' }),
-    },
-  },
+  transform: display('creating an image'),
   execute: async ({ prompt, n, referenceImages }, context) => {
     const sandbox = await requireSandbox(context.requestContext);
 
-    const generated =
-      referenceImages && referenceImages.length > 0
-        ? await requestImages({
+    // An edit is one request; a fresh generation makes n separate requests.
+    const requests = referenceImages?.length
+      ? [referenceImages]
+      : Array.from({ length: n }, () => []);
+    const generated = (
+      await Promise.all(
+        requests.map((references) =>
+          requestImages({
             abortSignal: context.abortSignal,
             prompt,
-            referenceImages,
+            referenceImages: references,
             sandbox,
           })
-        : (
-            await Promise.all(
-              Array.from({ length: n }, () =>
-                requestImages({
-                  abortSignal: context.abortSignal,
-                  prompt,
-                  referenceImages: [],
-                  sandbox,
-                })
-              )
-            )
-          ).flat();
+        )
+      )
+    ).flat();
 
     await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
 
