@@ -13,7 +13,9 @@ const isSlackFileHost = (hostname: string) =>
 // Under Bun that connects by bare IP without the TLS server name, so every
 // attachment download fails with ERR_TLS_CERT_ALTNAME_INVALID. This one keeps
 // the hostname and guards by refusing any host outside Slack instead.
-export const slackFileTransport: AttachmentTransport = (url, signal, headers) =>
+export const slackFileTransport: AttachmentTransport = (
+  ...[url, signal, headers]: Parameters<AttachmentTransport>
+) =>
   new Promise((resolve, reject) => {
     if (url.protocol !== 'https:' || !isSlackFileHost(url.hostname)) {
       reject(new Error(`Refusing to fetch a non-Slack file URL: ${url.host}`));
