@@ -3,11 +3,7 @@ import { env } from '@/env';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
-import {
-  assertSlackFileHost,
-  fileChannels,
-  readableSlackFile,
-} from '../slack/utils';
+import { fileChannels, readableSlackFile, slackFileUrl } from '../slack/utils';
 
 export function assertCanManageChannel({
   channelId,
@@ -57,13 +53,10 @@ export async function readCanvasHtml({
   currentThreadId?: string;
 }): Promise<{ html: string; title?: string }> {
   const file = await readableSlackFile({ currentThreadId, fileId: canvasId });
-  const url = file?.url_private_download ?? file?.url_private;
-  if (!url) {
-    throw new Error(
-      `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`
-    );
-  }
-  assertSlackFileHost(url);
+  const url = slackFileUrl({
+    file,
+    missing: `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`,
+  });
   const response = await fetchSlackFile({ token: env.SLACK_BOT_TOKEN, url });
   // Slack renders a mention as <control><a>@U123</a></control>. Copied into
   // an edit as plain "@U123" it shows as text, so it comes back in the

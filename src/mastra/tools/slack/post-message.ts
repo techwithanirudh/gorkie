@@ -9,37 +9,33 @@ import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
 import { assertWithinLimit, limitRefusal } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
-import type { ChannelContext } from '../../types';
+import { display, type SlackTurn, slackTurn } from '../../lib/tool';
 import { type Target, targetSchema } from '../../types/target';
-import { input, output } from '../../types/tools/index';
 import { slackDestination } from './utils';
 
 function isDmToRequester({
-  ctx,
   target,
+  userId,
 }: {
-  ctx: ChannelContext;
   target: Target;
+  userId: string | undefined;
 }): boolean {
   return (
     target.type === 'user' &&
-    Boolean(ctx.userId) &&
-    rawId(target.id) === rawId(ctx.userId ?? '')
+    Boolean(userId) &&
+    rawId(target.id) === rawId(userId ?? '')
   );
 }
 
 async function checkDestination({
-  ctx,
   target,
+  turn,
 }: {
-  ctx: ChannelContext;
   target: Target;
+  turn: Pick<SlackTurn, 'channelId' | 'userId'>;
 }) {
-  if (!(ctx.userId && ctx.channelId)) {
-    throw new Error('Sending on behalf needs a person here to approve it.');
-  }
   const destination = slackDestination(target);
-  if (destination.userId) {
+  if (destination.kind === 'user') {
     const { user } = await slack.webClient.users
       .info({ user: destination.userId })
       .catch((error: unknown) => {
@@ -55,13 +51,11 @@ async function checkDestination({
       throw new Error("I don't DM bots for someone.");
     }
     const { user: requester } = await slack.webClient.users.info({
-      user: ctx.userId,
+      user: turn.userId,
     });
-    if (
-      user.is_stranger ||
-      (user.enterprise_user?.enterprise_id ?? user.team_id) !==
-        (requester?.enterprise_user?.enterprise_id ?? requester?.team_id)
-    ) {
+    const team = (person: typeof user | undefined) =>
+      person?.enterprise_user?.enterprise_id ?? person?.team_id;
+    if (user.is_stranger || team(user) !== team(requester)) {
       throw new Error(
         "That person is outside this workspace, so I won't DM them for someone."
       );
@@ -70,19 +64,37 @@ async function checkDestination({
   const refused = await limitRefusal({
     charge: false,
     kind: 'send',
-    userId: ctx.userId,
+    userId: turn.userId,
   });
   if (refused) {
     throw new Error(refused);
   }
-  if (destination.channel) {
+  if (destination.kind !== 'user') {
     await assertCanSendTo({
       channel: destination.channel,
-      currentChannelId: rawId(ctx.channelId),
-      requesterId: ctx.userId,
+      currentChannelId: rawId(turn.channelId),
+      requesterId: turn.userId,
     });
   }
-  return { destination, requesterId: ctx.userId };
+  return destination;
+}
+
+async function dmChannel(userId: string): Promise<string> {
+  const channel = rawId((await chat().openDM(userId)).channelId);
+  const { channel: dm } = await slack.webClient.conversations.info({
+    channel,
+  });
+  if (!dm) {
+    throw new Error(
+      "I couldn't open a DM with that person, so nothing was sent."
+    );
+  }
+  if (dm.is_ext_shared) {
+    throw new Error(
+      "That DM is shared with another organization, so I won't post there for someone."
+    );
+  }
+  return channel;
 }
 
 export const postMessageTool = createTool({
@@ -94,90 +106,62 @@ Use this only when the person explicitly asks to send something to a different S
 A DM to the person asking goes out directly. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
 
 The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking, which comes from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
-  inputSchema: input({
+  inputSchema: z.strictObject({
     target: targetSchema.describe('Destination outside this conversation.'),
     message: z.string().min(1).max(6000).describe('Markdown message body.'),
   }),
-  outputSchema: output({
-    status: z.enum(['sent', 'not_sent']),
-    destination: z.string(),
-    link: z.string().optional(),
-    reason: z.string().optional(),
-  }),
-  requireApproval: (input, ctx) =>
+  requireApproval: ({ target }, ctx) =>
     !isDmToRequester({
-      ctx: channelContext(ctx?.requestContext),
-      target: input.target,
+      target,
+      userId: channelContext(ctx?.requestContext).userId,
     }),
   beforeApproval: async ({ target }, ctx) => {
+    const { channelId, userId } = channelContext(ctx.requestContext);
     try {
-      await checkDestination({
-        ctx: channelContext(ctx.requestContext),
-        target,
-      });
+      if (!(channelId && userId)) {
+        throw new Error('Sending on behalf needs a person here to approve it.');
+      }
+      await checkDestination({ target, turn: { channelId, userId } });
     } catch (error) {
       return {
         proceed: false,
         output: {
-          status: 'not_sent' as const,
+          status: 'not_sent',
           destination: target.id,
           reason: error instanceof Error ? error.message : String(error),
         },
       };
     }
   },
-  transform: {
-    display: {
-      input: () => ({ summary: null }),
-    },
-  },
+  transform: display(null),
   execute: async ({ target, message }, context) => {
-    const ctx = channelContext(context?.requestContext);
+    const turn = slackTurn(context?.requestContext);
     const text = neutralizeBroadcasts(message);
-    if (isDmToRequester({ ctx, target })) {
-      const dm = await chat().openDM(ctx.userId ?? '');
+    if (isDmToRequester({ target, userId: turn.userId })) {
+      const dm = await chat().openDM(turn.userId);
       await dm.post({ markdown: text });
-      return { status: 'sent' as const, destination: 'your DMs' };
+      return { status: 'sent', destination: 'your DMs' };
     }
-    const { destination, requesterId } = await checkDestination({
-      ctx,
-      target,
-    });
-    const channel = destination.userId
-      ? rawId((await chat().openDM(destination.userId)).channelId)
-      : destination.channel;
-    if (!channel) {
-      throw new Error('That destination has no channel to post in.');
-    }
-    if (destination.userId) {
-      const { channel: dm } = await slack.webClient.conversations.info({
-        channel,
-      });
-      if (!dm) {
-        throw new Error(
-          "I couldn't open a DM with that person, so nothing was sent."
-        );
-      }
-      if (dm.is_ext_shared) {
-        throw new Error(
-          "That DM is shared with another organization, so I won't post there for someone."
-        );
-      }
-    }
+    const destination = await checkDestination({ target, turn });
+    const channel =
+      destination.kind === 'user'
+        ? await dmChannel(destination.userId)
+        : destination.channel;
     await assertWithinLimit({
       kind: 'send',
       requestContext: context?.requestContext,
     });
     const link = await deliver({
       channel,
-      fallbackName: ctx.userName || 'someone',
+      fallbackName: turn.userName || 'someone',
       message: text,
-      requesterId,
-      threadTs: destination.threadTs,
+      requesterId: turn.userId,
+      threadTs:
+        destination.kind === 'thread' ? destination.threadTs : undefined,
     }).catch(async (error: unknown) => {
-      await refundUsage({ kind: 'send', userId: requesterId });
+      await refundUsage({ kind: 'send', userId: turn.userId });
       throw error;
     });
-    return { status: 'sent' as const, destination: destination.label, link };
+    return { status: 'sent', destination: destination.label, link };
   },
 });
