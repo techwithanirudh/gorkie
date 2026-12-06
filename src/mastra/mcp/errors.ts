@@ -18,21 +18,16 @@ const errorBodySchema = z.object({
   messages: z.array(z.string()).optional(),
 });
 
-function upstreamMessage({ line }: { line: string }): {
-  text: string;
-  rpcCode?: number;
-} {
-  const brace = line.indexOf('{');
-  if (brace === -1) {
-    return { text: line };
-  }
-  let json: unknown;
+function upstreamMessage(line: string): { text: string; rpcCode?: number } {
+  let body: z.infer<typeof errorBodySchema> | undefined;
   try {
-    json = JSON.parse(line.slice(brace));
+    // Without a brace this parses the last character, which never matches.
+    body = errorBodySchema.safeParse(
+      JSON.parse(line.slice(line.indexOf('{')))
+    ).data;
   } catch {
-    return { text: line };
+    // Not JSON: the line itself is the message.
   }
-  const body = errorBodySchema.safeParse(json).data;
   if (!body) {
     return { text: line };
   }
@@ -109,7 +104,7 @@ export async function describeMCPError({
     .replace(/^(?:\w*Error: )+/, '')
     .replace('Error POSTing to endpoint: ', '')
     .trim();
-  const { text, rpcCode } = upstreamMessage({ line });
+  const { text, rpcCode } = upstreamMessage(line);
   const clean = (
     server.token ? text.split(server.token).join('[redacted]') : text
   )
