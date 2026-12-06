@@ -7,6 +7,43 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-07
+
+- [x] [Simplification] Simplification pass, Phase 1 (behaviour-preserving),
+  branch `refactor/simplify`. Baseline at `e74a228`: 223 files, 15,925 LOC,
+  1,602 branches in `src/`. After: 166 files, 15,303 LOC, 1,510 branches, no
+  `any`, 3 `as` casts. Tool ids, input schemas, tool descriptions,
+  Slack-visible strings, prompts and the DB schema are unchanged.
+  - Step 0: strict tsconfig, the new Biome rules at warn, the `display()` tool
+    helper, and `ysws-sync.test.ts` deleted (the repo keeps no tests).
+  - Four disjoint slices, merged: typed unions in place of optional-field bags
+    (plan phases and steps, answer fences, Slack destinations, canvas cell
+    options), folded modules (scheduled-task tools, reminders processors,
+    the GitHub, App Home, MCP and DB layers, the workspace tool-name map), and
+    one-use helpers inlined.
+  - Integration: `types/index.ts` and `types/tools/index.ts` (barrels) deleted
+    and every importer points at the defining file. Shapes with one consuming
+    module moved into it: `types/command.ts` into `chat/commands/index.ts` and
+    `chat/commands/slash.ts`, `types/feedback.ts` into `chat/feedback.ts`,
+    `types/tools/ysws.ts` into `tools/ysws.ts`, the thread state schema into
+    `chat/state.ts`, the Slack error and raw-text schemas into
+    `lib/slack-error.ts` and `chat/message.ts`, and `types/tools/common.ts`
+    split between `lib/tools.ts`, `chat/status/index.ts` and `db/index.ts`
+    (its `MediaPart` was unused; `processors/tool-media.ts` has its own).
+    `types/tools/schema.ts` had no callers left and was deleted. Shapes used
+    by two or more modules stay in `types/`.
+  - Unread config keys deleted from `config.ts`: `emoji`, `exa`, `userMCP`,
+    `optIn`, `database`, and `activity.channelLookupMs`, `maxPhases`,
+    `maxTools`, `taskPollMs`. Their values already lived inline at the call
+    sites; `MAINTAINING.md` now points there.
+  - The Step 0 Biome rules are errors now, and tsconfig sets
+    `noPropertyAccessFromIndexSignature`. Biome's `useLiteralKeys` is off
+    because it demands the dot access that flag forbids. Library-typed records
+    (Mastra processor state and chunk metadata, Chat SDK modal values and
+    `fetchMetadata`, `process.env`) use bracket access.
+  - Not done in Phase 1: everything that changes behaviour. Those cuts are
+    listed under Simplification in `TODO.md` for a decision.
+
 ## 2026-11-30
 
 Open items closed in the 2026-11-30 triage. Each says what the current code shows: either the code the item describes is gone, or the work is already in place.

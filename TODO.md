@@ -63,6 +63,30 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 ## Simplification
 
+- [ ] Simplification pass, Phase 2 (each item changes visible behaviour, so
+  none starts without an explicit decision). Sizes are estimates from the
+  pass's plan:
+  - Replace the plan, answer and footer pipeline with the channels built-in
+    `toolDisplay: 'grouped'` and drop most of the Mastra patch (about -1,100,
+    plus about -400 of patch). Recommended against: it loses `spec` cards, the
+    12k answer split, `status_update` phases and the footer placement.
+  - Fold `get_permalink`, `get_channel_info` and `list_threads` into
+    `call_slack_api` as allowlisted methods (about -170). Tool names change, so
+    the prompts change too.
+  - Drop post-turn following of background jobs and subagents in the plan
+    (`follow-task.ts`, `followJobs`, `followDelegations`, about -200). The plan
+    would end at "Running in the background" or "Handed off"; results still
+    post.
+  - Drop resumable downloads in `get_slack_file` (`.part`/`.next`/`.merge`,
+    Range, HEAD fallback, about -70).
+  - Drop the thumbs-down comment modal and keep the thumbs (about -50).
+  - Drop the App Home Usage and Scheduled Tasks sections (about -140).
+    Recommended against.
+  - Product calls: remove the agentmail tools (about -300), canvas table
+    editing (`table.ts`, `html.ts`, about -410), or user MCP servers (App Home
+    MCP, `mcp/user-servers`, `mcp-status`, the `mcps` queries, about -930; the
+    DB table would stay).
+
 - [x] Patch markers checked on every install and in CI: `postinstall` runs `bun scripts/verify-mastra-patch.ts` (Bun applies `patchedDependencies` itself during install, before root lifecycle scripts), and `.github/workflows/ci.yml` has a `Mastra patch` job. The `.mastra/output` package.json that `mastra build` writes has only a `start` script, so the postbuild `bun install` there does not inherit the hook.
 - [x] Startup self-check, `lib/self-check.ts`, called from `index.ts` right after `setChat`, inside the `channels.initialize` callback (so never at build time). Runs in parallel: Slack `auth.test`, `select 1` through the drizzle client, a 5 s `HEAD` on `LANGFUSE_BASE_URL` (fails only on 5xx or no response), and `Template.exists` from the `e2b` SDK on the name part of `sandbox.template` (the alias endpoint takes no build tag, so the tag itself is not checked). One log line per check; Slack or Postgres failing throws into the existing `[agent] initialization failed` exit.
 - [x] Core patch trimmed from 766 to 355 lines and the deployer patch deleted. Removed: the `isWorkflowRunCanceled` registration check (one extra status read per step now), the `gorkieDelegation` tag on sub-agent `data-*` chunks, and both `.cjs` halves. CJS proof: `@mastra/core` exports only `import`/`require` conditions; every other `@mastra/*` package in `node_modules` that requires core also exposes `import`; nothing in `src`, `scripts` or `.mastra/output` calls `require` on core; and importing core, memory, pg, e2b, langfuse, observability, loggers, mcp, duckdb and deployer/server under Bun leaves zero core `.cjs` files in `require.cache` (a `require` control loaded 70). Regenerated with `diff -u` against the pristine files in `~/.bun/install/cache/@mastra/core@1.86.0@@@1`, after confirming the old ESM hunks reproduced `node_modules` byte for byte. `verify-mastra-patch.ts` now checks only the ESM run-registry file, without the A and G markers or the deployer check. `.env.example` says why `HOST` must stay on loopback. `progress.ts` no longer reads the tag on `data-code-mode-activity`, so a sub-agent's code-mode actions land on the current phase. The rest of the `gorkieDelegation` reading stays, because `processors/delegated-tools.ts` sets the same tag on rewritten sub-agent tool chunks and does not depend on the patch.
@@ -442,8 +466,9 @@ Round 2 cleanup (2026-11-30):
 Group B, low-risk cuts. Typecheck, biome and `verify-mastra-patch` pass;
 cspell not run (local Node 22.17). Not tested live.
 
-- [ ] Kept on purpose: `types/tools/schema.ts` `input()`/`output()` and every
-  call site, because the wrappers are preferred for readability. Not changed.
+- [x] `types/tools/schema.ts` `input()`/`output()`: the simplification pass
+  replaced the call sites with `z.strictObject` (identical, both wrappers were
+  `z.strictObject(shape)`), and the file was deleted once nothing imported it.
 - [ ] Skipped: `workspace/index.ts` skills path and `build-template.ts`
   `fileContextPath` via `env.PROJECT_ROOT`. The Mastra CLI does not set
   `PROJECT_ROOT` (only `MASTRA_PROJECT_ROOT`, `mastra/dist/index.js:4880` and
