@@ -399,7 +399,7 @@ export const yswsLookupTool = createTool({
       .boolean()
       .optional()
       .describe(
-        'Return the items worth the most dollars per hour across every shop, for "best rate" questions.'
+        'Order items by dollars per hour, best first, for "best rate" or "cheapest" questions. With item it ranks the matching items; without, every item whose shop states a rate.'
       ),
   }),
   outputSchema: output({
@@ -566,12 +566,14 @@ export const yswsLookupTool = createTool({
     };
     const picked = shops.flatMap(({ program: slug, source, items: list }) =>
       list
+        // bestValue only orders the results; an item still filters them,
+        // or "cheapest monitor" came back as the overall best-rate list.
         .filter((entry) =>
-          bestValue
-            ? usdPerHour(entry) !== undefined
-            : alternatives.some((query) =>
+          alternatives.length > 0
+            ? alternatives.some((query) =>
                 matches({ query, text: `${entry.name} ${entry.description}` })
               )
+            : bestValue && usdPerHour(entry) !== undefined
         )
         .map((entry) => ({ slug, source, entry }))
     );

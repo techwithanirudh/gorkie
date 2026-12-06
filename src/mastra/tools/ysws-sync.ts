@@ -258,8 +258,8 @@ export function createSync<T>({
 
   /**
    * Makes the data usable: restores the saved copy, starts the background
-   * timer, and waits for a first sync (at most `maxWaitMs`) only when there
-   * is no data at all. Stale data is served at once while a sync refreshes it.
+   * timer, and when the data is older than one interval waits for a sync (at
+   * most `maxWaitMs`). A failed or slow sync still serves the saved copy.
    */
   async function ready({ maxWaitMs }: { maxWaitMs: number }) {
     restored ??= restore();
@@ -270,11 +270,10 @@ export function createSync<T>({
       }, intervalMs);
       timer.unref();
     }
-    const empty = [...states.values()].every(({ items }) => items.length === 0);
-    if (empty) {
+    // Old data (after a restart, or a missed timer) waits for a fresh sync
+    // too, instead of answering from a copy that may be a day old.
+    if (Date.now() - lastSync > intervalMs) {
       await Promise.race([sync(), sleep(maxWaitMs)]);
-    } else if (Date.now() - lastSync > intervalMs) {
-      sync().catch(() => undefined);
     }
   }
 
