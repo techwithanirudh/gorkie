@@ -1,6 +1,5 @@
 import Exa from 'exa-js';
 import { env } from '@/env';
-import { exa as config } from '../config';
 
 export const exa = new Exa(env.EXA_API_KEY);
 
@@ -13,15 +12,13 @@ export function withExaTimeout<T>({
   request: Promise<T>;
   signal?: AbortSignal;
 }): Promise<T> {
-  const timeout = AbortSignal.timeout(config.timeoutMs);
+  const timeout = AbortSignal.timeout(30_000);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const stopped = new Promise<never>((_, reject) => {
     const fail = () =>
       reject(
         timeout.aborted
-          ? new Error(
-              `Exa did not answer within ${config.timeoutMs / 1000} seconds.`
-            )
+          ? new Error('Exa did not answer within 30 seconds.')
           : stop.reason
       );
     if (stop.aborted) {

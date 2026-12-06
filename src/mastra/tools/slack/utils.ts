@@ -1,12 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
+import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
-import { activity as activityConfig } from '../../config';
 import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
-import type { ChannelContext } from '../../types';
 import type { Target } from '../../types/target';
 
 const notReadable =
@@ -21,14 +20,10 @@ export async function assertReadableChannel({
 }) {
   const id = chatChannelId(channelId);
   const metadata = await chat().channel(id).fetchMetadata();
-  if (currentThreadId && id === chatChannelId(currentThreadId)) {
+  const current = currentThreadId && id === chatChannelId(currentThreadId);
+  if (current || metadata.channelVisibility === 'workspace') {
     return metadata;
   }
-
-  if (metadata.channelVisibility === 'workspace') {
-    return metadata;
-  }
-
   throw new Error(notReadable);
 }
 
@@ -83,25 +78,48 @@ export async function readableSlackFile({
   );
 }
 
-export function slackDestination(target: Target): {
-  channel?: string;
-  label: string;
-  threadTs?: string;
-  userId?: string;
-} {
+// A remote file's url_private can be any host, and must never get a Slack token.
+export function slackFileUrl({
+  file,
+  missing,
+}: {
+  file: { url_private?: string; url_private_download?: string } | undefined;
+  missing: string;
+}): string {
+  const url = file?.url_private_download ?? file?.url_private;
+  if (!url) {
+    throw new Error(missing);
+  }
+  const { hostname, protocol } = new URL(url);
+  if (
+    protocol !== 'https:' ||
+    !(hostname === 'slack.com' || hostname.endsWith('.slack.com'))
+  ) {
+    throw new Error('That file is hosted outside Slack, so it cannot be read.');
+  }
+  return url;
+}
+
+export type SlackDestination =
+  | { kind: 'user'; userId: string; label: string }
+  | { kind: 'channel'; channel: string; label: string }
+  | { kind: 'thread'; channel: string; threadTs: string; label: string };
+
+export function slackDestination(target: Target): SlackDestination {
   if (target.type === 'user') {
     const userId = rawId(target.id);
-    return { userId, label: `a DM to <@${userId}>` };
+    return { kind: 'user', userId, label: `a DM to <@${userId}>` };
   }
   if (target.type === 'channel') {
     const channel = rawId(target.id);
-    return { channel, label: `<#${channel}>` };
+    return { kind: 'channel', channel, label: `<#${channel}>` };
   }
   const { channel, threadTs, ts } = parseSlackId(target.id);
   if (!(channel && ts)) {
     throw new Error(`${target.id} is not a Slack thread id.`);
   }
   return {
+    kind: 'thread',
     channel,
     threadTs: threadTs ?? ts,
     label: `a thread in <#${channel}>`,
@@ -116,41 +134,20 @@ export function safeFilename({
   fallback: string;
 }): string {
   const sanitized = name.replace(/[^\w.-]+/g, '_');
-  return sanitized === '' || sanitized === '.' || sanitized === '..'
-    ? fallback
-    : sanitized;
+  return ['', '.', '..'].includes(sanitized) ? fallback : sanitized;
 }
 
-export function assertCanPostTo({
-  target,
-  ctx,
-}: {
-  target: Target;
-  ctx: ChannelContext;
-}): void {
-  if (target.type === 'user') {
-    if (!ctx.userId || rawId(target.id) !== rawId(ctx.userId)) {
-      throw new Error(
-        'gorkie can only DM the person currently asking, not a third party on their behalf. Ask that person to message gorkie directly instead.'
-      );
-    }
-    return;
-  }
-
-  if (!ctx.channelId) {
-    throw new Error('No current Slack channel to compare against.');
-  }
-
-  const destination =
-    target.type === 'thread' ? parseSlackId(target.id).channel : target.id;
-  if (!destination) {
-    throw new Error(`${target.id} is not a Slack thread id.`);
-  }
-  if (rawId(destination) !== rawId(ctx.channelId)) {
-    throw new Error(
-      'gorkie can only post into the channel this conversation is already in, not another channel. Ask someone in that channel to post there instead.'
-    );
-  }
+// Counts the bytes that pass through, for a truncation check after the copy.
+export function countBytes(signal?: AbortSignal) {
+  const counter = { bytes: 0 };
+  const stream = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      signal?.throwIfAborted();
+      counter.bytes += chunk.byteLength;
+      controller.enqueue(chunk);
+    },
+  });
+  return { counter, stream };
 }
 
 const joinedChannels = new Set<string>();
@@ -191,39 +188,60 @@ export function slackThreadId({
     : threadId;
 }
 
-export function formatMessage(message: Message) {
+export const slackMessageSchema = z.strictObject({
+  id: z.string(),
+  threadId: z.string().optional(),
+  text: z.string(),
+  author: z.strictObject({
+    userId: z.string(),
+    userName: z.string().optional(),
+    fullName: z.string().optional(),
+    isBot: z.union([z.boolean(), z.literal('unknown')]),
+    isMe: z.boolean(),
+  }),
+  dateSent: z.string(),
+  edited: z.boolean(),
+  isMention: z.boolean().optional(),
+  attachments: z.array(
+    z.strictObject({
+      type: z.string(),
+      name: z.string().optional(),
+      mimeType: z.string().optional(),
+      url: z.string().optional(),
+    })
+  ),
+});
+
+export function formatMessage({
+  attachments,
+  author,
+  id,
+  isMention,
+  metadata,
+  text,
+  threadId,
+}: Message): z.infer<typeof slackMessageSchema> {
   return {
-    id: message.id,
-    threadId: message.threadId,
-    text: message.text,
+    id,
+    threadId,
+    text,
     author: {
-      userId: message.author.userId,
-      userName: message.author.userName,
-      fullName: message.author.fullName,
-      isBot: message.author.isBot,
-      isMe: message.author.isMe,
+      userId: author.userId,
+      userName: author.userName,
+      fullName: author.fullName,
+      isBot: author.isBot,
+      isMe: author.isMe,
     },
-    dateSent: message.metadata.dateSent.toISOString(),
-    edited: message.metadata.edited,
-    isMention: message.isMention,
-    attachments: message.attachments.map((a) => ({
-      type: a.type,
-      name: a.name,
-      mimeType: a.mimeType,
-      url: a.url,
+    dateSent: metadata.dateSent.toISOString(),
+    edited: metadata.edited,
+    isMention,
+    attachments: attachments.map(({ type, name, mimeType, url }) => ({
+      type,
+      name,
+      mimeType,
+      url,
     })),
   };
-}
-
-// A remote file's url_private can be any host, and must never get a Slack token.
-export function assertSlackFileHost(url: string): void {
-  const { hostname, protocol } = new URL(url);
-  if (
-    protocol !== 'https:' ||
-    !(hostname === 'slack.com' || hostname.endsWith('.slack.com'))
-  ) {
-    throw new Error('That file is hosted outside Slack, so it cannot be read.');
-  }
 }
 
 const channelNames = new Map<string, string>();
@@ -259,8 +277,6 @@ export async function channelLabel(
     .catch((error: unknown): undefined => {
       logger.debug('[activity] could not name a channel', { error, id });
     });
-  return await Promise.race([
-    lookup,
-    delay(activityConfig.channelLookupMs).then(() => undefined),
-  ]);
+  // A slow lookup must not hold up the plan row.
+  return await Promise.race([lookup, delay(1000).then(() => undefined)]);
 }

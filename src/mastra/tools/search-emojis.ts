@@ -1,44 +1,35 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { emoji } from '../config';
 import { logger } from '../lib/logger';
-import { emojiSearchResponseSchema, input, output } from '../types/tools/index';
+import { display } from '../lib/tool';
+
+const searchResponseSchema = z.object({
+  results: z.array(
+    z.looseObject({ name: z.string(), summary: z.string().optional() })
+  ),
+});
 
 export const searchEmojisTool = createTool({
   id: 'search_emojis',
   description:
     'Find this workspace\'s custom emoji by meaning, such as "crying laughing" or "happy cat". Returns names to use in react or as :name: in a message. Use it when a custom emoji would fit and you don\'t already know one.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     query: z.string().min(1).max(300).describe('What the emoji should show.'),
   }),
-  outputSchema: output({
-    emojis: z.array(
-      z.strictObject({ name: z.string(), summary: z.string().optional() })
-    ),
-    note: z.string().optional(),
-  }),
-  transform: {
-    display: {
-      input: ({ input }) => ({
-        summary: `looking for an emoji${input?.query ? `: ${input.query}` : ''}`,
-      }),
-    },
-  },
+  transform: display<{ query?: string }>(
+    (input) => `looking for an emoji${input?.query ? `: ${input.query}` : ''}`
+  ),
   execute: async ({ query }) => {
-    const url = new URL('/v1/search', emoji.searchUrl);
+    const url = new URL('https://emojis.raygen.dev/v1/search');
     url.searchParams.set('q', query);
-    url.searchParams.set('limit', String(emoji.searchResults));
+    url.searchParams.set('limit', '8');
     url.searchParams.set('mode', 'hybrid');
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(emoji.searchTimeoutMs),
-      });
+      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (!response.ok) {
         throw new Error(`Emoji search returned ${response.status}.`);
       }
-      const { results } = emojiSearchResponseSchema.parse(
-        await response.json()
-      );
+      const { results } = searchResponseSchema.parse(await response.json());
       return {
         emojis: results.map(({ name, summary }) => ({
           name: name.replaceAll(':', ''),

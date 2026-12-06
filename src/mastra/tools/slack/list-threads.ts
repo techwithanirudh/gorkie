@@ -4,19 +4,20 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { input, output, slackMessageSchema } from '../../types/tools/index';
+import { display } from '../../lib/tool';
 import {
   assertReadableChannel,
   channelLabel,
   formatMessage,
   joinChannel,
+  slackMessageSchema,
 } from './utils';
 
 export const listThreadsTool = createTool({
   id: 'list_threads',
   description:
     'List recent threads in a Slack channel. The current conversation is always readable; other channels must be public, and public channels are joined automatically. Defaults to the current channel.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     channelId: z
       .string()
       .optional()
@@ -26,7 +27,7 @@ export const listThreadsTool = createTool({
     limit: z.coerce.number().int().min(1).max(100).default(20),
     cursor: z.string().optional(),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     channelId: z.string(),
     threads: z.array(
       z.strictObject({
@@ -38,13 +39,10 @@ export const listThreadsTool = createTool({
     ),
     nextCursor: z.string().optional(),
   }),
-  transform: {
-    display: {
-      input: async ({ input }) => ({
-        summary: `listing threads${await channelLabel(input?.channelId).then((c) => (c ? ` in ${c}` : ''))}${input?.cursor ? ' (next page)' : ''}`,
-      }),
-    },
-  },
+  transform: display<{ channelId?: string; cursor?: string }>(async (input) => {
+    const channel = await channelLabel(input?.channelId);
+    return `listing threads${channel ? ` in ${channel}` : ''}${input?.cursor ? ' (next page)' : ''}`;
+  }),
   execute: async ({ channelId, limit, cursor }, context) => {
     spendSlackCall(context?.requestContext);
     const ctx = channelContext(context?.requestContext);
@@ -52,7 +50,6 @@ export const listThreadsTool = createTool({
     if (!id) {
       throw new Error('No channel to list threads from.');
     }
-
     const chId = chatChannelId(id);
     await assertReadableChannel({
       channelId: chId,

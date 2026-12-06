@@ -4,16 +4,16 @@ import { resolveUserProfile } from '../../chat/names';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { input, output } from '../../types/tools/index';
+import { display } from '../../lib/tool';
 
 export const getUserTool = createTool({
   id: 'get_user',
   description:
     "Look up one Slack user's profile by raw user id, such as U0123ABCD. Returns names, pronouns, timezone, title, status, and custom profile fields, a profile picture URL, plus the email address when it is the person asking. Use search_slack instead when you only know the person's name.",
-  inputSchema: input({
+  inputSchema: z.strictObject({
     userId: z.string().min(1).describe('Slack user id, e.g. U123ABC'),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     userId: z.string(),
     userName: z.string().optional(),
     fullName: z.string().optional(),
@@ -26,20 +26,13 @@ export const getUserTool = createTool({
     email: z.string().optional(),
     avatarUrl: z.string().optional(),
   }),
-  transform: {
-    display: {
-      input: ({ input }) => ({
-        summary: `looking up a user${input?.userId ? ` ${input.userId}` : ''}`,
-      }),
-    },
-  },
+  transform: display<{ userId?: string }>(
+    (input) => `looking up a user${input?.userId ? ` ${input.userId}` : ''}`
+  ),
   execute: async ({ userId }, context) => {
     spendSlackCall(context?.requestContext);
-
     const profile = await resolveUserProfile(userId);
-    const isRequester =
-      rawId(userId) ===
-      rawId(channelContext(context?.requestContext).userId ?? '');
+    const requester = channelContext(context?.requestContext).userId ?? '';
     return {
       userId,
       userName: profile.displayName,
@@ -50,7 +43,7 @@ export const getUserTool = createTool({
       timezone: profile.timezone,
       timezoneLabel: profile.timezoneLabel,
       fields: profile.fields,
-      email: isRequester ? profile.email : undefined,
+      email: rawId(userId) === rawId(requester) ? profile.email : undefined,
       avatarUrl: profile.avatarUrl,
     };
   },

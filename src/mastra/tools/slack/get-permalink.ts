@@ -4,30 +4,27 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { chatChannelId, parseSlackId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { input, output } from '../../types/tools/index';
+import { display } from '../../lib/tool';
 import { assertReadableChannel } from './utils';
 
 export const getPermalinkTool = createTool({
   id: 'get_permalink',
   description:
     'Resolve one Slack message or thread identifier to its permanent URL. Pass a full Slack id, or a message timestamp with an optional channel id. The channel defaults to the current channel. Do not use this to search for a message.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     messageId: z.string().min(1),
     channelId: z.string().optional(),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     channelId: z.string(),
     messageTs: z.string(),
     permalink: z.url(),
   }),
-  transform: {
-    display: {
-      input: () => ({ summary: 'getting a message link' }),
-    },
-  },
+  transform: display('getting a message link'),
   execute: async ({ messageId, channelId }, context) => {
+    const ctx = channelContext(context?.requestContext);
     const { channel, ts } = parseSlackId(messageId, {
-      channel: channelId ?? channelContext(context?.requestContext).channelId,
+      channel: channelId ?? ctx.channelId,
     });
     if (!channel) {
       throw new Error('Pass channelId or run inside the message channel.');
@@ -37,21 +34,17 @@ export const getPermalinkTool = createTool({
     }
     await assertReadableChannel({
       channelId: chatChannelId(channel),
-      currentThreadId: channelContext(context?.requestContext).threadId,
+      currentThreadId: ctx.threadId,
     });
     spendSlackCall(context?.requestContext);
 
-    const response = await slack.webClient.chat.getPermalink({
+    const { permalink } = await slack.webClient.chat.getPermalink({
       channel,
       message_ts: ts,
     });
-    if (!response.permalink) {
+    if (!permalink) {
       throw new Error('Slack did not return a permalink for that message.');
     }
-    return {
-      channelId: chatChannelId(channel),
-      messageTs: ts,
-      permalink: response.permalink,
-    };
+    return { channelId: chatChannelId(channel), messageTs: ts, permalink };
   },
 });

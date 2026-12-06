@@ -1,43 +1,27 @@
 import { fetchSlackFile } from '@chat-adapter/slack/api';
+import type { CanvasesEditArguments } from '@slack/web-api';
+import { z } from 'zod';
 import { env } from '@/env';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
-import {
-  assertSlackFileHost,
-  fileChannels,
-  readableSlackFile,
-} from '../slack/utils';
+import { slackError } from '../../lib/slack-error';
+import { fileChannels, readableSlackFile, slackFileUrl } from '../slack/utils';
 
-export function assertCanManageChannel({
-  channelId,
-  ctx,
-}: {
-  channelId: string;
-  ctx: ReturnType<typeof channelContext>;
-}): void {
-  if (!ctx.channelId) {
-    throw new Error('No current Slack channel to compare against.');
-  }
-  if (rawId(channelId) !== rawId(ctx.channelId)) {
-    throw new Error(
-      'Can only manage canvases for the current channel, not other channels.'
-    );
-  }
-}
+export const canvasIdSchema = z
+  .string()
+  .regex(
+    /^F[A-Z0-9]+$/,
+    'Must be a bare Slack file id (e.g. F0123ABCD), not a URL or permalink.'
+  )
+  .describe('Slack canvas id, e.g. F0123ABCD.');
 
-export function canvasReadOnlyMessage(canvasId: string): string {
-  return `Can't edit canvas ${canvasId}: only read access, not write. This canvas's sharing settings need to grant the bot write access (its owner can do this from the canvas's "Manage access" menu in Slack), the canvases:write scope alone isn't enough.`;
-}
-
-export async function canvasWriteNeedsApproval({
-  canvasId,
-  requestContext,
-}: {
-  canvasId: string;
-  requestContext?: Parameters<typeof channelContext>[0];
-}): Promise<boolean> {
-  const { channelId } = channelContext(requestContext);
+// A write needs approval unless the canvas is shared only into this channel.
+export async function canvasWriteNeedsApproval(
+  { canvasId }: { canvasId: string },
+  ctx?: { requestContext?: Record<string, unknown> }
+): Promise<boolean> {
+  const { channelId } = channelContext(ctx?.requestContext);
   const info = await slack.webClient.files
     .info({ file: canvasId })
     .catch(() => undefined);
@@ -49,6 +33,38 @@ export async function canvasWriteNeedsApproval({
   );
 }
 
+// Applies one change. `applied` counts the changes of the same request that
+// already landed, so a failure tells the model not to repeat them.
+export async function editCanvas({
+  applied,
+  canvasId,
+  change,
+}: {
+  applied?: { done: number; total: number };
+  canvasId: string;
+  change: CanvasesEditArguments['changes'][number];
+}): Promise<void> {
+  await slack.webClient.canvases
+    .edit({ canvas_id: canvasId, changes: [change] })
+    .catch((error: unknown) => {
+      const done = applied
+        ? ` Applied ${applied.done} of ${applied.total} changes before that, don't repeat them.`
+        : '';
+      if (slackError(error) === 'restricted_action') {
+        throw new Error(
+          `Can't edit canvas ${canvasId}: only read access, not write. This canvas's sharing settings need to grant the bot write access (its owner can do this from the canvas's "Manage access" menu in Slack), the canvases:write scope alone isn't enough.${done}`,
+          { cause: error }
+        );
+      }
+      if (!applied) {
+        throw error;
+      }
+      throw new Error(`Slack refused change ${applied.done + 1}.${done}`, {
+        cause: error,
+      });
+    });
+}
+
 export async function readCanvasHtml({
   canvasId,
   currentThreadId,
@@ -57,13 +73,10 @@ export async function readCanvasHtml({
   currentThreadId?: string;
 }): Promise<{ html: string; title?: string }> {
   const file = await readableSlackFile({ currentThreadId, fileId: canvasId });
-  const url = file?.url_private_download ?? file?.url_private;
-  if (!url) {
-    throw new Error(
-      `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`
-    );
-  }
-  assertSlackFileHost(url);
+  const url = slackFileUrl({
+    file,
+    missing: `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`,
+  });
   const response = await fetchSlackFile({ token: env.SLACK_BOT_TOKEN, url });
   // Slack renders a mention as <control><a>@U123</a></control>. Copied into
   // an edit as plain "@U123" it shows as text, so it comes back in the
@@ -74,5 +87,5 @@ export async function readCanvasHtml({
       '![]($1)'
     )
     .replaceAll(' class="line"', '');
-  return { html, ...(file?.title ? { title: file.title } : {}) };
+  return { html, title: file?.title || undefined };
 }
