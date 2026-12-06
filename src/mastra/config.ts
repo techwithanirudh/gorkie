@@ -56,15 +56,6 @@ export const agent = {
   turnTimeoutMs: 45 * 60 * 1000,
 };
 
-export const userMCP = {
-  discoveryTimeoutMs: 10_000,
-};
-
-export const exa = {
-  timeoutMs: 30_000,
-  livecrawlTimeoutMs: 15_000,
-};
-
 export const gate = {
   maxTokens: { output: 16 },
   contextMessages: 8,
@@ -127,14 +118,6 @@ export const threadReads = {
   maxTranscriptChars: 400_000,
 };
 
-export const emoji = {
-  listTtl: 5 * 60 * 1000,
-  searchUrl: 'https://emojis.raygen.dev',
-  proxyUrl: 'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji',
-  searchResults: 8,
-  searchTimeoutMs: 3000,
-};
-
 export const activity = {
   // Slack refuses the bot past about 50 chat.update calls a minute across
   // every thread, so edits share one limiter at 40 a minute, smoothed.
@@ -143,22 +126,10 @@ export const activity = {
   // The Slack adapter's DEFAULT_STREAM_SEGMENT_MAX_AGE_MS: a native stream
   // older than this is continued in a new message.
   streamSegmentMaxAgeMs: 240_000,
-  maxPhases: 8,
-  maxTools: 32,
-  taskPollMs: 5000,
   // Slack rejects markdown_text past 12,000 characters, so a long answer moves
   // to a new message at the first line break past answerSplitChars.
   answerSplitChars: 10_000,
   maxMarkdownChars: 12_000,
   maxMessageChars: 11_500,
   maxTitleChars: 48,
-  channelLookupMs: 1000,
-};
-
-export const optIn = {
-  refreshMs: 10 * 60 * 1000,
-};
-
-export const database = {
-  connectAttemptTimeoutMs: 2000,
 };

@@ -1062,8 +1062,8 @@ SDK state, in memory. Anyone else gets an opt-in card; accepting
 (`opt_in_accept`, `chat/onboarding.ts`) adds them to the list and invites them
 to the channel.
 
-- The list is rebuilt from `conversations.members` (`config.ts`
-  `optIn.refreshMs`). To revoke someone, remove them from the channel and wait
+- The list is rebuilt from `conversations.members` (`lib/allowed-users.ts`,
+  every 10 minutes). To revoke someone, remove them from the channel and wait
   up to 10 minutes. There is no table to edit.
 - To let someone in by hand, add them to the channel. The join event adds
   them at once.
@@ -1204,8 +1204,8 @@ Slack accepts a body shorter than promised.
 | Service | Used by | Configured at | When down |
 |---|---|---|---|
 | Exa | `search_web`, `fetch_url` | `EXA_API_KEY`, `config.ts` `exa` | Tool error after the timeout |
-| `emojis.raygen.dev` | `search_emojis` | `config.ts` `emoji.searchUrl`, no key | Empty result with a note; logs `[emoji] search failed` |
-| `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `config.ts` `emoji.proxyUrl`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
+| `emojis.raygen.dev` | `search_emojis` | `tools/search-emojis.ts`, no key | Empty result with a note; logs `[emoji] search failed` |
+| `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `tools/upload-emoji.ts`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
 | AgentMail | `agentmail_*` | `AGENTMAIL_API_KEY`, inbox in `config.ts` `agentmail` | Tool errors |
 | Hack Club image model | `generate_image` | `providers.ts` `images` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
 
@@ -1277,8 +1277,8 @@ called from `registerEvents` after Slack connects.
   (`mcp/user-servers/client.ts` `clients`), rebuilt when that person's server
   list, URL, token or permission changes, and after a restart. The URL is
   checked again at each rebuild.
-- **Discovery** has a 10 s per-server timeout (`config.ts`
-  `userMCP.discoveryTimeoutMs`), so a slow server delays the start of that
+- **Discovery** has a 10 s per-server timeout (`mcp/user-servers/index.ts`
+  `perServerTimeoutMs`), so a slow server delays the start of that
   person's turn by up to that long.
 - **The built-in server** is context7 (`mcp/index.ts`), reachable only from
   Slack code mode.
