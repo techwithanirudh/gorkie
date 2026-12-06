@@ -5,7 +5,7 @@ import { submitFeedbackTool } from './feedback';
 import { fetchUrlTool } from './fetch-url';
 import { generateImageTool } from './generate-image';
 import { killSandboxTool } from './kill-sandbox';
-import { scheduledTaskTools } from './scheduled-tasks';
+import { scheduledTaskTools } from './scheduled-tasks/tools';
 import { searchEmojisTool } from './search-emojis';
 import { searchWebTool } from './search-web';
 import { skipTool } from './skip';

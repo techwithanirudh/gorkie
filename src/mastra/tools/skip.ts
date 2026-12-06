@@ -1,6 +1,7 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
+import { display } from '../lib/tool';
 
 export const skipTool = createTool({
   id: 'skip',
@@ -12,12 +13,7 @@ export const skipTool = createTool({
       .optional()
       .describe('Why this message does not need a reply.'),
   }),
-  outputSchema: z.strictObject({ skipped: z.boolean() }),
-  transform: {
-    display: {
-      input: () => ({ summary: null }),
-    },
-  },
+  transform: display(null),
   execute: ({ reason }, context) => {
     logger.info('[orchestrator] skipped turn', {
       reason,
