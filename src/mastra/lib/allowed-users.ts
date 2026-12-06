@@ -1,7 +1,6 @@
 import { env } from '@/env';
 import { slack } from '../chat/client';
 import { chat } from '../chat/instance';
-import { optIn } from '../config';
 import { membersPageSchema } from '../types/channel';
 import { rawId } from './ids';
 import { logger } from './logger';
@@ -91,5 +90,5 @@ export async function buildAllowlist(): Promise<void> {
         error,
       });
     });
-  }, optIn.refreshMs).unref();
+  }, 10 * 60_000).unref();
 }
