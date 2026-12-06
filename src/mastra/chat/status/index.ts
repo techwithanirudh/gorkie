@@ -8,7 +8,10 @@ import type { ToolPayloadTransformFunction } from '@mastra/core/tools';
 import { z } from 'zod';
 import { activity as config } from '../../config';
 import { activitySchema, subagentToolNames } from '../../types/progress';
-import { functionSchema } from '../../types/tools/common';
+
+function functionSchema<T>() {
+  return z.custom<T>((value) => typeof value === 'function');
+}
 
 // The running turn per Slack thread. Slack clears an assistant status whenever
 // a message lands in the thread, so the handlers re-apply the latest one. The

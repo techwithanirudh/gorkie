@@ -1,5 +1,4 @@
 import type { Message, Thread } from 'chat';
-import type { CommandHandler, SharedCommand } from '../../types';
 import { rawText, withoutLeadingMentions } from '../message';
 import { ban, bans, unban } from '../moderation';
 import { notify } from '../notify';
@@ -8,6 +7,18 @@ import { connections } from './connections';
 import { help } from './help';
 import { limits } from './limits';
 import { stop } from './stop';
+
+export type CommandHandler = (options: {
+  message: Message;
+  thread: Thread;
+}) => Promise<void>;
+
+export type SharedCommand = (options: {
+  args: string;
+  isDM: boolean;
+  prefix: string;
+  userId: string;
+}) => Promise<string>;
 
 export const threadCommands: Record<string, CommandHandler> = {
   compact,

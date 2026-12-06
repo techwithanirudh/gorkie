@@ -1,8 +1,18 @@
 import type { Thread } from 'chat';
 import { LRUCache } from 'lru-cache';
+import { z } from 'zod';
 import { logger } from '../lib/logger';
-import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
+
+const threadStateSchema = z.looseObject({
+  // toolCallId to the Slack user whose turn asked for the approval.
+  approvalRequesters: z.record(z.string(), z.string()).optional(),
+  dropMessagesBefore: z.number().optional(),
+  lastSeenMessage: z.string().optional(),
+  respondOnThreadMessages: z.boolean().optional(),
+});
+
+type ThreadState = z.infer<typeof threadStateSchema>;
 
 // Mastra's threadState domain, because Chat SDK's thread.state is an in-process
 // Map under channels' MastraStateAdapter and a restart empties it. The domain's

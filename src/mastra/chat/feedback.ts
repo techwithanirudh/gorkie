@@ -3,10 +3,15 @@ import type { ActionEvent, ModalCloseEvent, ModalSubmitEvent } from 'chat';
 import { Modal, TextInput } from 'chat';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
-import { feedbackMetadataSchema } from '../types';
 import type { TurnFooter } from '../types/thread';
 import { slack } from './client';
 import { getMastra } from './instance';
+
+const feedbackMetadataSchema = z.object({
+  messageId: z.string().optional(),
+  threadId: z.string(),
+  traceId: z.string().optional(),
+});
 
 export const feedbackIds = {
   action: 'message_feedback',

@@ -8,7 +8,7 @@ import { formatBytes } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { display } from '../../lib/tool';
 import { sh } from '../../lib/utils';
-import { commandExitSchema } from '../../types';
+import { commandExitSchema } from '../../types/sandbox';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { downloadEmoji } from './emoji';
 import {

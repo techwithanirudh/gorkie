@@ -8,7 +8,7 @@ import { channelContext } from './lib/context';
 import { rawId } from './lib/ids';
 import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
-import { slackUserIdSchema } from './types';
+import { slackUserIdSchema } from './types/user';
 
 // Only `null` skips a fire; `undefined` fires it with the row's defaults.
 export async function prepareScheduledFire({

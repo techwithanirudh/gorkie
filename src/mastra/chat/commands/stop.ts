@@ -2,12 +2,12 @@ import type { AgentSessionStoppedEvent } from 'chat';
 import { agent as agentConfig } from '../../config';
 import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
-import type { CommandHandler } from '../../types';
 import { killJobs } from '../../workspace/jobs';
 import { getMastra } from '../instance';
 import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
 import { closeActivity, liveRuns } from '../status';
+import type { CommandHandler } from './index';
 
 export async function wasStoppedByUser({
   since,

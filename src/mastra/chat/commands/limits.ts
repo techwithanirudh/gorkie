@@ -1,5 +1,5 @@
 import { limitResetNote, usage, usageLine } from '../../lib/limits';
-import type { SharedCommand } from '../../types';
+import type { SharedCommand } from './index';
 
 export const limits: SharedCommand = async ({ userId }) =>
   [

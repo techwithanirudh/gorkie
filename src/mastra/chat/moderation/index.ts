@@ -12,11 +12,11 @@ import {
 } from '../../db/queries/moderation';
 import { chatChannelId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
-import type { SharedCommand } from '../../types/command';
 import type { ModerationEvent } from '../../types/moderation';
 import { slackUserIdSchema } from '../../types/user';
 import { publishHome } from '../app-home/view';
 import { slack } from '../client';
+import type { SharedCommand } from '../commands';
 import { chat } from '../instance';
 import { notify } from '../notify';
 import {

@@ -3,7 +3,7 @@ import { env } from '@/env';
 import { send as config } from '../config';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
-import { membersPageSchema } from '../types';
+import { membersPageSchema } from '../types/channel';
 import { slack } from './client';
 import { chat } from './instance';
 import { moderationIds } from './moderation/cards';

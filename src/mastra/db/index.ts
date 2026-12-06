@@ -5,9 +5,9 @@ import { PostgresStore } from '@mastra/pg';
 import { and, eq, isNotNull, notLike } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { z } from 'zod';
 import { env } from '@/env';
 import { encryptSecret } from '../lib/crypto';
-import { viewedImage } from '../types/tools/common';
 import { mcpServers } from './schema';
 
 // Node gives each resolved address 250 ms before trying the next, and Neon's
@@ -18,6 +18,11 @@ setDefaultAutoSelectFamilyAttemptTimeout(2000);
 export const postgresStore = new PostgresStore({
   id: 'main-storage',
   connectionString: env.DATABASE_URL,
+});
+
+const viewedImage = z.object({
+  path: z.string(),
+  mediaType: z.string(),
 });
 
 // A rejected or aborted call also lands in state `result`, without those fields

@@ -1,6 +1,6 @@
-import type { SharedCommand } from '../../types';
 import { moderationUsage } from '../moderation';
 import { isModerator } from '../moderation/gate';
+import type { SharedCommand } from './index';
 
 const list = (items: [string, string][]) =>
   items.map(([command, text]) => `• \`${command}\` ${text}`);

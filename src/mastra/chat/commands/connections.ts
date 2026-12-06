@@ -1,7 +1,7 @@
 import { listMCPServers } from '../../db/queries/mcps';
 import { githubAccess } from '../../lib/github';
 import { logger } from '../../lib/logger';
-import type { SharedCommand } from '../../types';
+import type { SharedCommand } from './index';
 
 export const connections: SharedCommand = async ({ isDM, userId }) => {
   const items = ['• context7 (built in)'];

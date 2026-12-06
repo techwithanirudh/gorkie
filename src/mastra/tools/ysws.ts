@@ -4,21 +4,110 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { logger } from '../lib/logger';
 import { display } from '../lib/tool';
-import {
-  forgeItemSchema,
-  githubEntrySchema,
-  phantomProductSchema,
-  taiyakiItemSchema,
-  torqueItemSchema,
-  type YswsEvent,
-  type YswsItem,
-  type YswsVerifiedProgram,
-  yswsEventSchema,
-  yswsVerifiedProgramSchema,
-  yswsVerifiedSchema,
-} from '../types/tools/ysws';
 import { skillsPath } from '../workspace';
 import { fetchWithRetry, SourceSync, validItems } from './ysws-sync';
+
+const yswsEventSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  url: z.string().nullish(),
+  status: z.string(),
+  startDate: z.string().nullish(),
+  endDate: z.string().nullish(),
+  description: z.string().nullish(),
+  slackChannel: z.string().nullish(),
+  slackUrl: z.string().nullish(),
+});
+
+// Hand-verified program facts (workspace/skills/ysws/references/programs.json).
+// The events API misses open programs and keeps ended ones as ongoing, so
+// these override its status and dates.
+const yswsVerifiedProgramSchema = z.object({
+  name: z.string(),
+  apiSlug: z.string().nullish(),
+  status: z.enum([
+    'open',
+    'clubs-only',
+    'existing-projects-only',
+    'between-rounds',
+    'not-launched',
+    'upcoming',
+    'ended',
+  ]),
+  statusNote: z.string().nullish(),
+  url: z.string().nullish(),
+  channels: z.array(z.string()).nullish(),
+  endDate: z.string().nullish(),
+  deadlines: z.string().nullish(),
+  build: z.string().nullish(),
+  hoursFrom: z.string().nullish(),
+  earn: z.string().nullish(),
+  shop: z.string().nullish(),
+  facts: z.array(z.string()).nullish(),
+});
+
+const yswsVerifiedSchema = z.object({
+  verifiedAt: z.string(),
+  programs: z.array(yswsVerifiedProgramSchema),
+});
+
+type YswsVerifiedProgram = z.infer<typeof yswsVerifiedProgramSchema>;
+
+type YswsEvent = z.infer<typeof yswsEventSchema>;
+
+// Shop readers parse each item on its own (validItems in tools/ysws-sync.ts),
+// so these describe one item, not the whole response.
+const phantomProductSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  available: z.boolean(),
+  priceHours: z.number(),
+  prices: z.record(z.string(), z.object({ priceHours: z.number() })),
+  countries: z.object({
+    blocked: z.array(z.string()),
+    allowed: z.array(z.string()),
+  }),
+  requiresEligibility: z.boolean(),
+});
+
+const taiyakiItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  cost: z.number(),
+  regions: z.array(z.string()),
+  isActive: z.boolean(),
+  isDraft: z.boolean(),
+});
+
+const githubEntrySchema = z.object({ name: z.string() });
+
+const torqueItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  price: z.number(),
+});
+
+// Forge renders its shop server-side and embeds the page props as JSON.
+const forgeItemSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  coin_cost: z.number(),
+});
+
+// Priced in hours (with per-region prices where the shop has them), or in a
+// shop's own currency. Keyed by field rather than a tag, so items saved by an
+// earlier version of the sync still parse.
+type YswsItem = {
+  allowedIn: string[];
+  blockedIn: string[];
+  description: string;
+  name: string;
+  usdPerHour?: number;
+  verifiedOnly?: boolean;
+} & (
+  | { hours: number; regionalHours?: Record<string, number> }
+  | { price: { amount: number; unit: string } }
+);
 
 const fetchJson = async (url: string): Promise<unknown> =>
   (await fetchWithRetry(url)).json();

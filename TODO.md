@@ -162,7 +162,7 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   lists every public shop item of an open program with hours; `search_slack`
   for the item name; never "nothing has X"; dates and rates only from a cited
   page or the newest Slack message; "grant" read as something earned.
-- [x] `ysws_lookup` tool (`tools/ysws.ts`, types in `types/tools/ysws.ts`),
+- [x] `ysws_lookup` tool (`tools/ysws.ts`, its schemas alongside),
   on the orchestrator, research and explore agents. One call returns the
   open and upcoming programs from the events API, matching items from every
   public shop of an open program, `noShopData` (open programs it cannot see
