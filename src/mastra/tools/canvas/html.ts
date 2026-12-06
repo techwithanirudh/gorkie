@@ -3,7 +3,17 @@ import type { Element, ElementContent, RootContent, Text } from 'hast';
 import { fromHtml } from 'hast-util-from-html';
 import { defaultHandlers, type Options, toMdast } from 'hast-util-to-mdast';
 import type { Root } from 'mdast';
-import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
+
+export interface CanvasTableBlock {
+  header: string[];
+  rows: string[][];
+  type: 'table';
+}
+
+export type CanvasBlock =
+  | { level: 1 | 2 | 3; markdown: string; text: string; type: 'heading' }
+  | { markdown: string; type: 'markdown' }
+  | CanvasTableBlock;
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };
 const mention = /(!\[\]\([@#][A-Z0-9]+\))/;

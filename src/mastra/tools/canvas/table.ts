@@ -1,23 +1,41 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { slackError } from '../../lib/slack-error';
+import { display } from '../../lib/tool';
 import {
+  blocksToMarkdown,
   type CanvasBlock,
   type CanvasTableBlock,
-  canvasIdSchema,
-  type TableMatch,
-  tableMatchSchema,
-} from '../../types/tools/canvas';
-import { input, output } from '../../types/tools/index';
-import { blocksToMarkdown, canvasHtmlToBlocks, tableBlocks } from './html';
+  canvasHtmlToBlocks,
+  tableBlocks,
+} from './html';
 import {
-  canvasReadOnlyMessage,
+  canvasIdSchema,
   canvasWriteNeedsApproval,
+  editCanvas,
   readCanvasHtml,
 } from './utils';
+
+const tableMatchSchema = z.discriminatedUnion('by', [
+  z.object({
+    by: z.literal('index'),
+    index: z.number().int().min(0).describe('Zero-based table position.'),
+  }),
+  z.object({
+    by: z.literal('section'),
+    header: z
+      .string()
+      .min(1)
+      .describe('Text of the heading the table sits under.'),
+  }),
+  z.object({
+    by: z.literal('firstCell'),
+    text: z.string().min(1).describe('Text of the first data cell.'),
+  }),
+]);
+
+type TableMatch = z.infer<typeof tableMatchSchema>;
 
 function headingAbove({
   blocks,
@@ -79,25 +97,6 @@ function findTable({
   return target;
 }
 
-function patchTable({
-  table,
-  header = table.header,
-  rows = table.rows,
-}: {
-  table: CanvasTableBlock;
-  header?: string[];
-  rows?: string[][];
-}): CanvasTableBlock {
-  for (const [index, row] of rows.entries()) {
-    if (row.length !== header.length) {
-      throw new Error(
-        `Row ${index} has ${row.length} cells but the table has ${header.length} columns. Every row needs one cell per column.`
-      );
-    }
-  }
-  return { header, rows, type: 'table' };
-}
-
 async function assertTableWritten({
   canvasId,
   expected,
@@ -132,42 +131,29 @@ export const updateCanvasTableTool = createTool({
   id: 'update_canvas_table',
   description:
     'Rewrite one existing table in a Slack canvas: add, remove or reorder rows, or change the header. Slack\'s section ids inside a table address single cells, so edit_canvas can change one cell but cannot add or drop a row. This reads the canvas, swaps the table, writes the whole canvas back in one replace, then reads it again to check. The replace gives every block a new id, so comments anchored in the canvas do not survive; for a single cell, edit_canvas on that cell\'s id is lighter. Match by section heading, then firstCell, then index. Mentions stay in ![](@U123) form and emoji as :name:. Separate lines or bullets inside one cell read and write as one string joined by <br>, such as "- a<br>- b". Canvas markdown always writes the first row as a header, so a table that had no header row gets its first row styled as one; tell the person. It refuses, naming the element, when the canvas holds something it cannot write back (images other than emoji, checklists, other embeds).',
-  inputSchema: input({
-    canvasId: canvasIdSchema,
-    match: tableMatchSchema,
-    header: z
-      .array(z.string())
-      .min(1)
-      .optional()
-      .describe('New header cells. Omit to keep the existing header.'),
-    rows: z
-      .array(z.array(z.string()))
-      .optional()
-      .describe('New data rows. Omit to keep the existing rows.'),
-    dryRun: z
-      .boolean()
-      .default(false)
-      .describe('Return the markdown it would write without writing it.'),
-  }).refine(({ header, rows }) => header || rows, {
-    message: 'Provide header, rows, or both.',
-  }),
-  outputSchema: output({
-    canvasId: z.string(),
-    tableIndex: z.number().int(),
-    header: z.array(z.string()),
-    rowCount: z.number().int(),
-    markdown: z.string().optional(),
-  }),
-  requireApproval: ({ canvasId }, ctx) =>
-    canvasWriteNeedsApproval({
-      canvasId,
-      requestContext: ctx?.requestContext,
+  inputSchema: z
+    .strictObject({
+      canvasId: canvasIdSchema,
+      match: tableMatchSchema,
+      header: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe('New header cells. Omit to keep the existing header.'),
+      rows: z
+        .array(z.array(z.string()))
+        .optional()
+        .describe('New data rows. Omit to keep the existing rows.'),
+      dryRun: z
+        .boolean()
+        .default(false)
+        .describe('Return the markdown it would write without writing it.'),
+    })
+    .refine(({ header, rows }) => header || rows, {
+      message: 'Provide header, rows, or both.',
     }),
-  transform: {
-    display: {
-      input: () => ({ summary: 'updating a canvas table' }),
-    },
-  },
+  requireApproval: canvasWriteNeedsApproval,
+  transform: display('updating a canvas table'),
   execute: async ({ canvasId, match, header, rows, dryRun }, context) => {
     spendSlackCall(context.requestContext);
 
@@ -191,7 +177,18 @@ export const updateCanvasTableTool = createTool({
       tables,
     });
 
-    const next = patchTable({ table: current, header, rows });
+    const next: CanvasTableBlock = {
+      header: header ?? current.header,
+      rows: rows ?? current.rows,
+      type: 'table',
+    };
+    for (const [index, row] of next.rows.entries()) {
+      if (row.length !== next.header.length) {
+        throw new Error(
+          `Row ${index} has ${row.length} cells but the table has ${next.header.length} columns. Every row needs one cell per column.`
+        );
+      }
+    }
     const markdown = blocksToMarkdown(
       blocks.map((block, index) => (index === tableIndex ? next : block))
     );
@@ -206,22 +203,13 @@ export const updateCanvasTableTool = createTool({
       return { ...result, markdown };
     }
 
-    await slack.webClient.canvases
-      .edit({
-        canvas_id: canvasId,
-        changes: [
-          {
-            operation: 'replace',
-            document_content: { type: 'markdown', markdown },
-          },
-        ],
-      })
-      .catch((error: unknown) => {
-        if (slackError(error) === 'restricted_action') {
-          throw new Error(canvasReadOnlyMessage(canvasId), { cause: error });
-        }
-        throw error;
-      });
+    await editCanvas({
+      canvasId,
+      change: {
+        operation: 'replace',
+        document_content: { type: 'markdown', markdown },
+      },
+    });
     await assertTableWritten({
       canvasId,
       currentThreadId: ctx.threadId,
