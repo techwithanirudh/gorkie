@@ -9,7 +9,7 @@ import { getSandbox } from './index';
 
 type JobEnd = 'complete' | 'failed' | 'stopped';
 
-interface Job {
+export interface Job {
   description: string;
   done: Promise<JobEnd>;
   handle: ProcessHandle;

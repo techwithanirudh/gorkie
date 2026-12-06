@@ -5,13 +5,13 @@ import { z } from 'zod';
 import { backgroundTasks, activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
-import type { Job } from '../types/jobs';
 import {
   type ActivityOutcome,
   activityPieceSchema,
   subagentStepPrefix,
 } from '../types/progress';
 import type { TurnFooter } from '../types/thread';
+import type { Job } from '../workspace/jobs';
 import { threadJobs } from '../workspace/jobs';
 import { answerStream } from './answer';
 import { approvalCard } from './approval-card';
