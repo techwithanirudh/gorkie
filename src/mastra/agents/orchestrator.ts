@@ -61,7 +61,7 @@ const orchestrator = new Agent({
       ...instructions(),
       {
         role: 'system' as const,
-        content: await codeModeSystemPrompt({ files: true }),
+        content: await codeModeSystemPrompt('orchestrator'),
       },
     ];
     const { isDM, userId } = channelContext(requestContext);

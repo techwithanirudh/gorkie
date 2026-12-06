@@ -18,7 +18,7 @@ import { yswsLookupTool } from './ysws';
 
 export async function orchestratorTools() {
   return {
-    slack: (await codeMode({ files: true })).tool,
+    slack: (await codeMode('orchestrator')).tool,
     react: slackTools.react,
     search_emojis: searchEmojisTool,
     search_slack: slackTools.search_slack,
@@ -56,7 +56,7 @@ export const deferredTools = {
 
 export async function researchTools() {
   return {
-    slack: (await codeMode({ files: false })).tool,
+    slack: (await codeMode('research')).tool,
     ysws_lookup: yswsLookupTool,
     search_web: searchWebTool,
     fetch_url: fetchUrlTool,

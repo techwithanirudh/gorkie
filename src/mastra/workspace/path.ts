@@ -8,7 +8,3 @@ export function confinePath(inputPath: string): string {
   }
   return resolved;
 }
-
-export function sandboxPath(...parts: string[]): string {
-  return path.join(sandbox.workdir, ...parts);
-}

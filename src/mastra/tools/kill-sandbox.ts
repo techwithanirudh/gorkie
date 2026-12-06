@@ -2,6 +2,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
+import { display } from '../lib/tool';
 import { getSandbox, workspace } from '../workspace';
 import { forgetJobs } from '../workspace/jobs';
 
@@ -15,13 +16,9 @@ export const killSandboxTool = createTool({
       .min(1)
       .describe('What showed the sandbox is unresponsive.'),
   }),
-  outputSchema: z.strictObject({ killed: z.boolean() }),
-  transform: {
-    display: {
-      input: () => ({ summary: 'resetting the sandbox' }),
-    },
-  },
+  transform: display('resetting the sandbox'),
   execute: async ({ reason }, { requestContext }) => {
+    // Not requireSandbox: it waits for the VM to answer, and this one may not.
     const { threadId } = channelContext(requestContext);
     if (!threadId) {
       throw new Error(
@@ -29,9 +26,6 @@ export const killSandboxTool = createTool({
       );
     }
     const sandbox = await getSandbox(requestContext);
-    if (!sandbox) {
-      throw new Error('No sandbox available.');
-    }
     logger.warn('[sandbox] killing on request', { threadId, reason });
     // Both calls go to E2B's API rather than into the VM, so they work when
     // the VM itself has stopped answering. An attached `destroy()` would list
