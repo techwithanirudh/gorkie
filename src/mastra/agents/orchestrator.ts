@@ -38,7 +38,7 @@ import { sandbox } from '../processors/sandbox';
 import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
-import { instructions } from '../prompts';
+import { systemPrompt } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
 import { turnLimitPrompt, turnNearLimitPrompt } from '../prompts/processors';
@@ -55,22 +55,7 @@ const orchestrator = new Agent({
   id: config.id,
   name: 'Orchestrator',
   instructions: async ({ requestContext }) => {
-    const messages = [
-      ...instructions(),
-      {
-        role: 'system' as const,
-        content: await codeModeSystemPrompt('orchestrator'),
-      },
-    ];
     const { isDM, userId } = channelContext(requestContext);
-    const github = await githubPrompt({
-      isDM: isDM === true,
-      requestContext,
-      userId,
-    });
-    if (github) {
-      messages.push({ role: 'system' as const, content: github });
-    }
     const userInstructions = userId
       ? await getInstructions(userId).catch((error: unknown) => {
           logger.debug('[orchestrator] failed to load user instructions', {
@@ -79,18 +64,17 @@ const orchestrator = new Agent({
           });
         })
       : undefined;
-    if (userInstructions) {
-      messages.push({
-        role: 'system' as const,
-        content: `<user_instructions>\n${userInstructions}\n</user_instructions>`,
-      });
-    }
-    // Last, because this changes per thread and would break the prompt cache.
-    const context = contextPrompt(requestContext);
-    if (context) {
-      messages.push({ role: 'system' as const, content: context });
-    }
-    return messages;
+    return [
+      systemPrompt,
+      await codeModeSystemPrompt('orchestrator'),
+      await githubPrompt({ isDM: isDM === true, requestContext, userId }),
+      userInstructions &&
+        `<user_instructions>\n${userInstructions}\n</user_instructions>`,
+      // Last, because this changes per thread and would break the prompt cache.
+      contextPrompt(requestContext),
+    ].flatMap((content) =>
+      content ? [{ role: 'system' as const, content }] : []
+    );
   },
   model: agentModel,
   errorProcessors: defaultErrorProcessors(),
