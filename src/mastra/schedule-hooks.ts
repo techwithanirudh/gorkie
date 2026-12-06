@@ -23,7 +23,8 @@ export async function prepareScheduledFire({
   // are deleted as they fire or they repeat next year on the same date.
   const legacyOneShot =
     Boolean(current.cron) &&
-    (current.metadata?.kind === 'wait' || current.metadata?.kind === 'once');
+    (current.metadata?.['kind'] === 'wait' ||
+      current.metadata?.['kind'] === 'once');
   if (legacyOneShot) {
     await mastra.schedules.delete(schedule.id);
   }

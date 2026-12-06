@@ -21,7 +21,7 @@ function describe({
     count > 0
       ? ` [${count} attachment${count === 1 ? '' : 's'}: ${message.attachments
           .map((file) => {
-            const url = file.url ?? file.fetchMetadata?.url;
+            const url = file.url ?? file.fetchMetadata?.['url'];
             const id = url?.match(/\bF[A-Z0-9]{6,}\b/)?.[0];
             return [file.name ?? file.type, id ?? url]
               .filter(Boolean)

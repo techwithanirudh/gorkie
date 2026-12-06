@@ -61,7 +61,7 @@ async function runTurn({
       name: attachment.name,
       mimeType: attachment.mimeType,
       size: attachment.size,
-      url: attachment.url ?? attachment.fetchMetadata?.url,
+      url: attachment.url ?? attachment.fetchMetadata?.['url'],
     })),
     text: message.text,
   });

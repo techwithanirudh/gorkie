@@ -30,7 +30,7 @@ export const waitTool = createTool({
       previous
         .filter(
           (task) =>
-            task.metadata?.kind === 'wait' && task.lastFireAt !== undefined
+            task.metadata?.['kind'] === 'wait' && task.lastFireAt !== undefined
         )
         .map((task) => schedules.delete(task.id))
     );

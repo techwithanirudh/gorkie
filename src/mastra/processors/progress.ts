@@ -176,7 +176,7 @@ class TurnProgress {
       .catch(() => undefined)
       .then((tools) => ({ ...deferredTools, ...tools }));
     const delegation = delegationSchema.safeParse(
-      part.metadata?.gorkieDelegation
+      part.metadata?.['gorkieDelegation']
     ).data;
     const ownName = delegation
       ? toolName.slice(delegation.toolName.length + 1)
@@ -224,7 +224,7 @@ class TurnProgress {
   onToolEnd(part: Extract<Part, { type: 'tool-result' | 'tool-error' }>): void {
     const { toolCallId, toolName } = part.payload;
     const delegated = delegationSchema.safeParse(
-      part.metadata?.gorkieDelegation
+      part.metadata?.['gorkieDelegation']
     ).success;
     const failed = part.type === 'tool-error' || part.payload.isError === true;
     const ownWait = !delegated && toolName === 'wait';

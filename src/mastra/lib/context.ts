@@ -21,7 +21,7 @@ export function channelContext(
   const raw =
     requestContext instanceof RequestContext
       ? requestContext.get('channel')
-      : requestContext?.channel;
+      : requestContext?.['channel'];
   if (!raw) {
     return {};
   }

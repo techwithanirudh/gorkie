@@ -283,13 +283,15 @@ export async function githubTools({
       };
     }
     if (route.kind === 'direct' && threadId) {
-      tools.github_checkout = checkoutTool({
-        approval: !isDM || asksBefore({ kind: 'read', level: route.level }),
-        userId,
-      });
-      tools.github_push_branch = pushTool({
-        approval: asksBefore({ kind: 'write', level: route.level }),
-        userId,
+      Object.assign(tools, {
+        github_checkout: checkoutTool({
+          approval: !isDM || asksBefore({ kind: 'read', level: route.level }),
+          userId,
+        }),
+        github_push_branch: pushTool({
+          approval: asksBefore({ kind: 'write', level: route.level }),
+          userId,
+        }),
       });
     }
     return tools;

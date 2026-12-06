@@ -57,7 +57,7 @@ function excludeImageData({
           return part;
         }
         const { modelOutput: _modelOutput, ...mastra } =
-          part.providerMetadata?.mastra ?? {};
+          part.providerMetadata?.['mastra'] ?? {};
         return {
           ...part,
           toolInvocation: { ...part.toolInvocation, result },

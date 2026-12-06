@@ -105,7 +105,10 @@ type YswsItem = {
   usdPerHour?: number;
   verifiedOnly?: boolean;
 } & (
-  | { hours: number; regionalHours?: Record<string, number> }
+  | {
+      hours: number;
+      regionalHours?: Record<string, number> & { worldwide?: number };
+    }
   | { price: { amount: number; unit: string } }
 );
 

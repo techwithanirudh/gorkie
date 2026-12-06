@@ -22,7 +22,7 @@ function timing({
 }): { startTime: number | undefined; waited: number } {
   const sentAt = messageId ? Number(messageId) * 1000 : undefined;
   const runStart =
-    typeof state.startTime === 'number' ? state.startTime : sentAt;
+    typeof state['startTime'] === 'number' ? state['startTime'] : sentAt;
   if (sentAt === undefined || runStart === undefined) {
     return { startTime: runStart, waited: 0 };
   }
@@ -70,9 +70,9 @@ export const turnFooter = {
   description:
     'Closes a turn with how long it took and a thumbs rating for the response.',
   processOutputStream(args: ProcessOutputStreamArgs) {
-    args.state.startTime ??= Date.now();
+    args.state['startTime'] ??= Date.now();
     if (args.part.type === 'text-delta' && args.part.payload.text.trim()) {
-      args.state.replySent = true;
+      args.state['replySent'] = true;
     }
     return args.part;
   },
@@ -93,7 +93,7 @@ export const turnFooter = {
           ['skip', 'wait', 'react'].includes(payload.toolName)
         )
     );
-    const replied = args.state.replySent === true;
+    const replied = args.state['replySent'] === true;
     if (messageId && !failed && (replied || endedSilently)) {
       threadTurns.get(threadId)?.answered.add(messageId);
     }

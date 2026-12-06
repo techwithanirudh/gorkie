@@ -238,7 +238,7 @@ async function tasksSection(userId: string): Promise<HomeSection> {
     })
   )
     .filter(isAgentSchedule)
-    .filter((task) => task.metadata?.kind !== 'wait');
+    .filter((task) => task.metadata?.['kind'] !== 'wait');
   const header = heading('Scheduled Tasks');
   if (tasks.length === 0) {
     return {

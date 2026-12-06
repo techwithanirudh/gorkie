@@ -34,10 +34,11 @@ async function addServer({
   userId: string;
   values: Record<string, string | undefined>;
 }): Promise<{ action: 'errors'; errors: Record<string, string> } | undefined> {
+  const { name, token, url } = values;
   const parsed = mcpServerSchema.safeParse({
-    name: values.name?.trim(),
-    url: values.url?.trim(),
-    token: values.token?.trim() || undefined,
+    name: name?.trim(),
+    url: url?.trim(),
+    token: token?.trim() || undefined,
   });
   if (!parsed.success) {
     const errors: Record<string, string> = {};
@@ -198,7 +199,7 @@ function registerMCPServers(): void {
     ids.mcp.configureModal,
     guarded(async (event) => {
       const permission = toolPermissionSchema.safeParse(
-        event.values.permission
+        event.values['permission']
       );
       if (event.privateMetadata && permission.success) {
         await updateMCPServer({
@@ -262,7 +263,7 @@ function registerInstructions(): void {
     guarded(async (event) => {
       await setInstructions({
         userId: event.user.userId,
-        instructions: event.values.instructions?.trim() || undefined,
+        instructions: event.values['instructions']?.trim() || undefined,
       });
       refreshHome(event.user.userId);
     })

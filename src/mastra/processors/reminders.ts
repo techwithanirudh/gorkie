@@ -135,8 +135,8 @@ export function wrapUp({
     name: 'Wrap Up',
     description: 'Tells a run to finish and report as it nears its timeout.',
     computeStateSignal({ state, tracking }: ComputeStateSignalArgs) {
-      state.startedAt ??= Date.now();
-      const startedAt = Number(state.startedAt);
+      state['startedAt'] ??= Date.now();
+      const startedAt = Number(state['startedAt']);
       const left = timeoutMs - (Date.now() - startedAt);
       const stage =
         left <= stopBeforeMs

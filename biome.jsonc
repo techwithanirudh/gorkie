@@ -52,26 +52,29 @@
     "enabled": true,
     "rules": {
       "complexity": {
+        // Conflicts with tsconfig's noPropertyAccessFromIndexSignature, which
+        // requires bracket access on index-signature records.
+        "useLiteralKeys": "off",
         "noExcessiveCognitiveComplexity": {
-          "level": "warn",
+          "level": "error",
           "options": { "maxAllowedComplexity": 15 }
         },
         "noExcessiveLinesPerFunction": {
-          "level": "warn",
+          "level": "error",
           "options": { "maxLines": 80, "skipBlankLines": true }
         },
-        "useMaxParams": { "level": "warn", "options": { "max": 2 } }
+        "useMaxParams": { "level": "error", "options": { "max": 2 } }
       },
       "nursery": {
-        "useExhaustiveSwitchCases": "warn",
-        "noFloatingPromises": "warn",
-        "noMisusedPromises": "warn"
+        "useExhaustiveSwitchCases": "error",
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
       },
       "correctness": {
         "noUnusedImports": "error"
       },
       "performance": {
-        "noBarrelFile": "warn",
+        "noBarrelFile": "error",
         "noNamespaceImport": "off",
         "useTopLevelRegex": "off"
       },
@@ -100,7 +103,7 @@
       "linter": {
         "rules": {
           "complexity": {
-            "useMaxParams": { "level": "warn", "options": { "max": 4 } }
+            "useMaxParams": { "level": "error", "options": { "max": 4 } }
           }
         }
       }

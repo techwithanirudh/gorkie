@@ -15,5 +15,5 @@ export default defineConfig({
     'usage',
     'user_settings',
   ],
-  dbCredentials: { url: process.env.DATABASE_URL ?? '' },
+  dbCredentials: { url: process.env['DATABASE_URL'] ?? '' },
 });

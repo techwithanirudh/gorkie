@@ -43,7 +43,7 @@ export function statusText(text: string): string {
 }
 
 export const status: TypingStatusFn = (chunk) => {
-  const activity = activitySchema.safeParse(chunk.metadata?.gorkieActivity);
+  const activity = activitySchema.safeParse(chunk.metadata?.['gorkieActivity']);
   if (
     activity.success &&
     chunk.type !== 'finish' &&
