@@ -120,9 +120,7 @@ const orchestrator = new Agent({
       }
       await pauseSandbox(requestContext);
     },
-    onError: async () => {
-      await pauseSandbox(requestContext);
-    },
+    onError: () => pauseSandbox(requestContext),
   }),
   workspace,
   inputProcessors: [

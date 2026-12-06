@@ -308,7 +308,7 @@ function matches({ query, text }: { query: string[]; text: string }) {
   return query.every((word) => haystack.has(word));
 }
 
-// Verified facts win over the events API: it lists ended and unlaunched
+// Verified facts win over the events API: it lists ended and not yet launched
 // programs as ongoing, misses open ones, and has stale end dates.
 const facts = (entry: YswsVerifiedProgram) => ({
   name: entry.name,
