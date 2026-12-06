@@ -40,6 +40,15 @@ const conversion: Options = {
   },
 };
 
+// In a cell, a <br> separates lines that come back joined by <br>.
+const cellConversion: Options = {
+  ...conversion,
+  handlers: {
+    ...conversion.handlers,
+    br: () => ({ type: 'html', value: '\n' }),
+  },
+};
+
 function unsupported(tag: string): Error {
   return new Error(
     `This canvas contains a <${tag}> element that can't be written back as canvas markdown, so it was left untouched rather than rewritten with that part dropped. Change single cells with edit_canvas instead, or have someone edit it in Slack.`
@@ -79,24 +88,13 @@ function assertWritable(node: RootContent): void {
 }
 
 function toMarkdownRoot({
-  cell = false,
   nodes,
+  options,
 }: {
-  cell?: boolean;
   nodes: ElementContent[];
+  options: Options;
 }): Root {
-  const tree = toMdast(
-    { children: nodes, type: 'root' },
-    cell
-      ? {
-          ...conversion,
-          handlers: {
-            ...conversion.handlers,
-            br: () => ({ type: 'html', value: '\n' }),
-          },
-        }
-      : conversion
-  );
+  const tree = toMdast({ children: nodes, type: 'root' }, options);
   return tree.type === 'root' ? tree : { children: [], type: 'root' };
 }
 
@@ -108,7 +106,9 @@ function markdown(tree: Root): string {
 // by <br>, so each comes back as one line here. A list item's trailing <br>
 // carries nothing.
 function cellText(cell: Element): string {
-  return markdown(toMarkdownRoot({ cell: true, nodes: cell.children }))
+  return markdown(
+    toMarkdownRoot({ nodes: cell.children, options: cellConversion })
+  )
     .split('\n')
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0)
@@ -161,7 +161,7 @@ function blocksFrom(nodes: RootContent[]): CanvasBlock[] {
     if (node.type === 'element' && node.tagName === 'table') {
       return [tableBlock(node)];
     }
-    const tree = toMarkdownRoot({ nodes: [node] });
+    const tree = toMarkdownRoot({ nodes: [node], options: conversion });
     const level =
       node.type === 'element' ? headingLevels[node.tagName] : undefined;
     return level

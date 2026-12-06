@@ -10,6 +10,8 @@ import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
 import { display } from '../../lib/tool';
 
+const chatId = (id: string | undefined) => (id ? chatChannelId(id) : undefined);
+
 const contextMessageSchema = z
   .looseObject({
     channel_id: z.string().optional(),
@@ -21,9 +23,7 @@ const contextMessageSchema = z
     text: message.text ?? '',
     ts: message.ts,
     userId: message.user_id,
-    channelId: message.channel_id
-      ? chatChannelId(message.channel_id)
-      : undefined,
+    channelId: chatId(message.channel_id),
   }));
 
 const searchResponseSchema = z.looseObject({
@@ -53,9 +53,7 @@ const searchResponseSchema = z.looseObject({
             .transform((message) => ({
               author: message.author_name,
               userId: message.author_user_id,
-              channelId: message.channel_id
-                ? chatChannelId(message.channel_id)
-                : undefined,
+              channelId: chatId(message.channel_id),
               channelName: message.channel_name,
               text: (message.content ?? '').slice(0, 1200),
               before: (message.context_messages?.before ?? []).slice(-3),
@@ -79,7 +77,7 @@ const searchResponseSchema = z.looseObject({
                 /\/archives\/([CG][A-Z0-9]+)/
               )?.[1];
               return {
-                channelId: id ? chatChannelId(id) : undefined,
+                channelId: chatId(id),
                 name: channel.name,
                 topic: channel.topic || undefined,
                 purpose: channel.purpose || undefined,

@@ -22,8 +22,8 @@ function isDmToRequester({
 }): boolean {
   return (
     target.type === 'user' &&
-    Boolean(userId) &&
-    rawId(target.id) === rawId(userId ?? '')
+    userId !== undefined &&
+    rawId(target.id) === rawId(userId)
   );
 }
 

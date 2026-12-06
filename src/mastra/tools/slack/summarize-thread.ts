@@ -101,10 +101,6 @@ export const summarizeThreadTool = createTool({
           `${focus}<transcript>\n${transcript}\n</transcript>`
         );
 
-    return {
-      messageCount: messages.length,
-      summary: text,
-      note,
-    };
+    return { messageCount: messages.length, summary: text, note };
   },
 });
