@@ -18,6 +18,9 @@ import {
 import { statusUpdateInputSchema } from '../types/tools/status-update';
 
 type Part = ProcessOutputStreamArgs['part'];
+type LoadTools = () =>
+  | ReturnType<NonNullable<ProcessOutputStreamArgs['agent']>['listTools']>
+  | undefined;
 
 interface Phase {
   actions: string[];
@@ -46,6 +49,11 @@ class TurnProgress {
   // newline, so text after a tool call would run into the sentence before it.
   text: 'none' | 'streaming' | 'paused' = 'none';
   tools: Promise<Record<string, unknown>> | undefined;
+  readonly #loadTools: LoadTools;
+
+  constructor(loadTools: LoadTools) {
+    this.#loadTools = loadTools;
+  }
 
   current(): Phase | undefined {
     return this.phases.at(-1);
@@ -133,6 +141,138 @@ class TurnProgress {
     phase.actions = addAction({ actions: phase.actions, label });
     this.emit(phase);
   }
+
+  // Returns false when the call is hidden from the plan.
+  async onToolCall(
+    part: Extract<Part, { type: 'tool-call' }>
+  ): Promise<boolean> {
+    const { toolName, toolCallId } = part.payload;
+    if (subagentToolNames.includes(toolName)) {
+      if (!this.delegations.has(toolCallId)) {
+        const agent = toolName.slice('agent-'.length);
+        const named = z
+          .looseObject({ prompt: z.string() })
+          .safeParse(part.payload.args)
+          .data?.prompt.match(/^Title: (.+)$/m)?.[1]
+          ?.trim();
+        const phase = this.phase({
+          id: `${subagentStepPrefix}${toolCallId}`,
+          origin: 'named',
+          title: named ? `${agent}: ${named}` : agent,
+        });
+        this.delegations.set(toolCallId, phase);
+        this.calls.set(toolCallId, phase);
+      }
+      return true;
+    }
+    if (toolName === 'status_update') {
+      const parsed = statusUpdateInputSchema.safeParse(part.payload.args);
+      if (parsed.success) {
+        this.advance({ origin: 'named', title: parsed.data.status });
+      }
+      return true;
+    }
+    this.tools ??= Promise.resolve(this.#loadTools())
+      .catch(() => undefined)
+      .then((tools) => ({ ...deferredTools, ...tools }));
+    const delegation = delegationSchema.safeParse(
+      part.metadata?.gorkieDelegation
+    ).data;
+    const ownName = delegation
+      ? toolName.slice(delegation.toolName.length + 1)
+      : toolName;
+    const label = await toolLabel({
+      args: part.payload.args,
+      title: part.payload.title,
+      tool: (await this.tools)[ownName],
+      toolName: ownName,
+    });
+    if (label === null) {
+      return false;
+    }
+    const phase =
+      (delegation && this.delegations.get(delegation.toolCallId)) ||
+      this.current() ||
+      this.advance({ origin: 'auto', title: label });
+    if (!this.calls.has(toolCallId)) {
+      this.calls.set(toolCallId, phase);
+      this.act({ label, phase });
+    }
+    return true;
+  }
+
+  #outcomeAfter({
+    delegated,
+    failed,
+    toolName,
+  }: {
+    delegated: boolean;
+    failed: boolean;
+    toolName: string;
+  }): ActivityOutcome | undefined {
+    if (delegated) {
+      return;
+    }
+    if (toolName === 'wait') {
+      return failed ? 'Failed' : 'Waiting';
+    }
+    if (toolName === 'skip' && !failed) {
+      return this.delegations.size > 0 ? 'Handed off' : 'Skipped';
+    }
+  }
+
+  onToolEnd(part: Extract<Part, { type: 'tool-result' | 'tool-error' }>): void {
+    const { toolCallId, toolName } = part.payload;
+    const delegated = delegationSchema.safeParse(
+      part.metadata?.gorkieDelegation
+    ).success;
+    const failed = part.type === 'tool-error' || part.payload.isError === true;
+    const ownWait = !delegated && toolName === 'wait';
+    this.outcome =
+      this.#outcomeAfter({ delegated, failed, toolName }) ?? this.outcome;
+    const phase = this.calls.get(toolCallId);
+    if (!phase) {
+      return;
+    }
+    this.calls.delete(toolCallId);
+    const ownDelegation = this.delegations.get(toolCallId) === phase;
+    if (ownWait || ownDelegation) {
+      phase.status = failed ? 'failed' : 'done';
+    }
+    if (ownDelegation) {
+      for (const [id, owner] of this.calls) {
+        if (owner === phase) {
+          this.calls.delete(id);
+        }
+      }
+    }
+    this.emit(phase);
+  }
+
+  onText(part: Part): void {
+    if (part.type === 'text-end' && this.text !== 'none') {
+      this.text = 'paused';
+    }
+    if (part.type !== 'text-delta' || !part.payload.text.trim()) {
+      return;
+    }
+    if (this.text === 'paused') {
+      this.text = 'streaming';
+      part.payload.text = `\n\n${part.payload.text}`;
+      return;
+    }
+    if (this.text === 'none') {
+      this.text = 'streaming';
+      this.outcome = 'Completed';
+      this.calls.clear();
+      for (const phase of [...this.phases, ...this.delegations.values()]) {
+        if (phase.status === 'active') {
+          phase.status = 'done';
+        }
+        this.emit(phase);
+      }
+    }
+  }
 }
 
 const turns = new WeakMap<object, TurnProgress>();
@@ -146,129 +286,6 @@ function endTurn({
 }): void {
   turns.delete(state);
   liveRuns.delete(threadId ?? '');
-}
-
-// Returns false when the call is hidden from the plan.
-async function onToolCall({
-  args,
-  part,
-  turn,
-}: {
-  args: Pick<ProcessOutputStreamArgs, 'agent' | 'requestContext'>;
-  part: Extract<Part, { type: 'tool-call' }>;
-  turn: TurnProgress;
-}): Promise<boolean> {
-  const { toolName, toolCallId } = part.payload;
-  if (subagentToolNames.includes(toolName)) {
-    if (!turn.delegations.has(toolCallId)) {
-      const agent = toolName.slice('agent-'.length);
-      const named = z
-        .looseObject({ prompt: z.string() })
-        .safeParse(part.payload.args)
-        .data?.prompt.match(/^Title: (.+)$/m)?.[1]
-        ?.trim();
-      const phase = turn.phase({
-        id: `${subagentStepPrefix}${toolCallId}`,
-        origin: 'named',
-        title: named ? `${agent}: ${named}` : agent,
-      });
-      turn.delegations.set(toolCallId, phase);
-      turn.calls.set(toolCallId, phase);
-    }
-    return true;
-  }
-  if (toolName === 'status_update') {
-    const parsed = statusUpdateInputSchema.safeParse(part.payload.args);
-    if (parsed.success) {
-      turn.advance({ origin: 'named', title: parsed.data.status });
-    }
-    return true;
-  }
-  turn.tools ??= Promise.resolve(
-    args.agent?.listTools({ requestContext: args.requestContext })
-  )
-    .catch(() => undefined)
-    .then((tools) => ({ ...deferredTools, ...tools }));
-  const delegation = delegationSchema.safeParse(
-    part.metadata?.gorkieDelegation
-  ).data;
-  const ownName = delegation
-    ? toolName.slice(delegation.toolName.length + 1)
-    : toolName;
-  const label = await toolLabel({
-    args: part.payload.args,
-    title: part.payload.title,
-    tool: (await turn.tools)[ownName],
-    toolName: ownName,
-  });
-  if (label === null) {
-    return false;
-  }
-  const phase =
-    (delegation && turn.delegations.get(delegation.toolCallId)) ||
-    turn.current() ||
-    turn.advance({ origin: 'auto', title: label });
-  if (!turn.calls.has(toolCallId)) {
-    turn.calls.set(toolCallId, phase);
-    turn.act({ label, phase });
-  }
-  return true;
-}
-
-function outcomeAfter({
-  delegated,
-  failed,
-  toolName,
-  turn,
-}: {
-  delegated: boolean;
-  failed: boolean;
-  toolName: string;
-  turn: TurnProgress;
-}): ActivityOutcome | undefined {
-  if (delegated) {
-    return;
-  }
-  if (toolName === 'wait') {
-    return failed ? 'Failed' : 'Waiting';
-  }
-  if (toolName === 'skip' && !failed) {
-    return turn.delegations.size > 0 ? 'Handed off' : 'Skipped';
-  }
-}
-
-function onToolEnd({
-  part,
-  turn,
-}: {
-  part: Extract<Part, { type: 'tool-result' | 'tool-error' }>;
-  turn: TurnProgress;
-}): void {
-  const { toolCallId, toolName } = part.payload;
-  const delegated = delegationSchema.safeParse(
-    part.metadata?.gorkieDelegation
-  ).success;
-  const failed = part.type === 'tool-error' || part.payload.isError === true;
-  const ownWait = !delegated && toolName === 'wait';
-  turn.outcome =
-    outcomeAfter({ delegated, failed, toolName, turn }) ?? turn.outcome;
-  const phase = turn.calls.get(toolCallId);
-  if (!phase) {
-    return;
-  }
-  turn.calls.delete(toolCallId);
-  const ownDelegation = turn.delegations.get(toolCallId) === phase;
-  if (ownWait || ownDelegation) {
-    phase.status = failed ? 'failed' : 'done';
-  }
-  if (ownDelegation) {
-    for (const [id, owner] of turn.calls) {
-      if (owner === phase) {
-        turn.calls.delete(id);
-      }
-    }
-  }
-  turn.emit(phase);
 }
 
 async function rememberRequester({
@@ -294,31 +311,6 @@ async function rememberRequester({
   });
 }
 
-function onText({ part, turn }: { part: Part; turn: TurnProgress }): void {
-  if (part.type === 'text-end' && turn.text !== 'none') {
-    turn.text = 'paused';
-  }
-  if (part.type !== 'text-delta' || !part.payload.text.trim()) {
-    return;
-  }
-  if (turn.text === 'paused') {
-    turn.text = 'streaming';
-    part.payload.text = `\n\n${part.payload.text}`;
-    return;
-  }
-  if (turn.text === 'none') {
-    turn.text = 'streaming';
-    turn.outcome = 'Completed';
-    turn.calls.clear();
-    for (const phase of [...turn.phases, ...turn.delegations.values()]) {
-      if (phase.status === 'active') {
-        phase.status = 'done';
-      }
-      turn.emit(phase);
-    }
-  }
-}
-
 export const progress = {
   id: 'progress',
   name: 'Progress',
@@ -330,13 +322,12 @@ export const progress = {
     if (!threadId) {
       return part;
     }
-    const turn = turns.get(state) ?? new TurnProgress();
+    const turn =
+      turns.get(state) ??
+      new TurnProgress(() => agent?.listTools({ requestContext }));
     turns.set(state, turn);
     turn.chunks = [];
-    if (
-      part.type === 'tool-call' &&
-      !(await onToolCall({ args: { agent, requestContext }, part, turn }))
-    ) {
+    if (part.type === 'tool-call' && !(await turn.onToolCall(part))) {
       return part;
     }
     if (part.type === 'data-code-mode-activity') {
@@ -349,7 +340,7 @@ export const progress = {
       }
     }
     if (part.type === 'tool-result' || part.type === 'tool-error') {
-      onToolEnd({ part, turn });
+      turn.onToolEnd(part);
     }
     if (part.type === 'tool-call-approval') {
       turn.advance({ origin: 'named', title: 'waiting for your approval' });
@@ -359,7 +350,7 @@ export const progress = {
         toolCallId: part.payload.toolCallId,
       });
     }
-    onText({ part, turn });
+    turn.onText(part);
     const status = turn.current()?.title || 'working';
     if (['finish', 'error', 'abort'].includes(part.type)) {
       endTurn({ state, threadId });

@@ -15,8 +15,7 @@ import type { TurnFooter } from '../types/thread';
 import { threadJobs } from '../workspace/jobs';
 import { answerStream } from './answer';
 import { approvalCard } from './approval-card';
-import { slack } from './client';
-import { footerBlocks, postFooter } from './feedback';
+import { postFooter } from './feedback';
 import { getMastra } from './instance';
 import { addAction, toolLabel } from './status';
 
@@ -31,48 +30,14 @@ type ActivityStep = {
   | { status: 'complete' | 'error'; completedAt: number | undefined }
 );
 
-interface Answer {
-  id: string;
-  markdown: string;
-}
-
 type AnswerSlot =
   | { state: 'open'; footer?: TurnFooter }
-  | { state: 'ended'; answer: Answer };
+  | { state: 'ended'; answer: { id: string; markdown: string } };
 
 // Channels closes the activity on the last step-finish, so the answer has
 // usually ended before turn-footer runs: the finished answer waits here for
 // it. An open slot covers the other order.
 const answers = new Map<string, AnswerSlot>();
-
-async function appendFooter({
-  answer,
-  footer,
-  threadId,
-}: {
-  answer: Answer | undefined;
-  footer: TurnFooter;
-  threadId: string;
-}): Promise<void> {
-  if (!answer) {
-    await postFooter({ footer, threadId });
-    return;
-  }
-  await slack
-    .appendBlocks({
-      blocks: footerBlocks(footer),
-      markdown: answer.markdown,
-      messageId: answer.id,
-      threadId,
-    })
-    .catch(async (error: unknown) => {
-      logger.warn('[activity] could not add the footer to the answer', {
-        error,
-        threadId,
-      });
-      await postFooter({ footer, threadId });
-    });
-}
 
 export async function attachFooter({
   footer,
@@ -87,7 +52,7 @@ export async function attachFooter({
     return;
   }
   answers.delete(threadId);
-  await appendFooter({ answer: slot?.answer, footer, threadId });
+  await postFooter({ answer: slot?.answer, footer, threadId });
 }
 
 const endedAt = (step: ActivityStep) =>
@@ -490,13 +455,7 @@ function followDelegations(plan: ActivityPlan): void {
   });
 }
 
-async function endTurn({
-  plan,
-  threadId,
-}: {
-  plan: ActivityPlan;
-  threadId: string;
-}): Promise<void> {
+async function endTurn(plan: ActivityPlan): Promise<void> {
   const title = plan.outcome ?? 'Stopped';
   const failed = title === 'Stopped' || title === 'Failed';
   plan.close(failed ? 'error' : 'complete');
@@ -504,7 +463,7 @@ async function endTurn({
   // Only this turn's jobs: a job from an earlier turn already has its plan.
   const jobs = failed
     ? []
-    : threadJobs(threadId).filter((job) => job.startedAt >= plan.openedAt);
+    : threadJobs(plan.threadId).filter((job) => job.startedAt >= plan.openedAt);
   if (title === 'Handed off') {
     followDelegations(plan);
   } else if (jobs.length > 0) {
@@ -543,7 +502,7 @@ async function showActivity({
       answers.delete(thread.id);
     }
     if (slot.footer) {
-      await appendFooter({
+      await postFooter({
         answer: last,
         footer: slot.footer,
         threadId: thread.id,
@@ -551,7 +510,7 @@ async function showActivity({
     } else if (last && answers.get(thread.id)?.state !== 'open') {
       answers.set(thread.id, { state: 'ended', answer: last });
     }
-    await endTurn({ plan, threadId: thread.id });
+    await endTurn(plan);
   }
 }
 
