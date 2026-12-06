@@ -2,7 +2,7 @@ import { env } from '@/env';
 import { slack } from '../chat/client';
 import { chat } from '../chat/instance';
 import { optIn } from '../config';
-import { membersPageSchema } from '../types';
+import { membersPageSchema } from '../types/channel';
 import { rawId } from './ids';
 import { logger } from './logger';
 

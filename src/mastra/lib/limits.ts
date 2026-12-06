@@ -1,7 +1,7 @@
 import type { RequestContext } from '@mastra/core/request-context';
 import { limits, limitWindowHours } from '../config';
 import { addUsage, readUsage } from '../db/queries/usage';
-import type { LimitKind } from '../types';
+import type { LimitKind } from '../types/limits';
 import { channelContext } from './context';
 import { formatDuration, sentenceCase } from './utils';
 

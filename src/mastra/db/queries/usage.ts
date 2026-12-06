@@ -1,8 +1,8 @@
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { limitWindowHours } from '../../config';
 import { rawId } from '../../lib/ids';
-import type { LimitKind } from '../../types';
-import { db } from '../client';
+import type { LimitKind } from '../../types/limits';
+import { db } from '..';
 import { usage } from '../schema';
 
 export function readUsage(userId: string) {

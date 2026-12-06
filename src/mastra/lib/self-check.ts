@@ -3,7 +3,7 @@ import { Template } from 'e2b';
 import { env } from '@/env';
 import { slack } from '../chat/client';
 import { sandbox } from '../config';
-import { db } from '../db/client';
+import { db } from '../db';
 import { logger } from './logger';
 
 const checks = [

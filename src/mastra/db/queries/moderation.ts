@@ -1,6 +1,9 @@
 import { desc, eq } from 'drizzle-orm';
-import type { ModerationEvent, NewModerationEvent } from '../../types';
-import { db } from '../client';
+import type {
+  ModerationEvent,
+  NewModerationEvent,
+} from '../../types/moderation';
+import { db } from '..';
 import { moderationEvents } from '../schema';
 
 function isLive(row: ModerationEvent): boolean {
