@@ -48,6 +48,8 @@ export const compact: CommandHandler = ({ message, thread }) => {
     })
     .then((text) =>
       notify({ messageId: message.id, text, thread, user: message.author })
-    );
+    )
+    // notify logs its own failures.
+    .catch(() => undefined);
   return Promise.resolve();
 };

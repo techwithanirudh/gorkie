@@ -2,7 +2,11 @@ import type { Author } from 'chat';
 import { env } from '@/env';
 import { activeBan } from '../../db/queries/moderation';
 import { logger } from '../../lib/logger';
-import type { BanStatus } from '../../types';
+import type { ModerationEvent } from '../../types/moderation';
+
+type BanStatus =
+  | { status: 'banned'; ban: ModerationEvent }
+  | { status: 'clear' | 'lookup-failed' };
 
 export function isModerator(userId: string): boolean {
   return env.MODERATORS.includes(userId);

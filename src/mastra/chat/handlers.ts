@@ -15,7 +15,7 @@ import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat } from './instance';
 import { isComment, neutralizeBroadcasts } from './message';
-import { banRefusal } from './moderation/cards';
+import { banNotice } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
 import { offerOptIn } from './onboarding';
@@ -171,7 +171,15 @@ async function refusedByBan({
   }
   logger.info('[chat] message refused for a ban', { threadId: thread?.id });
   if (tellUser) {
-    await notify({ messageId, text: banRefusal(result), thread, user: author });
+    await notify({
+      messageId,
+      text:
+        result.status === 'banned'
+          ? banNotice(result.ban.expiresAt)
+          : "I couldn't check whether you're banned just now. Try again in a minute.",
+      thread,
+      user: author,
+    });
   }
   return true;
 }

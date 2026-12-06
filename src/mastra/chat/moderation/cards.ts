@@ -1,7 +1,7 @@
 import { formatSlackDate, formatSlackUser } from '@chat-adapter/slack/format';
 import { Actions, Button, Card, CardText, Field, Fields } from 'chat';
 import { formatDuration } from '../../lib/utils';
-import type { BanStatus, ModerationEvent } from '../../types';
+import type { ModerationEvent } from '../../types/moderation';
 
 export const moderationIds = {
   report: 'moderation_report',
@@ -97,10 +97,4 @@ export function decisionCard({
 
 export function banNotice(expiresAt: Date | null): string {
   return `You're banned from Gorkie${expiresAt ? ` until ${formatBanExpiry(expiresAt)}` : ''}. Talk to a moderator if you think this is a mistake.`;
-}
-
-export function banRefusal(result: BanStatus): string {
-  return result.status === 'banned'
-    ? banNotice(result.ban.expiresAt)
-    : "I couldn't check whether you're banned just now. Try again in a minute.";
 }
