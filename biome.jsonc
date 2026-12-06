@@ -52,13 +52,26 @@
     "enabled": true,
     "rules": {
       "complexity": {
-        "noExcessiveCognitiveComplexity": "off"
+        "noExcessiveCognitiveComplexity": {
+          "level": "warn",
+          "options": { "maxAllowedComplexity": 15 }
+        },
+        "noExcessiveLinesPerFunction": {
+          "level": "warn",
+          "options": { "maxLines": 80, "skipBlankLines": true }
+        },
+        "useMaxParams": { "level": "warn", "options": { "max": 2 } }
+      },
+      "nursery": {
+        "useExhaustiveSwitchCases": "warn",
+        "noFloatingPromises": "warn",
+        "noMisusedPromises": "warn"
       },
       "correctness": {
         "noUnusedImports": "error"
       },
       "performance": {
-        "noBarrelFile": "off",
+        "noBarrelFile": "warn",
         "noNamespaceImport": "off",
         "useTopLevelRegex": "off"
       },
@@ -81,5 +94,17 @@
       "interpolation": true
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/mastra/chat/handlers.ts"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useMaxParams": { "level": "warn", "options": { "max": 4 } }
+          }
+        }
+      }
+    }
+  ],
   "extends": ["ultracite/biome/core"]
 }

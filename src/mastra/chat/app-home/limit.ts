@@ -15,8 +15,11 @@ export function fitHome(sections: HomeSection[]): Block[] {
   return sections.flatMap((section) => {
     const rows = section.rows ?? [];
     let taken = 0;
-    while (taken < rows.length && rows[taken].length <= budget) {
-      budget -= rows[taken].length;
+    for (const row of rows) {
+      if (row.length > budget) {
+        break;
+      }
+      budget -= row.length;
       taken++;
     }
     const dropped = rows.length - taken;

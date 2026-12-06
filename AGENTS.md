@@ -92,6 +92,8 @@ After code changes:
 1. `bun run typecheck`
 2. `bun run check` (Biome/ultracite) and `bun run check:spelling`
 
+This repo has no tests; do not add any. Verification is typecheck, Biome, spelling and check-deps.
+
 ## Resources
 
 - [Mastra Documentation](https://mastra.ai/llms.txt)

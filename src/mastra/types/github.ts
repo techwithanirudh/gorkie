@@ -27,7 +27,7 @@ export const repositorySchema = z
     'Expected "owner/repo".'
   )
   .refine(
-    (value) => !['.', '..'].includes(value.split('/')[1]),
+    (value) => !['.', '..'].includes(value.split('/')[1] ?? ''),
     'Expected "owner/repo".'
   );
 

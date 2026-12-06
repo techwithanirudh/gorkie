@@ -41,8 +41,7 @@ export const moveToolImages: CompatRule = {
 
     const keep = new Set<MediaPart>();
     let bytes = 0;
-    for (let i = found.length - 1; i >= 0; i--) {
-      const media = found[i];
+    for (const media of [...found].reverse()) {
       const size = Math.ceil((media.data.length * 3) / 4);
       if (
         keep.size >= imageLimits.maxContextImages ||

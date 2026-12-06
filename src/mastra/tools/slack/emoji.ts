@@ -25,7 +25,7 @@ export async function downloadEmoji({
   requestContext: RequestContext;
   signal?: AbortSignal;
 }) {
-  const [, name] = shortcode.trim().split(':');
+  const name = shortcode.trim().replace(/^:|:$/g, '');
   if (!cachedList || cachedList.expiresAt <= Date.now()) {
     spendSlackCall(requestContext);
     const response = await slack.webClient.emoji.list();
