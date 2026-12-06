@@ -5,12 +5,13 @@ import { isComment } from '../../chat/message';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { input, output, slackMessageSchema } from '../../types/tools/index';
+import { display } from '../../lib/tool';
 import {
   assertReadableChannel,
   channelLabel,
   formatMessage,
   joinChannel,
+  slackMessageSchema,
   slackThreadId,
 } from './utils';
 
@@ -18,7 +19,7 @@ export const readConversationHistoryTool = createTool({
   id: 'read_conversation_history',
   description:
     'Read one chronological page of raw messages from a Slack channel or thread when exact wording matters. Use search_slack for one keyword query, Slack code mode for query-driven or exhaustive conversation analysis, and summarize_thread when a long thread only needs a summary. The current conversation is always readable; other channels must be public, and public channels are joined automatically.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     channelId: z
       .string()
       .optional()
@@ -43,28 +44,24 @@ export const readConversationHistoryTool = createTool({
         'Include messages whose first line starts with ##. People use those for side remarks they are not asking you to act on, so they are left out unless you ask for them. The result says so when any were dropped.'
       ),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     channelId: z.string(),
     messages: z.array(slackMessageSchema),
     nextCursor: z.string().optional(),
     note: z.string().optional(),
   }),
-  transform: {
-    display: {
-      input: async ({ input }) => {
-        const channel = await channelLabel(input?.threadId ?? input?.channelId);
-        const page = input?.cursor ? ' (next page)' : '';
-        if (input?.threadId) {
-          return {
-            summary: `reading a thread${channel ? ` in ${channel}` : ''}${page}`,
-          };
-        }
-        return {
-          summary: `${channel ? `reading ${channel}` : 'reading Slack history'}${page}`,
-        };
-      },
-    },
-  },
+  transform: display<{
+    channelId?: string;
+    cursor?: string;
+    threadId?: string;
+  }>(async (input) => {
+    const channel = await channelLabel(input?.threadId ?? input?.channelId);
+    const page = input?.cursor ? ' (next page)' : '';
+    if (input?.threadId) {
+      return `reading a thread${channel ? ` in ${channel}` : ''}${page}`;
+    }
+    return `${channel ? `reading ${channel}` : 'reading Slack history'}${page}`;
+  }),
   execute: async (
     { channelId, threadId, limit, cursor, includeComments },
     context

@@ -6,7 +6,7 @@ import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
-import { input, output } from '../../types/tools/index';
+import { display } from '../../lib/tool';
 import {
   assertReadableChannel,
   channelLabel,
@@ -18,7 +18,7 @@ export const summarizeThreadTool = createTool({
   id: 'summarize_thread',
   description:
     'Summarize, or answer one question from, up to 2000 messages from one Slack thread without returning its full transcript to the caller. Defaults to the current thread. The current conversation is always readable; other threads must be in a public channel, which is joined automatically. Use read_conversation_history when exact wording or message metadata matters, and Slack code mode for exhaustive or cross-thread analysis.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     threadId: z
       .string()
       .optional()
@@ -36,18 +36,15 @@ export const summarizeThreadTool = createTool({
       .optional()
       .describe('Optional focus or format for the summary.'),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     messageCount: z.number().int().min(1),
     summary: z.string(),
     note: z.string().optional(),
   }),
-  transform: {
-    display: {
-      input: async ({ input }) => ({
-        summary: `summarizing a thread${await channelLabel(input?.threadId).then((c) => (c ? ` in ${c}` : ''))}`,
-      }),
-    },
-  },
+  transform: display<{ threadId?: string }>(async (input) => {
+    const channel = await channelLabel(input?.threadId);
+    return `summarizing a thread${channel ? ` in ${channel}` : ''}`;
+  }),
   execute: async ({ threadId, question, instructions }, context) => {
     const ctx = channelContext(context?.requestContext);
     const suppliedThreadId = threadId ?? ctx.threadId;

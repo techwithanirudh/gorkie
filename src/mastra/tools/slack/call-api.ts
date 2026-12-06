@@ -6,6 +6,7 @@ import { parseSlackId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { redactSecrets } from '../../lib/redact';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { display } from '../../lib/tool';
 import { workDescriptionSchema } from '../../types/progress';
 import { requireSandbox, sandboxPath } from '../../workspace';
 import { assertReadableChannel } from './utils';
@@ -104,13 +105,9 @@ Responses can be large, so the full JSON is written to a file in the thread sand
     truncated: z.boolean(),
     preview: z.string(),
   }),
-  transform: {
-    display: {
-      input: ({ input }) => ({
-        summary: input?.description ?? `calling ${input?.method ?? 'Slack'}`,
-      }),
-    },
-  },
+  transform: display<{ description?: string; method?: string }>(
+    (input) => input?.description ?? `calling ${input?.method ?? 'Slack'}`
+  ),
   execute: async ({ method, params = {} }, context) => {
     const allowed = methods.get(method);
     if (!allowed) {
@@ -165,7 +162,7 @@ Responses can be large, so the full JSON is written to a file in the thread sand
       path,
       size: body.length,
       truncated,
-      preview: truncated ? body.slice(0, 16_384) : body,
+      preview: body.slice(0, 16_384),
     };
   },
 });

@@ -8,14 +8,101 @@ import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
-import {
-  authTestSchema,
-  input,
-  output,
-  rateLimitSchema,
-  type SearchResponse,
-  searchResponseSchema,
-} from '../../types/tools/index';
+import { display } from '../../lib/tool';
+
+const contextMessageSchema = z
+  .looseObject({
+    channel_id: z.string().optional(),
+    text: z.string().optional(),
+    ts: z.string().optional(),
+    user_id: z.string().optional(),
+  })
+  .transform((message) => ({
+    text: message.text ?? '',
+    ts: message.ts,
+    userId: message.user_id,
+    channelId: message.channel_id
+      ? chatChannelId(message.channel_id)
+      : undefined,
+  }));
+
+const searchResponseSchema = z.looseObject({
+  response_metadata: z
+    .looseObject({ next_cursor: z.string().optional() })
+    .optional(),
+  results: z
+    .looseObject({
+      messages: z
+        .array(
+          z
+            .looseObject({
+              author_name: z.string().optional(),
+              author_user_id: z.string().optional(),
+              channel_id: z.string().optional(),
+              channel_name: z.string().optional(),
+              content: z.string().optional(),
+              context_messages: z
+                .looseObject({
+                  after: z.array(contextMessageSchema).optional(),
+                  before: z.array(contextMessageSchema).optional(),
+                })
+                .optional(),
+              permalink: z.string().optional(),
+              team_id: z.string().optional(),
+            })
+            .transform((message) => ({
+              author: message.author_name,
+              userId: message.author_user_id,
+              channelId: message.channel_id
+                ? chatChannelId(message.channel_id)
+                : undefined,
+              channelName: message.channel_name,
+              text: (message.content ?? '').slice(0, 1200),
+              before: (message.context_messages?.before ?? []).slice(-3),
+              after: (message.context_messages?.after ?? []).slice(0, 3),
+              permalink: message.permalink,
+            }))
+        )
+        .optional(),
+      channels: z
+        .array(
+          z
+            .looseObject({
+              name: z.string().optional(),
+              permalink: z.string().optional(),
+              purpose: z.string().optional(),
+              topic: z.string().optional(),
+            })
+            .transform((channel) => {
+              // Slack sends no id field for a channel result, only the permalink.
+              const id = channel.permalink?.match(
+                /\/archives\/([CG][A-Z0-9]+)/
+              )?.[1];
+              return {
+                channelId: id ? chatChannelId(id) : undefined,
+                name: channel.name,
+                topic: channel.topic || undefined,
+                purpose: channel.purpose || undefined,
+                permalink: channel.permalink,
+              };
+            })
+        )
+        .optional(),
+    })
+    .optional(),
+});
+
+type SearchResponse = z.infer<typeof searchResponseSchema>;
+
+const authTestSchema = z.looseObject({
+  response_metadata: z
+    .looseObject({ scopes: z.array(z.string()).optional() })
+    .optional(),
+});
+
+const rateLimitSchema = z.looseObject({
+  retryAfter: z.number().optional(),
+});
 
 // On a 429 the shared client pauses its whole queue for Slack's retry-after, so
 // one search stalls every Slack call in the process for minutes. This client
@@ -180,23 +267,17 @@ async function readableResults({
 }) {
   const messages = response.results?.messages ?? [];
   const channels = response.results?.channels ?? [];
-  const channelIds = new Set<string>();
-  for (const channel of channels) {
-    if (channel.channelId) {
-      channelIds.add(channel.channelId);
-    }
-  }
-  for (const message of messages) {
-    if (message.channelId) {
-      channelIds.add(message.channelId);
-    }
-    for (const item of [...message.before, ...message.after]) {
-      const channelId = item.channelId ?? message.channelId;
-      if (channelId) {
-        channelIds.add(channelId);
-      }
-    }
-  }
+  const channelIds = new Set(
+    [
+      ...channels.map((channel) => channel.channelId),
+      ...messages.flatMap((message) => [
+        message.channelId,
+        ...[...message.before, ...message.after].map(
+          (item) => item.channelId ?? message.channelId
+        ),
+      ]),
+    ].filter((channelId) => channelId !== undefined)
+  );
 
   const readableChannelId = async (channelId: string) => {
     if (threadId && channelId === chatChannelId(threadId)) {
@@ -263,7 +344,7 @@ export const searchSlackTool = createTool({
   id: 'search_slack',
   description:
     'Run one Slack search for past conversations, decisions, links, people, or internal references, or with content "channels" to find a channel and its id by name or topic. Use Slack search syntax to narrow by keywords, names, channels, senders, or dates. Public channels only: DMs, private channels, and Slack Connect conversations are never searched. This returns one result page with short surrounding context. Use Slack code mode when the task needs multiple queries, exhaustive pagination, filtering, aggregation, or full conversation reads. Search runs as the workspace-wide public identity, so it needs a live message in the thread and never runs on scheduled or unattended turns.',
-  inputSchema: input({
+  inputSchema: z.strictObject({
     query: z
       .string()
       .min(1)
@@ -282,7 +363,7 @@ export const searchSlackTool = createTool({
       .optional()
       .describe('Cursor from a previous result page, passed back unchanged.'),
   }),
-  outputSchema: output({
+  outputSchema: z.strictObject({
     messages: z.array(
       z.strictObject({
         author: z.string().optional(),
@@ -306,13 +387,10 @@ export const searchSlackTool = createTool({
     ),
     nextCursor: z.string().optional(),
   }),
-  transform: {
-    display: {
-      input: ({ input }) => ({
-        summary: `searching Slack${input?.content === 'channels' ? ' channels' : ''}${input?.query ? `: ${input.query}` : ''}${input?.cursor ? ' (next page)' : ''}`,
-      }),
-    },
-  },
+  transform: display<{ content?: string; cursor?: string; query?: string }>(
+    (input) =>
+      `searching Slack${input?.content === 'channels' ? ' channels' : ''}${input?.query ? `: ${input.query}` : ''}${input?.cursor ? ' (next page)' : ''}`
+  ),
   execute: async ({ query, content, cursor }, context) => {
     spendSlackCall(context?.requestContext);
     const { channelId, messageId, threadId } = channelContext(
