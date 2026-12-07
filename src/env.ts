@@ -22,6 +22,10 @@ export const env = createEnv({
       .string()
       .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
       .optional(),
+    // Bot token of another app in the same workspace that holds
+    // channels:write.invites and is a member of OPT_IN_CHANNEL. The main app's
+    // install was not granted that scope, so opt-in invites go through it.
+    OPT_IN_INVITER_TOKEN: z.string().min(1).optional(),
     LOGS_CHANNEL: z
       .string()
       .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
