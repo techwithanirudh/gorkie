@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "^5.0.26",
+    "@chat-adapter/shared": "^4.45.0",
     "@chat-adapter/slack": "^4.45.0",
     "@github-tools/sdk": "^1.11.1",
     "@json-render/chat": "0.22.0",
