@@ -56,6 +56,18 @@ export const agent = {
   turnTimeoutMs: 45 * 60 * 1000,
 };
 
+// A YSWS turn cannot answer until ysws_check has run. The checker runs inline,
+// so it gets its own short budget, and the steps on either side are capped so
+// a turn that keeps calling tools still ends with a written answer.
+export const yswsCheck = {
+  timeoutMs: 4 * 60 * 1000,
+  maxSteps: 25,
+  // Tool steps after the first ysws_lookup before the check is forced.
+  stepsBeforeCheck: 15,
+  // Tool steps after the check before the model must write its answer.
+  stepsAfterCheck: 2,
+};
+
 export const userMCP = {
   discoveryTimeoutMs: 10_000,
 };

@@ -7,6 +7,31 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-09
+
+- [x] [Known issues] **A YSWS turn always ends with a checked, written
+  answer.** The round-2 benchmark showed the gate worked (79/80 turns called
+  agent-research) but 13/80 turns posted nothing: agent-research is a
+  background task, so the run ended on `skip` or `wait` once it had
+  delegated, and one turn looped `status_update` / `slack` until the harness
+  timed out.
+  - `tools/ysws-check.ts`: a normal (foreground) tool that runs the research
+    agent with `researchAgent.generate` and returns its claim-by-claim
+    verdict as the tool result, in the same turn. Its own budget is
+    `config.yswsCheck` (4 min, 25 steps); a timeout or failure returns a note
+    telling the model to answer and name what is unchecked, instead of
+    throwing. Not listed in `backgroundTasks.tools`, so a `_background`
+    override cannot move it to the background.
+  - `processors/ysws-verify.ts` now counts only this run's `steps`. From the
+    first `ysws_lookup` to the end of the run `skip`, `wait`, `post_message`,
+    `agent-research` and `agent-explore` are hidden. Before the check every
+    step must call a tool; after `stepsBeforeCheck` (15) tool steps the only
+    tool offered is `ysws_check` and it is forced. After the check
+    `toolChoice` is `auto` for `stepsAfterCheck` (2) steps, then `none`, so
+    the model has to write. It now runs after `ToolSearchProcessor` so its
+    allowlist keeps `search_tools` and loaded tools.
+  - Not exercised in a live Slack turn yet.
+
 ## 2026-12-08
 
 - [x] [Known issues] **YSWS verification made structural, hidden shops read,

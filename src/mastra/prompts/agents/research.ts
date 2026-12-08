@@ -68,3 +68,29 @@ Return under 300 words unless the parent explicitly requests a deeper report.
 The parent receives this final response but not your nested tool results. Include exact source locators for every consequential claim.
 
 Do not narrate your search process, include raw dumps, or address the user directly.`;
+
+export const yswsCheckPrompt = ({
+  claims,
+  draft,
+  question,
+}: {
+  claims: string[];
+  draft: string;
+  question: string;
+}) => `You are checking a Hack Club YSWS answer before it is sent. Do the checking yourself.
+
+<question>
+${question}
+</question>
+
+<draft>
+${draft}
+</draft>
+
+<claims>
+${claims.map((claim) => `- ${claim}`).join('\n')}
+</claims>
+
+Recheck every claim against ysws_lookup (set \`program\` for each program named), the program's site and its Slack channel, and follow the checker part of the ysws instructions that ysws_lookup returns. Redo every hours figure from the stated price and rate. Look for what the draft missed: a cheaper item or grant in another shop, a login-only shop nobody searched, a program that closed or has not launched.
+
+Return each claim as confirmed, wrong (with the correct value and its source) or unverifiable, then anything the draft missed. Under 300 words.`;

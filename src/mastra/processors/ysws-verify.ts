@@ -3,33 +3,53 @@ import type {
   ProcessInputStepArgs,
   Processor,
 } from '@mastra/core/processors';
-import { yswsVerifiedPrompt, yswsVerifyPrompt } from '../prompts/processors';
+import { yswsCheck as config } from '../config';
+import {
+  yswsCheckedPrompt,
+  yswsVerifiedPrompt,
+  yswsVerifyPrompt,
+} from '../prompts/processors';
 
-// Asked to fact-check YSWS answers in a prompt, the model mostly skipped it, so
-// a turn that looked something up in ysws_lookup cannot answer until it has
-// handed its draft to agent-research for a claim-by-claim check. Until then
-// every step must call a tool, and the tools that end a turn or post
-// elsewhere are hidden. Counting from the last user message keeps the gate
-// open on the run that wakes up with the checker's result.
-const blocked = new Set(['skip', 'wait', 'post_message']);
+// A turn that looked something up in ysws_lookup has to end with a written,
+// checked answer. Delegating the check to background agent-research let the
+// turn end on skip or wait with nothing posted, so the check is ysws_check, an
+// inline tool. From the first ysws_lookup to the end of the run the tools that
+// end a turn quietly, post elsewhere or start background work stay hidden.
+// Before the check every step must call a tool, and after stepsBeforeCheck
+// tool steps that tool is ysws_check. After it, the model may make
+// stepsAfterCheck more tool calls and then has to write.
+const CHECK = 'ysws_check';
+const hidden = new Set([
+  'skip',
+  'wait',
+  'post_message',
+  'agent-research',
+  'agent-explore',
+]);
 
-function needsVerification({
-  messages,
-  steps,
-}: Pick<ProcessInputStepArgs, 'messages' | 'steps'>) {
-  const lastUser = messages.map(({ role }) => role).lastIndexOf('user');
-  const called = [
-    ...messages
-      .slice(lastUser + 1)
-      .flatMap(({ content }) => content.parts)
-      .flatMap((part) =>
-        part.type === 'tool-invocation' ? [part.toolInvocation.toolName] : []
-      ),
-    ...steps.flatMap(({ toolCalls }) =>
-      toolCalls.map(({ toolName }) => toolName)
-    ),
-  ];
-  return called.includes('ysws_lookup') && !called.includes('agent-research');
+type Stage =
+  | { kind: 'none' }
+  | { kind: 'unchecked'; steps: number }
+  | { kind: 'checked'; steps: number };
+
+// Only this run's steps count: a later run, such as one woken by a task
+// started before the lookup, is a new run and may end quietly.
+function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
+  const calls = steps.map(({ toolCalls }) =>
+    toolCalls.map(({ toolName }) => toolName)
+  );
+  const looked = calls.findIndex((names) => names.includes('ysws_lookup'));
+  if (looked === -1) {
+    return { kind: 'none' };
+  }
+  const checked = calls.findIndex((names) => names.includes(CHECK));
+  return checked === -1
+    ? { kind: 'unchecked', steps: calls.length - looked }
+    : { kind: 'checked', steps: calls.length - 1 - checked };
+}
+
+function visible(tools: ProcessInputStepArgs['tools']) {
+  return Object.keys(tools ?? {}).filter((name) => !hidden.has(name));
 }
 
 export const yswsVerify = {
@@ -37,25 +57,38 @@ export const yswsVerify = {
   stateId: 'ysws-verify',
   name: 'YSWS Verify',
   description:
-    'Holds a YSWS answer until agent-research has checked its claims.',
-  processInputStep: ({ messages, steps, tools }: ProcessInputStepArgs) =>
-    needsVerification({ messages, steps })
-      ? {
-          toolChoice: 'required' as const,
-          activeTools: Object.keys(tools ?? {}).filter(
-            (name) => !blocked.has(name)
-          ),
-        }
-      : undefined,
-  computeStateSignal({ messages, steps, tracking }: ComputeStateSignalArgs) {
-    if (needsVerification({ messages, steps })) {
+    'Makes a YSWS turn check its claims with ysws_check and end with a written answer.',
+  processInputStep: ({ steps, tools }: ProcessInputStepArgs) => {
+    const current = stage({ steps });
+    if (current.kind === 'none') {
+      return;
+    }
+    if (current.kind === 'unchecked') {
+      return current.steps < config.stepsBeforeCheck
+        ? { toolChoice: 'required' as const, activeTools: visible(tools) }
+        : {
+            toolChoice: { type: 'tool' as const, toolName: CHECK },
+            activeTools: [CHECK],
+          };
+    }
+    return {
+      toolChoice:
+        current.steps < config.stepsAfterCheck
+          ? ('auto' as const)
+          : ('none' as const),
+      activeTools: visible(tools),
+    };
+  },
+  computeStateSignal({ steps, tracking }: ComputeStateSignalArgs) {
+    const { kind } = stage({ steps });
+    if (kind !== 'none') {
       return {
         mode: 'snapshot' as const,
-        cacheKey: 'verify',
-        contents: yswsVerifyPrompt,
+        cacheKey: kind,
+        contents: kind === 'unchecked' ? yswsVerifyPrompt : yswsCheckedPrompt,
       };
     }
-    if (tracking?.currentCacheKey === 'verify') {
+    if (tracking?.currentCacheKey && tracking.currentCacheKey !== 'clear') {
       return {
         mode: 'snapshot' as const,
         cacheKey: 'clear',

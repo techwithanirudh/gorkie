@@ -49,6 +49,7 @@ import { agentModel, summarizer as summarizerModel } from '../providers';
 import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
 import { deferredTools, orchestratorTools } from '../tools/toolsets';
+import { yswsCheckTool } from '../tools/ysws-check';
 import { pauseSandbox, workspace } from '../workspace';
 import { autoBackground } from '../workspace/tools';
 import { exploreAgent } from './explore';
@@ -163,7 +164,6 @@ const orchestrator = new Agent({
               ),
             },
     },
-    yswsVerify,
     wrapUp({
       ...wrapUpConfig.orchestrator,
       timeoutMs: config.turnTimeoutMs,
@@ -181,6 +181,8 @@ const orchestrator = new Agent({
         autoLoad: true,
       },
     }),
+    // After tool search, so its allowlist keeps search_tools and loaded tools.
+    yswsVerify,
     new TokenLimiterProcessor({
       limit: config.maxTokens.input,
       trimMode: 'contiguous',
@@ -191,7 +193,10 @@ const orchestrator = new Agent({
   tools: async ({ requestContext }) => {
     const { channelId, isDM, threadId, userId } =
       channelContext(requestContext);
-    const base = await orchestratorTools();
+    const base = {
+      ...(await orchestratorTools()),
+      ysws_check: yswsCheckTool,
+    };
     if (!userId) {
       return base;
     }

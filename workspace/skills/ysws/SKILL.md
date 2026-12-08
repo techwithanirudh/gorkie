@@ -16,8 +16,9 @@ organiser message.
 A YSWS answer is only sent after every claim in it has been checked. Take as
 many tool calls as that needs; a slow right answer beats a fast wrong one. Do
 all five steps below, in order, every time. Step 5 is enforced: after a
-ysws_lookup you cannot answer or skip until agent-research has checked your
-draft.
+ysws_lookup you cannot answer until `ysws_check` has checked your draft, and
+`skip`, `wait` and delegation stay off for the rest of the turn. Every YSWS
+turn ends with a written answer.
 
 ## Step 1. Search wide
 
@@ -146,14 +147,14 @@ Never say hours from before then count unless the program's FAQ says so.
 
 ## Step 5. Verify the draft, then send
 
-Every YSWS answer goes to a checker first. Send `agent-research` the
+Every YSWS answer goes to a checker first. Call `ysws_check` with the
 question, your draft, and each claim with the source you used: program open
 for new ships, deadline, item, price, hours with the sum that produced them,
 rate, what the grant covers, and every "none" claim with what you searched.
-Ask it to recheck each claim against `ysws_lookup`, the program site and the
-program's Slack channel, redo every sum, and return each claim as confirmed,
-wrong (with the correct value and source) or unverifiable. Then answer from
-its result.
+Put the draft only in `ysws_check`, not in your reply text. It runs in this
+turn and returns each claim as confirmed, wrong (with the correct value and
+source) or unverifiable. Then write the answer from its result straight
+away; nothing more will arrive later.
 
 If you are that checker: do exactly this yourself, do not delegate, and look
 for what the draft missed too (a cheaper item or grant in another shop, a
