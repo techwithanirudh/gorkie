@@ -5,8 +5,7 @@ const secretKey = /token|secret|password|pub_secret|permalink_public/i;
 export function redactSecrets(value: unknown): unknown {
   if (typeof value === 'string') {
     return value
-      .replace(/\bxox[a-z]-[\w-]+/gi, '[redacted]')
-      .replace(/\bxapp-[\w-]+/gi, '[redacted]')
+      .replace(/\b(?:xox[a-z]|xapp)-[\w-]+/gi, '[redacted]')
       .replace(/([?&]pub_secret=)[^&\s"]+/gi, '$1[redacted]');
   }
   if (Array.isArray(value)) {

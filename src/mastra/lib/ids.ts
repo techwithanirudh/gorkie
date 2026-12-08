@@ -1,4 +1,9 @@
-import type { SlackId } from '../types';
+export interface SlackId {
+  channel: string | undefined;
+  // The thread root, when a reply's permalink names it.
+  threadTs?: string;
+  ts: string | undefined;
+}
 
 // The Chat SDK Slack adapter spells a conversation as `slack:<channel>` and a
 // thread as `slack:<channel>:<ts>` (@chat-adapter/slack encodeThreadId).

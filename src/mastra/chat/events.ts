@@ -34,7 +34,7 @@ export function registerEvents(): void {
   bot.onModalSubmit(
     feedbackIds.modal,
     guarded((event) =>
-      recordFeedbackDetails({ comment: event.values.details, event })
+      recordFeedbackDetails({ comment: event.values['details'], event })
     )
   );
   bot.onModalClose(

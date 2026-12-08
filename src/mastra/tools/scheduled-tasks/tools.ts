@@ -2,8 +2,8 @@ import { createTool } from '@mastra/core/tools';
 import { computeNextFireAt, validateCron } from '@mastra/core/workflows';
 import { z } from 'zod';
 import { agent as agentConfig, scheduledTasks } from '../../config';
-import { channelContext } from '../../lib/context';
-import { input, output } from '../../types/tools/index';
+import { display } from '../../lib/tool';
+import { ownedSchedule, scheduleScope, wakeOptions } from './queries';
 
 const minMinutes = scheduledTasks.minInterval / 60_000;
 
@@ -33,11 +33,11 @@ function assertMinimumInterval({
   }
 }
 
-export const createScheduledTaskTool = createTool({
+const createScheduledTaskTool = createTool({
   id: 'create_scheduled_task',
-  transform: { display: { input: () => ({ summary: 'scheduling a task' }) } },
+  transform: display('scheduling a task'),
   description: `Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`,
-  inputSchema: input({
+  inputSchema: z.strictObject({
     task: z.string().min(1).describe('Prompt to run on the schedule.'),
     runAt: z.iso
       .datetime({ offset: true })
@@ -64,18 +64,8 @@ export const createScheduledTaskTool = createTool({
       .optional()
       .describe('IANA timezone, such as America/New_York.'),
   }),
-  outputSchema: output({ schedule: z.unknown() }),
   execute: async ({ task, cron, runAt, name, timezone }, context) => {
-    const service = context.mastra?.schedules;
-    const threadId = context.agent?.threadId;
-    const resourceId = context.agent?.resourceId;
-    if (!(threadId && resourceId)) {
-      throw new Error('No current Slack thread/resource to schedule into.');
-    }
-    if (!service) {
-      throw new Error('No Mastra schedule service is available.');
-    }
-
+    const { resourceId, schedules, threadId } = scheduleScope(context);
     if (Boolean(cron) === Boolean(runAt)) {
       throw new Error('Set exactly one of cron (repeating) or runAt (once).');
     }
@@ -85,30 +75,70 @@ export const createScheduledTaskTool = createTool({
     if (cron) {
       assertMinimumInterval({ cron, timezone });
     }
-
     return {
-      schedule: await service.create({
-        agentId: agentConfig.id,
+      schedule: await schedules.create({
+        ...wakeOptions(context.requestContext),
         ...(cron ? { cron } : { runAt: Date.parse(runAt ?? '') }),
         prompt: task,
         threadId,
         resourceId,
-        signalType: 'notification',
-        ifActive: { behavior: 'persist' },
-        ifIdle: {
-          behavior: 'wake',
-          streamOptions: {
-            requestContext: {
-              channel: {
-                ...channelContext(context.requestContext),
-                messageId: undefined,
-              },
-            },
-          },
-        },
         ...(name ? { name } : {}),
         ...(timezone ? { timezone } : {}),
       }),
     };
   },
 });
+
+const listScheduledTasksTool = createTool({
+  id: 'list_scheduled_tasks',
+  transform: display('checking scheduled tasks'),
+  description:
+    'List the scheduled tasks, repeating and one-off, belonging to the current Slack conversation resource.',
+  inputSchema: z.strictObject({}),
+  execute: async (_input, context) => {
+    const { resourceId, schedules } = scheduleScope(context);
+    return {
+      schedules: await schedules.list({ agentId: agentConfig.id, resourceId }),
+    };
+  },
+});
+
+const scheduleActions = {
+  pause: 'pausing a scheduled task',
+  resume: 'resuming a scheduled task',
+  delete: 'deleting a scheduled task',
+} as const;
+
+const manageScheduledTaskTool = createTool({
+  id: 'manage_scheduled_task',
+  transform: display<{ action?: keyof typeof scheduleActions }>((input) =>
+    input?.action ? scheduleActions[input.action] : 'managing a scheduled task'
+  ),
+  description:
+    'Pause, resume, or permanently delete a recurring schedule in the current Slack conversation. Pausing keeps the schedule so it can be resumed later.',
+  inputSchema: z.strictObject({
+    id: z.string().min(1).describe('Schedule ID.'),
+    action: z.enum(['pause', 'resume', 'delete']),
+  }),
+  execute: async ({ id, action }, context) => {
+    const { resourceId, schedules } = scheduleScope(context);
+    if (!(await ownedSchedule({ schedules, id, resourceId }))) {
+      throw new Error(`Schedule ${id} was not found in this conversation.`);
+    }
+    if (action === 'delete') {
+      await schedules.delete(id);
+      return { id, action };
+    }
+    const schedule =
+      action === 'pause'
+        ? await schedules.pause(id)
+        : await schedules.resume(id);
+    return { id, action, schedule };
+  },
+});
+
+export const scheduledTaskTools = {
+  create_scheduled_task: createScheduledTaskTool,
+  list_scheduled_tasks: listScheduledTasksTool,
+  manage_scheduled_task: manageScheduledTaskTool,
+};

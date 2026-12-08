@@ -5,8 +5,17 @@ import { Sandbox } from 'e2b';
 import { env } from '@/env';
 import { sandbox as config } from '../config';
 import { logger } from '../lib/logger';
-import type { Job, JobEnd } from '../types/jobs';
 import { getSandbox } from './index';
+
+type JobEnd = 'complete' | 'failed' | 'stopped';
+
+export interface Job {
+  description: string;
+  done: Promise<JobEnd>;
+  handle: ProcessHandle;
+  startedAt: number;
+  stopped: boolean;
+}
 
 const jobs = new Map<string, Map<string, Job>>();
 const restored = new Set<string>();
@@ -113,12 +122,13 @@ export async function killJobs(threadId: string): Promise<number> {
     })
       .nextItems()
       .catch(() => []);
-    const sandbox =
-      live.length > 0
-        ? await getSandbox(new RequestContext([['channel', { threadId }]]))
-        : undefined;
-    if (sandbox) {
-      await restoreJobs({ sandbox, threadId });
+    if (live.length > 0) {
+      await restoreJobs({
+        sandbox: await getSandbox(
+          new RequestContext([['channel', { threadId }]])
+        ),
+        threadId,
+      });
     }
   }
   const running = threadJobs(threadId);

@@ -81,7 +81,7 @@ writing or modifying code. It is the source of truth for coding rules.
 - Small functions: prefer early returns over nesting.
 - No type casts to silence TypeScript: validate with Zod at boundaries instead.
 - No what-comments, no JSDoc. Comment only a non-obvious *why*.
-- Types live in `src/mastra/types/`, not scattered across modules.
+- A type or schema with one consuming module lives in that module; `src/mastra/types/` holds only shapes shared across areas. Import by direct path, no barrel files.
 - Direct names: delete dead wrappers instead of renaming them.
 - No em dashes anywhere (markdown, prose, comments, replies). Use a comma, colon, or period instead.
 
@@ -91,6 +91,8 @@ After code changes:
 
 1. `bun run typecheck`
 2. `bun run check` (Biome/ultracite) and `bun run check:spelling`
+
+This repo has no tests; do not add any. Verification is typecheck, Biome, spelling and check-deps.
 
 ## Resources
 

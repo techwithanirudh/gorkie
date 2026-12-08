@@ -3,7 +3,17 @@ import type { Element, ElementContent, RootContent, Text } from 'hast';
 import { fromHtml } from 'hast-util-from-html';
 import { defaultHandlers, type Options, toMdast } from 'hast-util-to-mdast';
 import type { Root } from 'mdast';
-import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
+
+export interface CanvasTableBlock {
+  header: string[];
+  rows: string[][];
+  type: 'table';
+}
+
+export type CanvasBlock =
+  | { level: 1 | 2 | 3; markdown: string; text: string; type: 'heading' }
+  | { markdown: string; type: 'markdown' }
+  | CanvasTableBlock;
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };
 const mention = /(!\[\]\([@#][A-Z0-9]+\))/;
@@ -27,6 +37,15 @@ const conversion: Options = {
             ? { alt: '', type: 'image', url: part.slice(4, -1) }
             : { type: 'text', value: part }
         ),
+  },
+};
+
+// In a cell, a <br> separates lines that come back joined by <br>.
+const cellConversion: Options = {
+  ...conversion,
+  handlers: {
+    ...conversion.handlers,
+    br: () => ({ type: 'html', value: '\n' }),
   },
 };
 
@@ -69,24 +88,13 @@ function assertWritable(node: RootContent): void {
 }
 
 function toMarkdownRoot({
-  cell = false,
   nodes,
+  options,
 }: {
-  cell?: boolean;
   nodes: ElementContent[];
+  options: Options;
 }): Root {
-  const tree = toMdast(
-    { children: nodes, type: 'root' },
-    cell
-      ? {
-          ...conversion,
-          handlers: {
-            ...conversion.handlers,
-            br: () => ({ type: 'html', value: '\n' }),
-          },
-        }
-      : conversion
-  );
+  const tree = toMdast({ children: nodes, type: 'root' }, options);
   return tree.type === 'root' ? tree : { children: [], type: 'root' };
 }
 
@@ -98,7 +106,9 @@ function markdown(tree: Root): string {
 // by <br>, so each comes back as one line here. A list item's trailing <br>
 // carries nothing.
 function cellText(cell: Element): string {
-  return markdown(toMarkdownRoot({ cell: true, nodes: cell.children }))
+  return markdown(
+    toMarkdownRoot({ nodes: cell.children, options: cellConversion })
+  )
     .split('\n')
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0)
@@ -151,7 +161,7 @@ function blocksFrom(nodes: RootContent[]): CanvasBlock[] {
     if (node.type === 'element' && node.tagName === 'table') {
       return [tableBlock(node)];
     }
-    const tree = toMarkdownRoot({ nodes: [node] });
+    const tree = toMarkdownRoot({ nodes: [node], options: conversion });
     const level =
       node.type === 'element' ? headingLevels[node.tagName] : undefined;
     return level

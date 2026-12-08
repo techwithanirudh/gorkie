@@ -48,35 +48,39 @@ export const sandbox = {
   name: 'Sandbox Lifecycle',
   description:
     'Extends sandbox lifetime during active tool use, then pauses it once the turn finishes.',
-  async processToolResult(args: ProcessToolResultArgs) {
-    const { requestContext, toolName } = args;
-    if (!requestContext) {
-      return;
-    }
-    if (!(usedSandbox(requestContext) || workspaceToolNames.has(toolName))) {
+  async processToolResult({ requestContext, toolName }: ProcessToolResultArgs) {
+    if (
+      !(
+        requestContext &&
+        (usedSandbox(requestContext) || workspaceToolNames.has(toolName))
+      )
+    ) {
       return;
     }
     try {
       const sandbox = await getSandbox(requestContext);
-      await sandbox?.retryOnDead(() =>
+      await sandbox.retryOnDead(() =>
         sandbox.e2b.setTimeout(sandboxConfig.timeout)
       );
     } catch (error) {
       logger.debug('[sandbox] failed to extend lifetime', { error });
     }
   },
-  async processOutputResult(args: ProcessOutputResultArgs) {
-    const { requestContext, messages } = args;
+  async processOutputResult({
+    requestContext,
+    messages,
+  }: ProcessOutputResultArgs) {
+    if (!requestContext) {
+      return messages;
+    }
     const { threadId } = channelContext(requestContext);
-    const live =
-      requestContext && threadId && usedSandbox(requestContext)
-        ? await getSandbox(requestContext).catch(() => undefined)
-        : undefined;
-    if (live && threadId) {
-      await restoreJobs({ sandbox: live, threadId });
+    if (threadId && usedSandbox(requestContext)) {
+      const live = await getSandbox(requestContext).catch(() => undefined);
+      if (live) {
+        await restoreJobs({ sandbox: live, threadId });
+      }
     }
     if (
-      requestContext &&
       runningJobCount(threadId) === 0 &&
       !(await hasRunningBackgroundTask(requestContext))
     ) {

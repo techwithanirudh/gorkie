@@ -32,7 +32,7 @@ export const slackIdentity: SpanOutputProcessor = {
     if (span.type !== SpanType.AGENT_RUN || span.getParentSpanId()) {
       return span;
     }
-    if (!span.requestContext?.channel) {
+    if (!span.requestContext?.['channel']) {
       return span;
     }
     const slack = channelContext(span.requestContext);

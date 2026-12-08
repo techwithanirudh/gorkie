@@ -2,6 +2,7 @@ import {
   isBadRequestError,
   StreamErrorRetryProcessor,
 } from '@mastra/core/processors';
+import { z } from 'zod';
 import { modelErrors } from '../observability/model-errors';
 
 function errorMessage(error: unknown): string {
@@ -33,19 +34,12 @@ export function defaultErrorProcessors() {
         // A 400 is deterministic, so fall through to the next model instead.
         { match: isBadRequestError, maxRetries: 0 },
         {
-          match: (error) => {
-            const code =
-              error && typeof error === 'object' && 'code' in error
-                ? error.code
-                : undefined;
-            if (
-              typeof code === 'string' &&
-              code.toUpperCase() === 'ECONNRESET'
-            ) {
-              return true;
-            }
-            return /econnreset|socket hang up/i.test(errorMessage(error));
-          },
+          match: (error) =>
+            z
+              .object({ code: z.string() })
+              .safeParse(error)
+              .data?.code.toUpperCase() === 'ECONNRESET' ||
+            /econnreset|socket hang up/i.test(errorMessage(error)),
           maxRetries: 2,
           delayMs: ({ retryCount }) => Math.min(1000 * 2 ** retryCount, 30_000),
         },

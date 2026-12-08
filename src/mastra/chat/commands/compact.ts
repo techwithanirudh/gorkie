@@ -2,9 +2,9 @@ import { Memory } from '@mastra/memory';
 import { agent as agentConfig } from '../../config';
 import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
-import type { CommandHandler } from '../../types';
 import { getMastra } from '../instance';
 import { notify } from '../notify';
+import type { CommandHandler } from './index';
 
 async function compactThread(slackThreadId: string): Promise<string> {
   const agent = getMastra().getAgentById(agentConfig.id);
@@ -48,6 +48,8 @@ export const compact: CommandHandler = ({ message, thread }) => {
     })
     .then((text) =>
       notify({ messageId: message.id, text, thread, user: message.author })
-    );
+    )
+    // notify logs its own failures.
+    .catch(() => undefined);
   return Promise.resolve();
 };

@@ -12,16 +12,11 @@ import { codeModeToolNames, requireSandbox } from '../../workspace';
 import { workspaceTools } from '../../workspace/tools';
 import { codeTools } from '../toolsets';
 
-const transport = new E2BCodeModeTransport();
+// The orchestrator's programs also reach this thread's sandbox files and shell;
+// research's reach Slack and the documentation MCP tools only.
+export type CodeModeKind = 'orchestrator' | 'research';
 
-async function getSandboxTools(
-  requestContext?: RequestContext
-): Promise<ToolsInput> {
-  const tools = await workspaceTools(requestContext);
-  return Object.fromEntries(
-    Object.entries(tools).filter(([name]) => codeModeToolNames.has(name))
-  );
-}
+const transport = new E2BCodeModeTransport();
 
 const timedOut = z.object({
   success: z.literal(false),
@@ -30,6 +25,27 @@ const timedOut = z.object({
     message: z.string().startsWith('Code Mode execution timed out'),
   }),
 });
+
+async function kindTools({
+  kind,
+  requestContext,
+  slackCodeTools,
+}: {
+  kind: CodeModeKind;
+  requestContext?: RequestContext;
+  slackCodeTools: ToolsInput;
+}): Promise<ToolsInput> {
+  if (kind === 'research') {
+    return slackCodeTools;
+  }
+  const sandboxTools = Object.entries(await workspaceTools(requestContext));
+  return {
+    ...slackCodeTools,
+    ...Object.fromEntries(
+      sandboxTools.filter(([name]) => codeModeToolNames.has(name))
+    ),
+  };
+}
 
 function capResult(outcome: unknown): unknown {
   const size = JSON.stringify(outcome ?? null)?.length ?? 0;
@@ -45,20 +61,13 @@ function capResult(outcome: unknown): unknown {
   };
 }
 
-async function createCodeModeInstance({
-  workspaceAccess,
-}: {
-  workspaceAccess: boolean;
-}) {
+async function createCodeModeInstance(kind: CodeModeKind) {
   const mcp = await mcpTools();
   const slackCodeTools = { ...mcp.tools, ...codeTools };
-  const tools = workspaceAccess
-    ? { ...slackCodeTools, ...(await getSandboxTools()) }
-    : slackCodeTools;
   const modeConfig = {
     id: 'slack',
     timeout: sandboxConfig.codeModeTimeoutMs,
-    tools,
+    tools: await kindTools({ kind, slackCodeTools }),
   };
   const mode = createCodeMode(modeConfig, transport);
 
@@ -80,19 +89,14 @@ async function createCodeModeInstance({
       tool: mode.tool,
       toolName: 'slack',
     });
-    const runTools: ToolsInput = workspaceAccess
-      ? {
-          ...slackCodeTools,
-          ...(await getSandboxTools(context.requestContext)),
-        }
-      : slackCodeTools;
+    const runTools = await kindTools({
+      kind,
+      requestContext: context.requestContext,
+      slackCodeTools,
+    });
 
     const { execute } = createCodeModeTool(
-      {
-        ...modeConfig,
-        sandbox,
-        tools: runTools,
-      },
+      { ...modeConfig, sandbox, tools: runTools },
       {
         run: (options) =>
           transport.run({
@@ -141,40 +145,31 @@ type CodeModeInstance = Awaited<
   ReturnType<typeof createCodeModeInstance>
 >['mode'];
 
-const instances = new Map<string, Promise<CodeModeInstance>>();
+const instances = new Map<CodeModeKind, Promise<CodeModeInstance>>();
 
-export function codeMode({
-  files,
-}: {
-  files: boolean;
-}): Promise<CodeModeInstance> {
-  const key = files ? 'workspace' : 'slack';
-  const existing = instances.get(key);
+export function codeMode(kind: CodeModeKind): Promise<CodeModeInstance> {
+  const existing = instances.get(kind);
   if (existing) {
     return existing;
   }
   // An instance built from a failed MCP listing, or one that failed to build,
   // is not kept, so the next turn builds it again.
-  const started = createCodeModeInstance({ workspaceAccess: files }).then(
-    ({ complete, mode }) => {
-      if (!complete) {
-        instances.delete(key);
-      }
-      return mode;
+  const started = createCodeModeInstance(kind).then(({ complete, mode }) => {
+    if (!complete) {
+      instances.delete(kind);
     }
-  );
-  started.catch(() => instances.delete(key));
-  instances.set(key, started);
+    return mode;
+  });
+  started.catch(() => instances.delete(kind));
+  instances.set(kind, started);
   return started;
 }
 
-export async function codeModeSystemPrompt({
-  files,
-}: {
-  files: boolean;
-}): Promise<string> {
+export async function codeModeSystemPrompt(
+  kind: CodeModeKind
+): Promise<string> {
   return codeModePrompt({
-    instructions: (await codeMode({ files })).instructions,
-    files,
+    instructions: (await codeMode(kind)).instructions,
+    kind,
   });
 }

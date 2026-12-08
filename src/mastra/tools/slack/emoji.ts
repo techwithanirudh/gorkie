@@ -2,7 +2,7 @@ import { readResponseWithSizeLimit } from '@ai-sdk/provider-utils';
 import type { RequestContext } from '@mastra/core/request-context';
 import type { E2BSandbox } from '@mastra/e2b';
 import { slack } from '../../chat/client';
-import { emoji, image } from '../../config';
+import { image } from '../../config';
 import { viewableImageType } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { sandboxPath } from '../../workspace';
@@ -11,6 +11,32 @@ import { safeFilename } from './utils';
 let cachedList:
   | { entries: Record<string, string>; expiresAt: number }
   | undefined;
+
+async function emojiList(
+  requestContext: RequestContext
+): Promise<Record<string, string>> {
+  if (!cachedList || cachedList.expiresAt <= Date.now()) {
+    spendSlackCall(requestContext);
+    const response = await slack.webClient.emoji.list();
+    cachedList = {
+      entries: response.emoji ?? {},
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    };
+  }
+  return cachedList.entries;
+}
+
+function isEmojiCdn(url: URL): boolean {
+  const host =
+    url.hostname === 'emoji.slack-edge.com' ||
+    (url.hostname === 'my.slack.com' &&
+      /^\/emoji\/[^/]+\/[^/]+$/.test(url.pathname));
+  return (
+    url.protocol === 'https:' &&
+    host &&
+    !(url.username || url.password || url.port)
+  );
+}
 
 export async function downloadEmoji({
   shortcode,
@@ -25,56 +51,35 @@ export async function downloadEmoji({
   requestContext: RequestContext;
   signal?: AbortSignal;
 }) {
-  const [, name] = shortcode.trim().split(':');
-  if (!cachedList || cachedList.expiresAt <= Date.now()) {
-    spendSlackCall(requestContext);
-    const response = await slack.webClient.emoji.list();
-    cachedList = {
-      entries: response.emoji ?? {},
-      expiresAt: Date.now() + emoji.listTtl,
-    };
-  }
-  let current = name;
+  const name = shortcode.trim().replace(/^:|:$/g, '');
+  const entries = await emojiList(requestContext);
   const visited = new Set<string>();
-  let url: string | undefined;
-  while (!visited.has(current)) {
+  let current = name;
+  let entry = entries[current];
+  while (entry?.startsWith('alias:')) {
+    if (visited.has(current)) {
+      throw new Error(`:${name}: has a circular emoji alias.`);
+    }
     visited.add(current);
-    const entry = cachedList.entries[current];
-    if (!entry) {
-      throw new Error(
-        `:${name}: is not a custom emoji in this workspace. Standard Unicode emoji do not have downloadable Slack files.`
-      );
-    }
-    if (!entry.startsWith('alias:')) {
-      url = entry;
-      break;
-    }
     current = entry.slice('alias:'.length);
+    entry = entries[current];
   }
-  if (!url) {
-    throw new Error(`:${name}: has a circular emoji alias.`);
+  if (!entry) {
+    throw new Error(
+      `:${name}: is not a custom emoji in this workspace. Standard Unicode emoji do not have downloadable Slack files.`
+    );
   }
-  const parsed = new URL(url);
-  const allowedHost =
-    parsed.hostname === 'emoji.slack-edge.com' ||
-    (parsed.hostname === 'my.slack.com' &&
-      /^\/emoji\/[^/]+\/[^/]+$/.test(parsed.pathname));
-  if (
-    parsed.protocol !== 'https:' ||
-    !allowedHost ||
-    parsed.username ||
-    parsed.password ||
-    parsed.port
-  ) {
+  const url = new URL(entry);
+  if (!isEmojiCdn(url)) {
     throw new Error(`Refusing to fetch :${name}: outside Slack's emoji CDN.`);
   }
-  const response = await fetch(parsed, { redirect: 'error', signal });
+  const response = await fetch(url, { redirect: 'error', signal });
   if (!response.ok) {
     throw new Error(`Failed to download :${name}: (${response.status}).`);
   }
   const bytes = await readResponseWithSizeLimit({
     response,
-    url: parsed.href,
+    url: url.href,
     maxBytes: image.maxViewBytes,
   });
   const mimeType = viewableImageType(bytes);
@@ -94,10 +99,5 @@ export async function downloadEmoji({
       signal,
     });
   });
-  return {
-    path,
-    filename: savedName,
-    mimeType,
-    size: bytes.byteLength,
-  };
+  return { path, filename: savedName, mimeType, size: bytes.byteLength };
 }

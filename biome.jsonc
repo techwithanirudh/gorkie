@@ -52,13 +52,29 @@
     "enabled": true,
     "rules": {
       "complexity": {
-        "noExcessiveCognitiveComplexity": "off"
+        // Conflicts with tsconfig's noPropertyAccessFromIndexSignature, which
+        // requires bracket access on index-signature records.
+        "useLiteralKeys": "off",
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": { "maxAllowedComplexity": 15 }
+        },
+        "noExcessiveLinesPerFunction": {
+          "level": "error",
+          "options": { "maxLines": 80, "skipBlankLines": true }
+        },
+        "useMaxParams": { "level": "error", "options": { "max": 2 } }
+      },
+      "nursery": {
+        "useExhaustiveSwitchCases": "error",
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
       },
       "correctness": {
         "noUnusedImports": "error"
       },
       "performance": {
-        "noBarrelFile": "off",
+        "noBarrelFile": "error",
         "noNamespaceImport": "off",
         "useTopLevelRegex": "off"
       },
@@ -81,5 +97,17 @@
       "interpolation": true
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/mastra/chat/handlers.ts"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useMaxParams": { "level": "error", "options": { "max": 4 } }
+          }
+        }
+      }
+    }
+  ],
   "extends": ["ultracite/biome/core"]
 }

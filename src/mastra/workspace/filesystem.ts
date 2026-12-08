@@ -1,17 +1,10 @@
 import { posix } from 'node:path';
-import type {
-  CopyOptions,
-  FileContent,
-  FileEntry,
-  FileStat,
-  ListOptions,
-  ReadOptions,
-  RemoveOptions,
-  WriteOptions,
-} from '@mastra/core/workspace';
 import { PermissionError } from '@mastra/core/workspace';
 import { type E2BSandbox, E2BSandboxFilesystem } from '@mastra/e2b';
 import { sandbox as config, file as fileLimits } from '../config';
+
+type Args<K extends keyof E2BSandboxFilesystem> =
+  E2BSandboxFilesystem[K] extends (...args: infer A) => unknown ? A : never;
 
 // Mastra's E2B filesystem resolves relative paths against "/", confines
 // nothing, and reads a file whole. This keeps the tools inside the work
@@ -23,10 +16,7 @@ export class E2BFilesystem extends E2BSandboxFilesystem {
     super(sandbox);
   }
 
-  override async readFile(
-    path: string,
-    options?: ReadOptions
-  ): Promise<string | Buffer> {
+  override async readFile(...[path, options]: Args<'readFile'>) {
     const filePath = this.resolve(path);
     const { size } = await super.stat(filePath);
     if (size > fileLimits.maxReadBytes) {
@@ -37,58 +27,43 @@ export class E2BFilesystem extends E2BSandboxFilesystem {
     return super.readFile(filePath, options);
   }
 
-  override writeFile(
-    path: string,
-    content: FileContent,
-    options?: WriteOptions
-  ): Promise<void> {
-    return super.writeFile(this.resolve(path), content, options);
+  override writeFile(...[path, ...rest]: Args<'writeFile'>) {
+    return super.writeFile(this.resolve(path), ...rest);
   }
 
-  override appendFile(path: string, content: FileContent): Promise<void> {
-    return super.appendFile(this.resolve(path), content);
+  override appendFile(...[path, ...rest]: Args<'appendFile'>) {
+    return super.appendFile(this.resolve(path), ...rest);
   }
 
-  override deleteFile(path: string, options?: RemoveOptions): Promise<void> {
-    return super.deleteFile(this.resolve(path), options);
+  override deleteFile(...[path, ...rest]: Args<'deleteFile'>) {
+    return super.deleteFile(this.resolve(path), ...rest);
   }
 
-  override copyFile(
-    src: string,
-    dest: string,
-    options?: CopyOptions
-  ): Promise<void> {
+  override copyFile(...[src, dest, options]: Args<'copyFile'>) {
     return super.copyFile(this.resolve(src), this.resolve(dest), options);
   }
 
-  override moveFile(
-    src: string,
-    dest: string,
-    options?: CopyOptions
-  ): Promise<void> {
+  override moveFile(...[src, dest, options]: Args<'moveFile'>) {
     return super.moveFile(this.resolve(src), this.resolve(dest), options);
   }
 
-  override mkdir(
-    path: string,
-    options?: { recursive?: boolean }
-  ): Promise<void> {
-    return super.mkdir(this.resolve(path), options);
+  override mkdir(...[path, ...rest]: Args<'mkdir'>) {
+    return super.mkdir(this.resolve(path), ...rest);
   }
 
-  override rmdir(path: string, options?: RemoveOptions): Promise<void> {
-    return super.rmdir(this.resolve(path), options);
+  override rmdir(...[path, ...rest]: Args<'rmdir'>) {
+    return super.rmdir(this.resolve(path), ...rest);
   }
 
-  override readdir(path: string, options?: ListOptions): Promise<FileEntry[]> {
-    return super.readdir(this.resolve(path), options);
+  override readdir(...[path, ...rest]: Args<'readdir'>) {
+    return super.readdir(this.resolve(path), ...rest);
   }
 
-  override exists(path: string): Promise<boolean> {
+  override exists(path: string) {
     return super.exists(this.resolve(path));
   }
 
-  override stat(path: string): Promise<FileStat> {
+  override stat(path: string) {
     return super.stat(this.resolve(path));
   }
 

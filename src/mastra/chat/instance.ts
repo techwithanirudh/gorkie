@@ -1,28 +1,21 @@
 import type { Mastra } from '@mastra/core/mastra';
 import type { Chat } from 'chat';
 
-let chatInstance: Chat | undefined;
-
-export function setChat(bot: Chat): void {
-  chatInstance = bot;
+// Set once at startup; modules that load earlier read them lazily.
+function late<T>(name: string) {
+  let value: T | undefined;
+  return {
+    get: (): T => {
+      if (!value) {
+        throw new Error(`${name} is not initialized yet.`);
+      }
+      return value;
+    },
+    set: (next: T): void => {
+      value = next;
+    },
+  };
 }
 
-export function chat(): Chat {
-  if (!chatInstance) {
-    throw new Error('Chat SDK is not initialized yet.');
-  }
-  return chatInstance;
-}
-
-let mastraInstance: Mastra | undefined;
-
-export function setMastra(mastra: Mastra): void {
-  mastraInstance = mastra;
-}
-
-export function getMastra(): Mastra {
-  if (!mastraInstance) {
-    throw new Error('Mastra is not initialized yet.');
-  }
-  return mastraInstance;
-}
+export const { get: chat, set: setChat } = late<Chat>('Chat SDK');
+export const { get: getMastra, set: setMastra } = late<Mastra>('Mastra');

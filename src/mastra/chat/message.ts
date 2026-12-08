@@ -1,5 +1,7 @@
 import type { Message } from 'chat';
-import { slackRawTextSchema } from '../types';
+import { z } from 'zod';
+
+const slackRawTextSchema = z.looseObject({ text: z.string() });
 
 // Slack folds a connector app's "Sent using" footer into the message text.
 export function rawText(message: Message): string {

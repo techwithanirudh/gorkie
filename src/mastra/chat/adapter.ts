@@ -13,7 +13,6 @@ import pLimit from 'p-limit';
 import pThrottle from 'p-throttle';
 import { z } from 'zod';
 import { activity } from '../config';
-import { activityPlanMarkerSchema } from '../types/progress';
 import { withoutLeadingMentions } from './message';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
@@ -72,7 +71,9 @@ export class SlackAgentAdapter extends SlackAdapter {
   }
 
   protected override planToBlockKit(plan: PlanModel): unknown[] {
-    if (!activityPlanMarkerSchema.safeParse(plan).success) {
+    if (
+      !z.object({ gorkieActivity: z.literal(true) }).safeParse(plan).success
+    ) {
       return super.planToBlockKit(plan);
     }
     return super.planToBlockKit(plan).map((block, index) => ({

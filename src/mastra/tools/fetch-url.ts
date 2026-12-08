@@ -1,9 +1,8 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { exa as exaConfig } from '../config';
 import { exa, withExaTimeout } from '../lib/exa';
 import { assertWithinLimit } from '../lib/limits';
-import { input, output } from '../types/tools/index';
+import { display } from '../lib/tool';
 
 export const fetchUrlTool = createTool({
   id: 'fetch_url',
@@ -17,24 +16,14 @@ This extracts readable article content, so it fails on anything that isn't a pla
 - Raw/binary file downloads: PDFs, images, zips.
 
 Each call uses one of the person's web lookups, the same limit as search_web.`,
-  inputSchema: input({
+  inputSchema: z.strictObject({
     url: z.url().describe('The exact URL to fetch.'),
   }),
-  outputSchema: output({
-    url: z.url(),
-    title: z.string(),
-    text: z.string(),
-  }),
-  transform: {
-    display: {
-      input: ({ input }) => ({
-        summary:
-          input?.url && URL.canParse(input.url)
-            ? `reading ${new URL(input.url).hostname}`
-            : 'reading a page',
-      }),
-    },
-  },
+  transform: display<{ url?: string }>((input) =>
+    input?.url && URL.canParse(input.url)
+      ? `reading ${new URL(input.url).hostname}`
+      : 'reading a page'
+  ),
   execute: async ({ url }, { abortSignal, requestContext }) => {
     await assertWithinLimit({ kind: 'web', requestContext });
     const [result] = (
@@ -42,7 +31,7 @@ Each call uses one of the person's web lookups, the same limit as search_web.`,
         request: exa.getContents([url], {
           text: { maxCharacters: 8000 },
           livecrawl: 'preferred',
-          livecrawlTimeout: exaConfig.livecrawlTimeoutMs,
+          livecrawlTimeout: 15_000,
         }),
         signal: abortSignal,
       })

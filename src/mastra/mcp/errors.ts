@@ -2,24 +2,32 @@ import {
   discoverOAuthProtectedResourceMetadata,
   type MCPDiscoveryErrorDetails,
 } from '@mastra/mcp';
-import { errorBodySchema, type MCPServerConfig } from '../types';
+import { z } from 'zod';
+import type { MCPServerConfig } from '../types/mcp';
 import { findMCPUrlError } from './security';
 
-function upstreamMessage({ line }: { line: string }): {
-  text: string;
-  rpcCode?: number;
-} {
-  const brace = line.indexOf('{');
-  if (brace === -1) {
-    return { text: line };
-  }
-  let json: unknown;
+const errorBodySchema = z.object({
+  error: z
+    .union([
+      z.string(),
+      z.object({ message: z.string(), code: z.number().optional() }),
+    ])
+    .optional(),
+  error_description: z.string().optional(),
+  message: z.union([z.string(), z.array(z.string())]).optional(),
+  messages: z.array(z.string()).optional(),
+});
+
+function upstreamMessage(line: string): { text: string; rpcCode?: number } {
+  let body: z.infer<typeof errorBodySchema> | undefined;
   try {
-    json = JSON.parse(line.slice(brace));
+    // Without a brace this parses the last character, which never matches.
+    body = errorBodySchema.safeParse(
+      JSON.parse(line.slice(line.indexOf('{')))
+    ).data;
   } catch {
-    return { text: line };
+    // Not JSON: the line itself is the message.
   }
-  const body = errorBodySchema.safeParse(json).data;
   if (!body) {
     return { text: line };
   }
@@ -96,7 +104,7 @@ export async function describeMCPError({
     .replace(/^(?:\w*Error: )+/, '')
     .replace('Error POSTing to endpoint: ', '')
     .trim();
-  const { text, rpcCode } = upstreamMessage({ line });
+  const { text, rpcCode } = upstreamMessage(line);
   const clean = (
     server.token ? text.split(server.token).join('[redacted]') : text
   )

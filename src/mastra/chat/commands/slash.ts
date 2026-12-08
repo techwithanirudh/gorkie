@@ -1,8 +1,12 @@
 import type { SlashCommandChannelHandler } from '@mastra/core/channels';
+import { z } from 'zod';
 import { logger } from '../../lib/logger';
-import { slashCommandRawSchema } from '../../types';
 import { commandList } from './help';
 import { sharedCommands, threadCommands } from './index';
+
+const slashCommandRawSchema = z.looseObject({
+  response_url: z.url({ hostname: /^hooks\.slack\.com$/ }),
+});
 
 async function reply({
   raw,

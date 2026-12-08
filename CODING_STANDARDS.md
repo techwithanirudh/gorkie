@@ -36,8 +36,10 @@ the rest is judgment applied consistently.
   external boundary (e.g. a library return type you've confirmed matches).
 - Parse all external input with Zod: Slack `private_metadata`, tool
   arguments, webhook payloads, env vars. Never `JSON.parse(...) as T`.
-- Shared types live in `src/mastra/types/`, not scattered inline across
-  modules. If two files need the same shape, it belongs there.
+- A type or schema with one consuming module lives in that module.
+  `src/mastra/types/` holds only shapes used across areas of the codebase
+  (for example `ChannelContext`, `GitHubAccess`, `MCPServerConfig`). Import
+  them by direct path; there are no barrel files.
 - When an SDK type carries more fields than a function needs, define a
   smaller internal type and convert at the boundary rather than threading
   the full SDK type through your own code.
@@ -117,9 +119,9 @@ before renaming or splitting anything, never from vibes.
   factories, task rendering), not just because a file got long.
 - Keep schemas terse. Add `.describe()` only for fields whose contract
   isn't obvious from the name.
-- Type ownership: a private, single-file shape stays inline. A shared or
-  exported shape lives in the nearest clear owner's `types/` folder.
-  Tool-owned shared shapes live under `types/tools/<tool>.ts`.
+- Type ownership: a shape stays in the module that uses it. Only a shape
+  shared across areas moves to `types/`, and logic (such as `asksBefore`)
+  lives under `lib/`, not `types/`.
 - After a rename or file move, search for the old name across source,
   prompts, and docs and update every reference before handoff. Stale
   references in prompts are easy to miss and silently wrong at runtime.
@@ -135,9 +137,10 @@ before renaming or splitting anything, never from vibes.
   [Function design](#function-design)).
 - User-facing task or status names that describe internal implementation
   state instead of the action the user took.
-- Exported interfaces living in implementation files instead of an owned
-  `types/` folder.
-- Tool-owned shared types living outside `types/tools/`.
+- Single-consumer types parked in `types/`, or barrel `index.ts` files that
+  only re-export.
+- Optional-field bags or boolean flags where a discriminated union says
+  which combinations are valid.
 
 ## Comments
 

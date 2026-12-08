@@ -11,11 +11,10 @@ import {
   wrapUp as wrapUpConfig,
 } from '../config';
 import { defaultErrorProcessors } from '../lib/error-handling';
-import { lowQuota } from '../processors/low-quota';
+import { lowQuota, wrapUp } from '../processors/reminders';
 import { sandbox } from '../processors/sandbox';
 import { tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
-import { wrapUp } from '../processors/wrap-up';
 import { nearLimitPrompt, runLimitPrompt } from '../prompts/processors';
 import { agentModel } from '../providers';
 

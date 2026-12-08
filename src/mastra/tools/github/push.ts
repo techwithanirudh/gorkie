@@ -1,9 +1,76 @@
 import { createTool } from '@mastra/core/tools';
+import type { E2BSandbox } from '@mastra/e2b';
+import { z } from 'zod';
+import { display } from '../../lib/tool';
 import { sh } from '../../lib/utils';
-import { branchSchema, repositorySchema } from '../../types';
-import { input } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { clonePath, git, withCredential } from './git';
+import {
+  branchSchema,
+  clonePath,
+  git,
+  repositorySchema,
+  withCredential,
+} from './git';
+
+async function push({
+  branch,
+  path,
+  remote,
+  repository,
+  sandbox,
+}: {
+  branch: string;
+  path: string;
+  remote: string;
+  repository: string;
+  sandbox: E2BSandbox;
+}): Promise<void> {
+  const run = () =>
+    git({
+      command: `git push ${sh(remote)} ${sh(`refs/heads/${branch}:refs/heads/${branch}`)}`,
+      cwd: path,
+      sandbox,
+    });
+  try {
+    await run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : `${error}`;
+    // github_checkout clones with --depth 50, and git refuses a push whose
+    // history bottoms out at that boundary.
+    if (/shallow/i.test(message)) {
+      await git({ command: 'git fetch --unshallow', cwd: path, sandbox });
+      await run();
+      return;
+    }
+    if (/workflow.*permission/i.test(message)) {
+      const file = /`?(\.github\/workflows\/[^`\s]+)`?/.exec(message)?.[1];
+      throw new Error(
+        `${message}\n\nGitHub refused the push because the branch changes a workflow file${file ? ` (${file})` : ''}, and this GitHub App is not allowed to edit workflows. Take that change out of the branch and push again, or hand the workflow change to them to push themselves.`,
+        { cause: error }
+      );
+    }
+    if (/non-fast-forward|fetch first|\[rejected\]/i.test(message)) {
+      // Fetched here because outside the credential window a private repo
+      // cannot be fetched at all.
+      await git({
+        command: `git fetch ${sh(remote)} ${sh(`+refs/heads/${branch}:refs/remotes/origin/${branch}`)}`,
+        cwd: path,
+        sandbox,
+      });
+      throw new Error(
+        `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase origin/${branch}), resolve any conflicts, and push again.`,
+        { cause: error }
+      );
+    }
+    if (/denied|permission|403|forbidden/i.test(message)) {
+      throw new Error(
+        `${message}\n\nThe account or the GitHub App installation has no write access to ${repository}. The commit is still in the sandbox. Say so, and offer to hand over the patch or have them add the repository to the App installation at https://github.com/settings/installations.`,
+        { cause: error }
+      );
+    }
+    throw error;
+  }
+}
 
 export const pushTool = ({
   approval,
@@ -14,11 +81,11 @@ export const pushTool = ({
 }) =>
   createTool({
     id: 'github_push_branch',
-    transform: { display: { input: () => ({ summary: 'pushing a branch' }) } },
+    transform: display('pushing a branch'),
     description:
       'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; main and master are refused. Use this when a change spans more than a couple of files, then open the pull request with github_create_pull_request.',
     requireApproval: approval,
-    inputSchema: input({
+    inputSchema: z.strictObject({
       repository: repositorySchema.describe(
         'Where to push, as "owner/repo". Usually the repo you checked out.'
       ),
@@ -54,58 +121,9 @@ export const pushTool = ({
         );
       }
 
-      const push = () =>
-        git({
-          command: `git push ${sh(remote)} ${sh(`refs/heads/${branch}:refs/heads/${branch}`)}`,
-          cwd: path,
-          sandbox,
-        });
       return await withCredential({
         operation: async () => {
-          try {
-            await push();
-          } catch (error) {
-            const message = error instanceof Error ? error.message : `${error}`;
-            // github_checkout clones with --depth 50, and git refuses a push
-            // whose history bottoms out at that boundary.
-            if (/shallow/i.test(message)) {
-              await git({
-                command: 'git fetch --unshallow',
-                cwd: path,
-                sandbox,
-              });
-              await push();
-            } else if (/workflow.*permission/i.test(message)) {
-              const file = /`?(\.github\/workflows\/[^`\s]+)`?/.exec(
-                message
-              )?.[1];
-              throw new Error(
-                `${message}\n\nGitHub refused the push because the branch changes a workflow file${file ? ` (${file})` : ''}, and this GitHub App is not allowed to edit workflows. Take that change out of the branch and push again, or hand the workflow change to them to push themselves.`,
-                { cause: error }
-              );
-            } else if (
-              /non-fast-forward|fetch first|\[rejected\]/i.test(message)
-            ) {
-              // Fetched here because outside the credential window a private
-              // repo cannot be fetched at all.
-              await git({
-                command: `git fetch ${sh(remote)} ${sh(`+refs/heads/${branch}:refs/remotes/origin/${branch}`)}`,
-                cwd: path,
-                sandbox,
-              });
-              throw new Error(
-                `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase origin/${branch}), resolve any conflicts, and push again.`,
-                { cause: error }
-              );
-            } else if (/denied|permission|403|forbidden/i.test(message)) {
-              throw new Error(
-                `${message}\n\nThe account or the GitHub App installation has no write access to ${repository}. The commit is still in the sandbox. Say so, and offer to hand over the patch or have them add the repository to the App installation at https://github.com/settings/installations.`,
-                { cause: error }
-              );
-            } else {
-              throw error;
-            }
-          }
+          await push({ branch, path, remote, repository, sandbox });
           return {
             branch,
             sha: await git({

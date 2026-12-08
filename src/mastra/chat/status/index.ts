@@ -4,30 +4,32 @@ import {
   type TypingStatusFn,
 } from '@mastra/core/channels';
 import type { RequestContext } from '@mastra/core/request-context';
+import type { ToolPayloadTransformFunction } from '@mastra/core/tools';
+import { z } from 'zod';
 import { activity as config } from '../../config';
-import {
-  activitySchema,
-  fallbackArgs,
-  labelSchema,
-  renderContext,
-  subagentToolNames,
-  transformSchema,
-} from '../../types/progress';
+import { activitySchema, subagentToolNames } from '../../types/progress';
 
-// Slack clears an assistant status whenever a message lands in the thread, so
-// the handlers re-apply the latest one while a turn is still running.
-export const liveStatus = new Map<string, string>();
+function functionSchema<T>() {
+  return z.custom<T>((value) => typeof value === 'function');
+}
 
-// The running turn's request context per Slack thread, so a stop can close its
-// plan. A stop that lands in an input processor sends the channel's plan
-// driver no abort chunk and skips both onAbort and processOutputResult, which
-// left the plan spinning.
-export const runContexts = new Map<string, RequestContext>();
+// The running turn per Slack thread. Slack clears an assistant status whenever
+// a message lands in the thread, so the handlers re-apply the latest one. The
+// request context lets a stop close the plan: a stop that lands in an input
+// processor sends the channel's plan driver no abort chunk and skips both
+// onAbort and processOutputResult, which left the plan spinning.
+export const liveRuns = new Map<
+  string,
+  { context: RequestContext; status: string }
+>();
 
 export async function closeActivity(
   requestContext: RequestContext | undefined
 ): Promise<void> {
-  await renderContext
+  await z
+    .looseObject({
+      abortActivity: functionSchema<() => Promise<void>>().optional(),
+    })
     .safeParse(requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY))
     .data?.abortActivity?.();
 }
@@ -41,7 +43,7 @@ export function statusText(text: string): string {
 }
 
 export const status: TypingStatusFn = (chunk) => {
-  const activity = activitySchema.safeParse(chunk.metadata?.gorkieActivity);
+  const activity = activitySchema.safeParse(chunk.metadata?.['gorkieActivity']);
   if (
     activity.success &&
     chunk.type !== 'finish' &&
@@ -61,8 +63,50 @@ function clean(text: string): string {
     .slice(0, config.maxTitleChars);
 }
 
-// Tools we do not own (Mastra's workspace tools, MCP servers) carry no label,
-// so they show their own description argument, title or name.
+const fallbackArgs = z.looseObject({
+  description: z.string().optional(),
+  name: z.string().optional(),
+  owner: z.string().optional(),
+  path: z.string().optional(),
+  pattern: z.string().optional(),
+  repo: z.string().optional(),
+  query: z.string().optional(),
+  skillName: z.string().optional(),
+});
+
+type FallbackArgs = z.infer<typeof fallbackArgs>;
+
+// Mastra's workspace skill and process tools carry no display transform of
+// their own, so they would otherwise show their raw tool name.
+const namedLabels: Record<string, (args: FallbackArgs) => string | undefined> =
+  {
+    skill: ({ name }) => (name ? `using the ${name} skill` : undefined),
+    skill_read: ({ path, skillName }) =>
+      skillName
+        ? `reading the ${skillName} skill${path ? `: ${posix.basename(path)}` : ''}`
+        : undefined,
+    skill_search: ({ query }) => `searching skills${query ? `: ${query}` : ''}`,
+    search_tools: ({ query }) =>
+      `looking for a tool${query ? `: ${query}` : ''}`,
+    grep: ({ pattern }) =>
+      `searching files${pattern ? ` for "${pattern}"` : ''}`,
+    get_process_output: () => 'checking a running command',
+    kill_process: () => 'stopping a command',
+  };
+
+const fileVerbs: Record<string, string> = {
+  read_file: 'reading',
+  write_file: 'writing',
+  edit_file: 'editing',
+  delete_file: 'deleting',
+  file_stat: 'checking',
+  view_image: 'looking at',
+  list_files: 'listing files in',
+};
+
+// Tools we do not own (Mastra's workspace tools, MCP servers, the GitHub SDK
+// tools) carry no label, so they show their own description argument, title
+// or name.
 function fallbackLabel({
   args,
   title,
@@ -79,74 +123,34 @@ function fallbackLabel({
   if (name === 'ask_user') {
     return null;
   }
-  const parsed = fallbackArgs.safeParse(args).data;
-  if (parsed?.description) {
-    return clean(parsed.description);
-  }
-  // Mastra's workspace skill tools carry no display transform of their own.
-  if (name === 'skill' && parsed?.name) {
-    return clean(`using the ${parsed.name} skill`);
-  }
-  if (name === 'skill_read' && parsed?.skillName) {
-    return clean(
-      `reading the ${parsed.skillName} skill${parsed.path ? `: ${posix.basename(parsed.path)}` : ''}`
-    );
-  }
-  if (name === 'skill_search') {
-    return clean(`searching skills${parsed?.query ? `: ${parsed.query}` : ''}`);
-  }
-  if (name === 'search_tools') {
-    return clean(
-      `looking for a tool${parsed?.query ? `: ${parsed.query}` : ''}`
-    );
-  }
-  const target = parsed?.path ? posix.basename(parsed.path) : '';
-  // Mastra's workspace and process tools and the GitHub SDK tools carry no
-  // display transform, so they would otherwise show their raw tool name.
-  const verbs: Record<string, string> = {
-    read_file: 'reading',
-    write_file: 'writing',
-    edit_file: 'editing',
-    delete_file: 'deleting',
-    file_stat: 'checking',
-    view_image: 'looking at',
-    list_files: 'listing files in',
-  };
-  const verb = verbs[name.replace(/^mastra_workspace_/, '')];
-  if (verb) {
-    return clean(
-      `${verb} ${target && target !== '.' ? target : 'the workspace'}`
-    );
-  }
-  if (name === 'grep') {
-    return clean(
-      `searching files${parsed?.pattern ? ` for "${parsed.pattern}"` : ''}`
-    );
-  }
-  if (name === 'get_process_output') {
-    return 'checking a running command';
-  }
-  if (name === 'kill_process') {
-    return 'stopping a command';
-  }
-  if (name.startsWith('github_')) {
-    const repo =
-      parsed?.owner && parsed.repo ? ` in ${parsed.owner}/${parsed.repo}` : '';
-    return clean(`GitHub: ${name.slice(7).replace(/_/g, ' ')}${repo}`);
-  }
-  const readable = (title ?? name.replace(/^mastra_workspace_/, ''))
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return clean(`${readable}${target && target !== '.' ? ` ${target}` : ''}`);
+  const parsed = fallbackArgs.safeParse(args).data ?? {};
+  const base = parsed.path ? posix.basename(parsed.path) : '';
+  const target = base === '.' ? '' : base;
+  const workspaceName = name.replace(/^mastra_workspace_/, '');
+  const verb = fileVerbs[workspaceName];
+  const repo =
+    parsed.owner && parsed.repo ? ` in ${parsed.owner}/${parsed.repo}` : '';
+  return clean(
+    parsed.description ||
+      namedLabels[name]?.(parsed) ||
+      (verb && `${verb} ${target || 'the workspace'}`) ||
+      (name.startsWith('github_') &&
+        `GitHub: ${name.slice(7).replace(/_/g, ' ')}${repo}`) ||
+      `${(title ?? workspaceName).replace(/[_-]+/g, ' ').trim()}${target ? ` ${target}` : ''}`
+  );
 }
 
-function displaySummary(transformed: unknown): string | null | undefined {
-  const parsed = labelSchema.safeParse(transformed);
-  if (!parsed.success) {
-    return;
-  }
-  return parsed.data.summary === null ? null : clean(parsed.data.summary);
-}
+const displayInput = z.looseObject({
+  transform: z
+    .looseObject({
+      display: z
+        .looseObject({
+          input: functionSchema<ToolPayloadTransformFunction>().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
 
 // Mastra attaches a tool's display transform to a later copy of the call
 // chunk than output processors and background-task streams receive (their
@@ -162,19 +166,20 @@ export async function toolLabel({
   tool: unknown;
   toolName: string;
 }): Promise<string | null> {
-  const input = transformSchema.safeParse(tool).data?.transform?.display?.input;
-  const label = input
-    ? displaySummary(
-        await input({
-          target: 'display',
-          phase: 'input-available',
-          toolName,
-          toolCallId: '',
-          input: args,
-        })
-      )
-    : undefined;
-  return label === undefined ? fallbackLabel({ args, title, toolName }) : label;
+  const input = displayInput.safeParse(tool).data?.transform?.display?.input;
+  const label = z.object({ summary: z.string().nullable() }).safeParse(
+    await input?.({
+      target: 'display',
+      phase: 'input-available',
+      toolName,
+      toolCallId: '',
+      input: args,
+    })
+  );
+  if (!label.success) {
+    return fallbackLabel({ args, title, toolName });
+  }
+  return label.data.summary === null ? null : clean(label.data.summary);
 }
 
 export function addAction({
@@ -187,7 +192,8 @@ export function addAction({
   const last = actions.at(-1);
   const repeat = last?.match(/^(.*) ×(\d+)$/);
   if ((repeat?.[1] ?? last) !== label) {
-    return [...actions, label].slice(-config.maxTools);
+    // The newest 32 actions; a long run would otherwise grow the plan row.
+    return [...actions, label].slice(-32);
   }
   return [...actions.slice(0, -1), `${label} ×${Number(repeat?.[2] ?? 1) + 1}`];
 }

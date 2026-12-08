@@ -1,8 +1,18 @@
 import type { Thread } from 'chat';
 import { LRUCache } from 'lru-cache';
+import { z } from 'zod';
 import { logger } from '../lib/logger';
-import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
+
+const threadStateSchema = z.looseObject({
+  // toolCallId to the Slack user whose turn asked for the approval.
+  approvalRequesters: z.record(z.string(), z.string()).optional(),
+  dropMessagesBefore: z.number().optional(),
+  lastSeenMessage: z.string().optional(),
+  respondOnThreadMessages: z.boolean().optional(),
+});
+
+type ThreadState = z.infer<typeof threadStateSchema>;
 
 // Mastra's threadState domain, because Chat SDK's thread.state is an in-process
 // Map under channels' MastraStateAdapter and a restart empties it. The domain's
@@ -15,25 +25,17 @@ async function stateStore() {
   return store;
 }
 
-// Keyed by turnKey. A turn adds itself before the run and turn-footer flips it
-// once the run answered, because channels catches every run failure itself and
-// the handler cannot tell a failed run from a good one.
-export const answeredTurns = new Map<string, boolean>();
-
-// The newest message handed to a run that is still going, per thread. A message
-// that arrives mid-turn backfills only what came after it, and the run that
-// ends answered moves lastSeenMessage up to it.
-export const inFlightMessages = new Map<string, string>();
-
-export function turnKey({
-  messageId,
-  threadId,
-}: {
-  messageId: string | undefined;
-  threadId: string | undefined;
-}): string {
-  return `${threadId}:${messageId}`;
-}
+// Per Slack thread while turns run in it; the last turn to end removes it.
+// `answered` holds the message of each turn whose run answered: turn-footer
+// adds it, because channels catches every run failure itself and the handler
+// cannot tell a failed run from a good one. `newestMessageId` is the newest
+// message handed to a running run: a message that arrives mid-turn backfills
+// only what came after it, and the run that ends answered moves
+// lastSeenMessage up to it.
+export const threadTurns = new Map<
+  string,
+  { answered: Set<string>; newestMessageId?: string; running: number }
+>();
 
 export const stoppedBeforeAnswering =
   'Something went wrong and I stopped before answering. Mention me again to retry.';
