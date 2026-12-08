@@ -15,7 +15,9 @@ organiser message.
 
 A YSWS answer is only sent after every claim in it has been checked. Take as
 many tool calls as that needs; a slow right answer beats a fast wrong one. Do
-all five steps below, in order, every time.
+all five steps below, in order, every time. Step 5 is enforced: after a
+ysws_lookup you cannot answer or skip until agent-research has checked your
+draft.
 
 ## Step 1. Search wide
 
@@ -53,7 +55,14 @@ What comes back:
 - `programsMentioningItem`: open programs whose facts mention the item. Each
   is a candidate answer.
 - `items`, `shopsSearched`, and `noShopData`: the open programs whose shops
-  the tool cannot see, with their channels.
+  the tool cannot see, with their channels. Items carry `hours` (approved
+  hours), or a `price` in the shop's currency, or both. `locked` means the
+  item is listed but cannot simply be bought (Phantom's black market): say
+  so instead of quoting it as a plain price. Embassy's login-only shop comes
+  from the unofficial #embassy-tracker-not-official bot (India region
+  prices); cite it as that.
+- `requiredSearches`: Slack searches for login-only shops you must run in
+  step 2.
 - `dataProblems`: a source failed or is hours old. Say so in the answer.
 - `notes`: facts only said in Slack. Read them every time.
 
@@ -62,20 +71,26 @@ and only call it open if the site takes submissions.
 
 ## Step 2. Fill the hidden shops
 
-For each program in `noShopData` that plausibly has the item (its `earn`,
-`facts` or notes mention grants or a shop), run `search_slack` before
-answering, never skip it:
+Run every search in `requiredSearches`. Then, for each other program in
+`noShopData` that plausibly has the item (its `earn`, `facts` or notes mention
+grants or a shop), run `search_slack` before answering, never skip it:
 
 - the item and its grant in that program's channels over the last 30 days:
   "pc grant in:#crossroads", "drip in:#embassy", "phone in:#taiyaki".
 - the item across Slack: "phone grant after:<30 days ago>".
 - for a price, also "<item> tickets", "<item> stamps", "<item> hours", or the
   program's currency.
+- shop tracker channels people run for login-only shops: search channels for
+  "<program> tracker" and read the newest posts there.
 
 Keep only hits about a program that is open now, and cite them ("per
 #embassy, dec 3"). If a hidden shop still cannot be checked, or search is
 rate limited, name it in the answer: "couldn't see the #shredder shop, ask
-there". Never leave it out silently and never say "nothing has X".
+there". Never leave it out silently.
+
+If Slack search is rate limited, never refuse and never stall: answer from the
+ysws_lookup data you have, and say in one line which points you could not
+cross-check in Slack.
 
 ## Step 3. Confirm every program you will recommend
 
@@ -89,8 +104,20 @@ For each one, write down from this turn's tool results:
 3. The hours or price of the thing, from `items`, `facts`, notes or a cited
    message.
 4. The rate, only if a source states it (`usdPerHour`, `earn`).
-5. What it actually pays for. A grant restricted to something else (Tickets
-   only covers cinema tickets and snacks) does not answer the question.
+5. What it actually pays for, from the grant's own description. A grant
+   restricted to something else does not answer the question: Tickets only
+   covers cinema tickets and cinema snacks; hardware, PCB and 3D printing
+   grants pay for parts of a project you build, not for buying a consumer
+   item such as a keyboard, mouse or mousepad. Phantom's pc grant does cover
+   "monitors, and other peripherals", and Crossroads' PC parts grant covers
+   "RAM, storage, a CPU, a GPU or a monitor".
+
+Hours: compute them yourself only from a price and the rate the source states
+(hours = price / currency earned per approved hour), and write the sum out in
+your notes: Phantom 100 fragments at 10 per hour = 10h, Crossroads 230 tickets
+at 30 per hour = 7.67h, Embassy 223 stamps at 10 per hour = 22.3h. Prefer the
+lookup's `hours` when it has them. Recheck every sum before it goes in the
+draft.
 
 If `checkedAt` is more than 7 days old, or the program could decide their
 plan (a deadline, a trip, a big purchase), check its channel for anything
@@ -119,15 +146,20 @@ Never say hours from before then count unless the program's FAQ says so.
 
 ## Step 5. Verify the draft, then send
 
-For complex answers (several programs, a ranking, a price comparison, or
-anything someone could spend weeks of work on), hand the draft to a checker
-when you can delegate: send `agent-research` the question, the draft, and
-each claim with the source you used, and ask it to recheck every claim
-against `ysws_lookup`, the program site and the program's Slack channel, and
-return each claim as confirmed, wrong (with the correct value and source) or
-unverifiable. If you are that checker, do exactly this and do not delegate.
+Every YSWS answer goes to a checker first. Send `agent-research` the
+question, your draft, and each claim with the source you used: program open
+for new ships, deadline, item, price, hours with the sum that produced them,
+rate, what the grant covers, and every "none" claim with what you searched.
+Ask it to recheck each claim against `ysws_lookup`, the program site and the
+program's Slack channel, redo every sum, and return each claim as confirmed,
+wrong (with the correct value and source) or unverifiable. Then answer from
+its result.
 
-Either way, before sending, go through the draft line by line:
+If you are that checker: do exactly this yourself, do not delegate, and look
+for what the draft missed too (a cheaper item or grant in another shop, a
+login-only shop nobody searched).
+
+Before sending, go through the draft line by line:
 
 - Every program, number, date, rate and rule points to a tool result from
   this turn, a notes line, or a cited message. Cut anything that does not.
@@ -136,6 +168,10 @@ Either way, before sending, go through the draft line by line:
   yourself; `usdPerHour` is the only computed rate you may quote, and never
   put a dollar value on a currency unless a source states it.
 - Every hidden shop you could not check is named.
+- A "none", "no program has X" or "nothing open" claim is only allowed after
+  the lookup with synonyms, the tracker data, and Slack searches all came up
+  empty, and the answer says what was searched ("checked the phantom, taiyaki,
+  crossroads, embassy shops and #shredder; nothing").
 - The question was answered for the thing asked (a "phone grant" is a phone
   you earn, not accessories), and for the best option, not only the first.
 

@@ -9,6 +9,49 @@ Newest first. The bracketed label is the `TODO.md` section the item came from.
 
 ## 2026-12-08
 
+- [x] [Known issues] **YSWS verification made structural, hidden shops read,
+  search fixed.** A blinded benchmark of the first round still found
+  verification mostly skipped (median run 24s, under 5 tool calls), Embassy
+  items missed, Phantom items missed although its API is public, hardware
+  grants offered for consumer items, and a wrong sum (100 fragments as 5h).
+  - `processors/ysws-verify.ts` (orchestrator input processor): once a turn
+    has called `ysws_lookup`, and until it has called `agent-research`, every
+    step must call a tool and `skip`, `wait` and `post_message` are hidden; a
+    state signal tells the model to send its draft and claims to
+    agent-research. It counts tool calls after the last user message, so the
+    run woken by the checker's result is not gated again. Not exercised
+    end to end; needs a live turn.
+  - `tools/ysws.ts`: Embassy's shop is rebuilt from the unofficial
+    #embassy-tracker-not-official bot (`conversations.history`, replaying
+    NEW ITEM / ITEM UPDATE / Item Deleted oldest first; 75 items on dec 8,
+    India region prices, hours at 10 stamps/h). TTY's public
+    `/api/shop/catalog` is read, priced in shells with no hour conversion
+    because its rate changed with a promo. Phantom items carry `locked` for
+    `blackMarket` items (PS5, Xbox, Switch 2, Steam Deck) and their sale
+    price. Searches expand synonyms (mp3 to music player, mouse or monitor
+    to peripheral and pc grants, console to ps5/xbox/steam deck, ai to amp
+    credits), so "mp3 player" finds Phantom's Fiio players. A grant's dollar
+    value is read from its description when the name has none (Phantom pc,
+    ai, travel stipend), and "100$" style names count. Items show price and
+    hours together. `requiredSearches` gives one Slack query per 7
+    login-only shop channels, using Slack's OR of repeated `in:`.
+  - Skill: step 5 is mandatory for every answer; hours only from a stated
+    price and rate with the sum written out; grant scope from the grant's
+    own description (hardware, PCB and 3D printing grants are not for
+    consumer items); a "none" claim only after lookup, tracker and Slack
+    came up empty, saying what was searched; a rate-limited search never
+    turns into a refusal (also in `search_slack`'s rate-limit message).
+  - Data (programs.json, checked dec 8): Survive ends about jan 3 (organiser
+    Remy, #survive nov 28, informal); TTY moved to shells (5/h rules, 7/h
+    this week per organiser); Scraps shipping grant covers merch.hackclub.com
+    (#scraps-help thread from nov 18); Re-Dream hours from jul 17; Hideout 15
+    acorns/h, $0.25 each, 6h minimum, ends jan 19 (rules page); Phantom pc
+    and ai grant text and black-market items; Crossroads PC parts grant
+    covers a monitor (live description quoted in #crossroads-help dec 8, 230
+    tickets) and the disputed note was removed; Embassy grant prices; new
+    Snowglobe entry (girls only, submit by dec 11, organisers in
+    #snowglobe-announcements).
+
 - [x] [Known issues] **YSWS answers verify every claim before sending.** A
   review of 32 disputed YSWS answers found five patterns: login-only shops
   (Crossroads, Embassy, Taiyaki, Shredder) dropped instead of checked,

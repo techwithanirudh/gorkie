@@ -40,6 +40,7 @@ import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
 import { wrapUp } from '../processors/wrap-up';
+import { yswsVerify } from '../processors/ysws-verify';
 import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
@@ -162,6 +163,7 @@ const orchestrator = new Agent({
               ),
             },
     },
+    yswsVerify,
     wrapUp({
       ...wrapUpConfig.orchestrator,
       timeoutMs: config.turnTimeoutMs,
