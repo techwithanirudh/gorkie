@@ -1,3 +1,4 @@
+import { replaceBareMentions } from '@chat-adapter/shared';
 import { SlackAdapter } from '@chat-adapter/slack';
 import {
   codeBlock,
@@ -163,6 +164,17 @@ export class SlackAgentAdapter extends SlackAdapter {
       isTableNode(node) ? codeBlock(tableToAscii(node)) : node
     );
     return { ...message, markdown: stringifyMarkdown(tree) };
+  }
+
+  // The base adapter turns any bare @name in a reply into a real <@USER_ID>
+  // mention, so naming someone ("(@Amu)", "@twisters") pinged them. A word
+  // joiner after the @ keeps the text readable and stops both that lookup and
+  // the mrkdwn renderer's @name linking. Explicit <@U...> mentions, which the
+  // model writes only when asked to ping, pass through untouched.
+  protected override resolveOutgoingMentions(text: string): Promise<string> {
+    return Promise.resolve(
+      replaceBareMentions(text, (mention) => `@\u2060${mention.slice(1)}`)
+    );
   }
 
   protected override async resolveInlineMentions(text: string) {
