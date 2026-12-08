@@ -9,6 +9,11 @@ win over this file.
 
 ## Embassy (#embassy, #embassy-help; shop needs a login)
 
+- The unofficial #embassy-tracker-not-official bot posts every item added,
+  repriced or deleted in the shop (India region prices). ysws_lookup reads
+  it, so Embassy items show up in `items`; read the channel for anything
+  newer.
+
 - Earns about 10 stamps per hour (homepage FAQ).
 - Shop grants people report: phone grant (#embassy, nov 25 to dec 1), "drip"
   clothing grant (#ysws-finder, nov 20 and dec 1), instrument grant usable on
@@ -47,6 +52,9 @@ win over this file.
 - A project's files and its physical build cannot be split into two ships.
 - First ships were reviewed in 12 hours to a day (#crossroads-help, nov 30).
 - Prices in the repo sheet are the regular ones; the november sale ended.
+  The live shop showed the PC parts grant at 230 tickets on dec 8
+  (#crossroads-help), with the description "$50 toward RAM, storage, a CPU, a
+  GPU or a monitor".
 
 ## Shredder (#shredder, #shredder-help; shop needs a login)
 
