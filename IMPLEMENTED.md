@@ -7,6 +7,45 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-08
+
+- [x] [Known issues] **YSWS answers verify every claim before sending.** A
+  review of 32 disputed YSWS answers found five patterns: login-only shops
+  (Crossroads, Embassy, Taiyaki, Shredder) dropped instead of checked,
+  closed or unlaunched programs recommended as open, stale hand-checked
+  facts beating a newer organiser message, wrong rules (a grant restricted to
+  something else), and numbers with no source.
+  - `workspace/skills/ysws/SKILL.md` (rides in every `ysws_lookup` result as
+    `instructions`) is now five ordered steps: search wide with synonyms and
+    the paying grant plus `bestValue`; `search_slack` each relevant
+    `noShopData` program's channel for item and price before answering;
+    confirm for each recommended program that it takes new ships today, its
+    deadline, price, stated rate and what the grant pays for; resolve
+    conflicts by source rank and recency, treating a user correction as a lead
+    to check, not a fact; then a line-by-line draft check, with complex
+    answers handed to `agent-research` as a claim-by-claim checker. Answers
+    must name hidden shops they could not check.
+  - `tools/ysws.ts`: each verified program carries `checkedAt` (its own
+    recheck date, else the file's `verifiedAt`) and a `warning` once its
+    `endDate` has passed; a new `unconfirmed` status is listed separately and
+    never in `ongoing`; `noShopData` entries include the program's channels so
+    the search step knows where to look. `prompts/tools.ts` points YSWS
+    questions at those steps.
+  - `programs.json` rechecked on 2026-12-08 against primary sources: Throttle
+    to `not-launched` (organiser in #throttle, dec 4 "soon", dec 8 RSVP
+    post; the site already shows tier rates $5 to $6/h), Alchemize to
+    `unconfirmed` (site still "Season 2 docs coming soon", bulletin silent
+    since nov 8, but the person fulfilling its orders called it indefinite on
+    nov 29 and shipmas reviews run through it), Expedition to `ended` (an
+    expedition reviewer, #expedition-help dec 7; event was dec 4-6), Grandma
+    to `ended` (organiser: submissions end dec 8 11:59 utc), Dayoneof to
+    `ended` (site: runs until dec 7 2026). Crossroads gets its grant prices
+    from the nov 23 repo sheet: the PC parts grant is 230 tickets there; the
+    200 quoted in some answers has no source and was not adopted.
+  - Not changed: step and time limits. The orchestrator already allows 1000
+    steps and a 45 minute turn, and a research child 50 steps and 15 minutes,
+    which covers the extra searches.
+
 ## 2026-11-30
 
 Open items closed in the 2026-11-30 triage. Each says what the current code shows: either the code the item describes is gone, or the work is already in place.

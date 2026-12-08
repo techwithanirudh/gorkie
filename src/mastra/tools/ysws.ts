@@ -374,7 +374,7 @@ function matches({ query, text }: { query: string[]; text: string }) {
 export const yswsLookupTool = createTool({
   id: 'ysws_lookup',
   description:
-    'Look up Hack Club YSWS programs and shop items from live and hand-verified data (pass `program` for full program facts): which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else. Only open programs are returned. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). The result starts with `instructions`, the rules for YSWS answers: follow them and read the notes before answering.',
+    'Look up Hack Club YSWS programs and shop items from live and hand-verified data (pass `program` for full program facts): which programs are open or upcoming (with deadlines and channels), and which public shop items match a search, with hours and country limits. Use it for any YSWS, grant, shop item, hours or deadline question before anything else, and call it several times with synonyms. Open programs are returned in full; upcoming, closed and unconfirmed ones only by name and reason. Most shops need a login and are not covered; the result names the open programs it has no shop data for, and includes notes of facts only said in Slack (grants in hidden shops, review times, rules). The result starts with `instructions`, the verification steps for YSWS answers: do every step and read the notes before answering.',
   inputSchema: input({
     item: z
       .string()
@@ -408,6 +408,7 @@ export const yswsLookupTool = createTool({
     ongoing: z.array(z.record(z.string(), z.unknown())),
     upcoming: z.array(z.record(z.string(), z.unknown())),
     closed: z.array(z.record(z.string(), z.unknown())),
+    unconfirmed: z.array(z.record(z.string(), z.unknown())).optional(),
     verifiedAt: z.string(),
     programsMentioningItem: z.array(z.string()),
     items: z.array(z.record(z.string(), z.unknown())),
@@ -453,12 +454,21 @@ export const yswsLookupTool = createTool({
       channelUrl: event.slackUrl,
       description: event.description?.slice(0, 200),
     });
+    const today = new Date().toISOString().slice(0, 10);
     // Verified facts win over the events API: it lists ended and unlaunched
     // programs as ongoing, misses open ones, and has stale end dates.
     const facts = (entry: YswsVerifiedProgram) => ({
       name: entry.name,
       status: entry.status,
       ...(entry.statusNote ? { statusNote: entry.statusNote } : {}),
+      checkedAt: entry.checkedAt ?? verifiedAt,
+      // A hand-checked end date goes stale the day it passes, and recommending
+      // a program after it closed was a common wrong answer.
+      ...(entry.endDate && entry.endDate < today
+        ? {
+            warning: `endDate ${entry.endDate} has passed: only recommend it if its channel shows a newer extension`,
+          }
+        : {}),
       url: entry.url,
       channels: entry.channels,
       endDate: entry.endDate ?? 'none confirmed',
@@ -553,6 +563,9 @@ export const yswsLookupTool = createTool({
     const closed = all
       .filter(({ status }) => status === 'ended')
       .map(({ name, statusNote }) => ({ name, statusNote }));
+    const unconfirmed = all
+      .filter(({ status }) => status === 'unconfirmed')
+      .map(({ name, statusNote, url }) => ({ name, statusNote, url }));
     // Dollars per hour only where the shop states both numbers: its own
     // column, or a dollar amount in the item name over its hour price.
     const usdPerHour = (entry: YswsItem) => {
@@ -655,7 +668,13 @@ export const yswsLookupTool = createTool({
         .filter(
           (entry) => !('slug' in entry && entry.slug && covered.has(entry.slug))
         )
-        .map(({ name }) => name),
+        // With channels, so the answer can search them for login-only prices.
+        .map((entry) =>
+          'channels' in entry && entry.channels?.length
+            ? `${entry.name} (${entry.channels.join(', ')})`
+            : entry.name
+        ),
+      ...(unconfirmed.length > 0 ? { unconfirmed } : {}),
       ...(dataProblems.length > 0 ? { dataProblems } : {}),
       notes,
     };
