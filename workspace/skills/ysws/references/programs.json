@@ -50,8 +50,12 @@
         "hackatime counts from aug 1 2026 00:00 utc (changed nov 19 from oct 30; not retroactive for ships already approved or in review) (repo PRODUCT.md)",
         "trip: 5-day train trip across europe, ~30 teens, berlin > paris > brussels > milan (route may change); trains, food, lodging free (site)",
         "reship ok: each ship claims only time since the last one; reviewer-cut time can't be reshipped, rejected time can (site docs)",
-        "shop prices nov 23: $600 amp credits 900, bambu a1 mini 1000, $100 laptop grant 460, $100 travel stipend 360, steam deck 3810 (repo csv)"
-      ]
+        "shop prices nov 23: $600 amp credits 900, bambu a1 mini 1000, $100 laptop grant 460, $100 travel stipend 360, steam deck 3810 (repo csv)",
+        "grants in the nov 23 repo price sheet: PC parts grant ($50) 230 tickets (7.67h), laptop grant ($100) 460, camera grant ($100) 460, 3D printing grant ($25) 115, hardware & PCB grant ($20) 90, domain & hosting grant ($10) 45; AULA F75 keyboard 370, Logitech MX Master 3S 460 (repo planning/shop-price-per-hour-2026-11-23.csv). Some answers said 200 tickets for the pc grant: no source found, quote 230",
+        "10% discount special stamps exist for shop items (repo platform/src/lib/format.js), so a person may pay less than the sheet price",
+        "whether the pc grant covers peripherals or monitors is disputed among participants (#crossroads, dec 6-7); no organiser ruling found, say to ask in #crossroads-help"
+      ],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Shredder",
@@ -168,8 +172,8 @@
     {
       "name": "Dayoneof",
       "apiSlug": "dayoneof",
-      "status": "open",
-      "statusNote": null,
+      "status": "ended",
+      "statusNote": "site: \"Day One Of runs until December 7, 2026\"; only people who already had a streak may continue to dec 10 (organiser, dec 3). Not for new participants",
       "url": "https://dayoneof.hackclub.com",
       "channels": [
         "#dayoneof",
@@ -187,7 +191,8 @@
         "$500 grand prize for most total views at the end (site)",
         "day ends 3am local; 1 streak freeze per 2 days posted, hold up to 3 (site)",
         "no hackatime or lapse needed; same account every day; no pre-made/scheduled videos or plain timelapses (site)"
-      ]
+      ],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Fallen",
@@ -563,15 +568,15 @@
     {
       "name": "Expedition",
       "apiSlug": "expedition",
-      "status": "open",
-      "statusNote": null,
+      "status": "ended",
+      "statusNote": "over: qualifying closed nov 20 and the galway event ran dec 4-6; an expedition reviewer told a newcomer \"Expedition is already over... do you mean #fjording?\" (#expedition-help, dec 7). The site still shows a start button, ignore it",
       "url": "https://expedition.hackclub.com",
       "channels": [
         "#expedition-ireland",
         "#expedition-help",
         "#expedition-bulletin"
       ],
-      "endDate": "2027-01-01",
+      "endDate": "2026-12-06",
       "deadlines": "galway hackathon dec 4-6 2026 (qualifying closed nov 20); fulfilment starts after the event",
       "build": "anything (software, hardware, games); checkpoint every 5 hours; hardware needs JOURNAL.md, BOM, CAD. old unfinished projects ok, new hours only. ages 13-18",
       "hoursFrom": null,
@@ -580,7 +585,8 @@
       "facts": [
         "drops: 5h cap + stickers, 10h mouse, 15h 65w charger, 20h earbuds, 25h mic, 30h speaker, 35h instant camera, 40h secret (site)",
         "reviews and shipping done within about a week after the galway event (organiser, dec 3)"
-      ]
+      ],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Twisted",
@@ -1019,8 +1025,8 @@
     {
       "name": "Alchemize",
       "apiSlug": null,
-      "status": "open",
-      "statusNote": "season 2 docs 'coming soon'; projects mostly arrive via shipmas",
+      "status": "unconfirmed",
+      "statusNote": "disputed: site still says \"Season 2 docs are coming soon\" and #alchemize-bulletin has been silent since nov 8; the person who fulfils its orders said nov 29 it is \"indefinite\" with no end date and told people to join #shipmas, and shipmas projects are reviewed by alchemize reviewers (#shipmas, dec 7). Not on hackclub.com/programs. Whether standalone alchemize ships still pay out is unconfirmed",
       "url": "https://alchemize.hackclub.com",
       "channels": [
         "#alchemize",
@@ -1036,8 +1042,9 @@
         "shop: $5 book grant 1, $10 cloud hosting 2, figma pro month 5, $50 monitor/ram grant 10, $100 laptop grant 20, nothing phone 3a lite 64 (site shop)",
         "item shipped or given as an HCB grant; off-shop prizes on request (docs; organiser nov 29)",
         "art time follows a 30% rule (hardware docs)",
-        "no published end date; 'indefinite' (participant, nov 29)"
-      ]
+        "no published end date; \"this is an indefinite ysws\" (#alchemize, nov 29, the person who fulfils its orders)"
+      ],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Syscall / TerminalCraft",
@@ -1063,16 +1070,16 @@
     {
       "name": "Grandma",
       "apiSlug": "grandma",
-      "status": "open",
-      "statusNote": "api lists ended nov 30, but organiser keeps extending it",
+      "status": "ended",
+      "statusNote": "organiser: \"submissions end on 8th dec 11.59utc\"; projects sent back with changes requested get about 5 extra days to fix (#grandma, dec 7)",
       "url": "https://grandma.hackclub.com",
       "channels": [
         "#grandma",
         "#grandma-help",
         "#grandma-bulletin"
       ],
-      "endDate": "2026-12-07",
-      "deadlines": "dec 7 as of dec 4 and still extending: every 2 shipped hours add 1 hour (organiser, dec 2-4)",
+      "endDate": "2026-12-08",
+      "deadlines": "submissions ended dec 8 2026 (organiser, #grandma, dec 7); only resubmissions of sent-back projects for ~5 more days",
       "build": "any software project (no hardware), optional 'demands' raise the multiplier; solo only. ages 13-18",
       "hoursFrom": null,
       "earn": "cookies = 32.5 x multiplier (1.0-1.85) x approved hours; 50 cookies = $5 grant (site)",
@@ -1083,7 +1090,8 @@
         "blue ribbon shelf (macbook air 13000) only for ribbon holders; none awarded yet (site)",
         "AI under 30%, declared; no double dipping (site guides)",
         "three demands pay about 1.5x a plain build (organiser, oct 16)"
-      ]
+      ],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Cupid",
@@ -1218,8 +1226,8 @@
     {
       "name": "Throttle",
       "apiSlug": null,
-      "status": "open",
-      "statusNote": "launched dec 4 (launch post)",
+      "status": "not-launched",
+      "statusNote": "RSVP stage, not launched: organiser answered \"launching when\" with \"soon sooon sooon\" (#throttle, dec 4) and the dec 8 #throttle announcement asks people to RSVP at rsvp.soon.it/throttle. The site already shows a sign-in and tier rates, but nothing can be shipped yet",
       "url": "https://throttle.hackclub.com",
       "channels": [
         "#throttle"
@@ -1228,9 +1236,10 @@
       "deadlines": null,
       "build": "anything that flies. ages 13-18",
       "hoursFrom": null,
-      "earn": "design hours -> HCB grant for parts; build hours -> shop 'fuel' (site)",
+      "earn": "design hours -> HCB grant for parts at $5.00/h (tier 1), $5.50/h (tier 2), $6.00/h (tier 3); build hours -> shop \"fuel\" (site, dec 8)",
       "shop": null,
-      "facts": []
+      "facts": [],
+      "checkedAt": "2026-12-08"
     },
     {
       "name": "Holiday Hardware Swap",

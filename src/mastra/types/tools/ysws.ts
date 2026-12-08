@@ -26,6 +26,8 @@ export const yswsVerifiedProgramSchema = z.object({
     'not-launched',
     'upcoming',
     'ended',
+    // Sources disagree on whether it takes new ships; never recommend as open.
+    'unconfirmed',
   ]),
   statusNote: z.string().nullish(),
   url: z.string().nullish(),
@@ -37,6 +39,8 @@ export const yswsVerifiedProgramSchema = z.object({
   earn: z.string().nullish(),
   shop: z.string().nullish(),
   facts: z.array(z.string()).nullish(),
+  // Set when this entry was rechecked after the file's verifiedAt.
+  checkedAt: z.string().nullish(),
 });
 
 export const yswsVerifiedSchema = z.object({
