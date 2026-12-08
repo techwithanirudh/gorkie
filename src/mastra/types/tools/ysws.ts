@@ -65,6 +65,9 @@ export const phantomProductSchema = z.object({
     allowed: z.array(z.string()),
   }),
   requiresEligibility: z.boolean(),
+  // Listed but locked behind Phantom's "black market" access.
+  blackMarket: z.boolean().nullish(),
+  sale: z.object({ regularPriceHours: z.number() }).nullish(),
 });
 
 export const taiyakiItemSchema = z.object({
@@ -91,12 +94,31 @@ export const forgeItemSchema = z.object({
   coin_cost: z.number(),
 });
 
+export const ttyPrizeSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  per: z.string().nullish(),
+  shells: z.number(),
+  available: z.boolean(),
+});
+
+// A conversations.history page; the Embassy shop is rebuilt from the
+// unofficial #embassy-tracker-not-official bot's messages.
+export const slackHistoryPageSchema = z.object({
+  messages: z.array(z.object({ text: z.string().optional() })).default([]),
+  response_metadata: z
+    .object({ next_cursor: z.string().optional() })
+    .optional(),
+});
+
 export interface YswsItem {
   allowedIn: string[];
   blockedIn: string[];
   description: string;
   // Set when the shop prices in hours; otherwise `price` is in its currency.
   hours?: number;
+  // Why the item cannot simply be bought, such as Phantom's black market.
+  locked?: string;
   name: string;
   price?: { amount: number; unit: string };
   // Hours by region where the shop prices them differently.

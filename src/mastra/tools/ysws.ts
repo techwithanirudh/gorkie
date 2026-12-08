@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { slack } from '../chat/client';
 import { logger } from '../lib/logger';
 import {
   forgeItemSchema,
@@ -9,8 +10,10 @@ import {
   input,
   output,
   phantomProductSchema,
+  slackHistoryPageSchema,
   taiyakiItemSchema,
   torqueItemSchema,
+  ttyPrizeSchema,
   type YswsEvent,
   type YswsItem,
   type YswsShop,
@@ -55,6 +58,17 @@ async function phantom(): Promise<YswsItem[]> {
       allowedIn: product.countries.allowed,
       blockedIn: product.countries.blocked,
       verifiedOnly: product.requiresEligibility,
+      ...(product.blackMarket
+        ? {
+            locked:
+              'black market item: shown in the shop but not buyable with fragments alone; it needs black-market access (ask in #phantom how to unlock)',
+          }
+        : {}),
+      ...(product.sale
+        ? {
+            description: `${product.description ?? ''} (on sale, regular price ${product.sale.regularPriceHours}h)`,
+          }
+        : {}),
     }));
 }
 
@@ -122,6 +136,68 @@ async function crossroads(): Promise<YswsItem[]> {
     .filter(({ hours, name }) => name && Number.isFinite(hours) && hours > 0);
 }
 
+// TTY prices in shells; the rate per approved hour has changed with promos, so
+// the answer converts using the rate the program states, not a guess here.
+async function tty(): Promise<YswsItem[]> {
+  const { prizes } = z
+    .object({ prizes: z.unknown() })
+    .parse(await getJson('https://tty.hackclub.com/api/shop/catalog'));
+  return validItems(ttyPrizeSchema, prizes, 'tty')
+    .filter(({ available }) => available)
+    .map((prize) => ({
+      name: prize.per ? `${prize.name} (${prize.per})` : prize.name,
+      description: prize.description ?? '',
+      price: { amount: prize.shells, unit: 'tty shells' },
+      allowedIn: [],
+      blockedIn: [],
+    }));
+}
+
+const EMBASSY_TRACKER_CHANNEL = 'C0CMSF3G66N';
+const EMBASSY_STAMPS_PER_HOUR = 10;
+const EMBASSY_EVENT =
+  /\*(NEW ITEM ADDED!|ITEM UPDATE|Item Deleted!)\*\s+\*(.+?)\*\s+Price:\s+(?:~\d+~\s*-(?:>|&gt;)\s*)?\*(\d+)\*\s+stamps/;
+
+// Embassy's shop needs a login. The unofficial #embassy-tracker-not-official
+// bot posts every item added, repriced or deleted there (India region prices),
+// so replaying its history oldest first rebuilds the current shop.
+async function embassy(): Promise<YswsItem[]> {
+  const texts: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = slackHistoryPageSchema.parse(
+      // biome-ignore lint/performance/noAwaitInLoops: pages are sequential by design
+      await slack.webClient.conversations.history({
+        channel: EMBASSY_TRACKER_CHANNEL,
+        limit: 999,
+        cursor,
+      })
+    );
+    texts.push(...page.messages.map(({ text }) => text ?? ''));
+    cursor = page.response_metadata?.next_cursor || undefined;
+  } while (cursor);
+  const shop = new Map<string, number>();
+  for (const text of texts.reverse()) {
+    const [, event, name, stamps] = EMBASSY_EVENT.exec(text) ?? [];
+    if (!(event && name && stamps)) {
+      continue;
+    }
+    if (event === 'Item Deleted!') {
+      shop.delete(name);
+    } else {
+      shop.set(name, Number(stamps));
+    }
+  }
+  return [...shop].map(([name, stamps]) => ({
+    name,
+    description: '',
+    price: { amount: stamps, unit: 'embassy stamps (India region)' },
+    hours: Math.round((stamps / EMBASSY_STAMPS_PER_HOUR) * 10) / 10,
+    allowedIn: [],
+    blockedIn: [],
+  }));
+}
+
 // Torque's full shop needs a login; the marquee is its public sample.
 async function torque(): Promise<YswsItem[]> {
   return validItems(
@@ -183,6 +259,18 @@ const shopSources = [
     load: torque,
   },
   { program: 'forge', source: 'forge.hackclub.com/shop', load: forge },
+  {
+    program: 'tty',
+    source:
+      'tty.hackclub.com/api/shop/catalog (shells; check the current shells per hour before converting)',
+    load: tty,
+  },
+  {
+    program: 'embassy',
+    source:
+      'unofficial #embassy-tracker-not-official bot, India region; hours at 10 stamps per approved hour (11 with an accepted zine)',
+    load: embassy,
+  },
 ];
 
 const SYNC_INTERVAL_MS = 30 * 60_000;
@@ -366,6 +454,45 @@ function words(text: string): string[] {
     .map((word) => word.replace(/s$/, ''));
 }
 
+// Shops name things their own way ("lossless music player", "pc grant ...
+// monitors, and other peripherals"), so a search also tries these. Keys are
+// in the form words() produces.
+const SYNONYMS: Record<string, string[]> = {
+  mp3: ['music player', 'audio player'],
+  ipod: ['music player'],
+  walkman: ['music player'],
+  mouse: ['mice', 'peripheral'],
+  mousepad: ['desk mat', 'mat', 'peripheral'],
+  keyboard: ['peripheral'],
+  webcam: ['peripheral', 'camera'],
+  monitor: ['peripheral', 'pc part', 'pc grant', 'homelab'],
+  screen: ['monitor'],
+  display: ['monitor'],
+  headphone: ['headset', 'earbud', 'bud', 'audio'],
+  headset: ['headphone'],
+  earbud: ['bud', 'headphone'],
+  console: ['ps5', 'playstation', 'xbox', 'nintendo switch', 'steam deck'],
+  playstation: ['ps5'],
+  phone: ['smartphone', 'iphone'],
+  smartphone: ['phone'],
+  iphone: ['phone'],
+  laptop: ['macbook', 'computer grant'],
+  computer: ['pc grant', 'pc part', 'laptop', 'homelab'],
+  pc: ['homelab', 'computer'],
+  printer: ['3d printing', 'bambu', 'a1 mini'],
+  ai: ['amp credit', 'ai credit'],
+  clothe: ['drip', 'clothing', 'wardrobe'],
+  clothing: ['drip', 'wardrobe'],
+  shoe: ['drip', 'gear grant'],
+  drip: ['clothing'],
+  food: ['snack'],
+  snack: ['food'],
+  book: ['kindle'],
+  soldering: ['pinecil'],
+  ipad: ['tablet'],
+  tablet: ['ipad'],
+};
+
 function matches({ query, text }: { query: string[]; text: string }) {
   const haystack = new Set(words(text));
   return query.every((word) => haystack.has(word));
@@ -415,6 +542,7 @@ export const yswsLookupTool = createTool({
     note: z.string().optional(),
     shopsSearched: z.array(z.string()),
     noShopData: z.array(z.string()),
+    requiredSearches: z.array(z.string()).optional(),
     dataProblems: z.array(z.string()).optional(),
     notes: z.string(),
   }),
@@ -439,10 +567,16 @@ export const yswsLookupTool = createTool({
       verified,
       verifiedAt,
     } = await snapshot();
-    const alternatives = (item ?? '')
+    const requested = (item ?? '')
       .split(/,|\/|\bor\b/i)
       .map(words)
       .filter((query) => query.length > 0);
+    const alternatives = [
+      ...requested,
+      ...requested.flatMap((query) =>
+        query.flatMap((word) => (SYNONYMS[word] ?? []).map(words))
+      ),
+    ];
     const code = country?.toUpperCase();
     const program = (event: YswsEvent) => ({
       name: event.name,
@@ -572,7 +706,15 @@ export const yswsLookupTool = createTool({
       if (entry.usdPerHour) {
         return entry.usdPerHour;
       }
-      const dollars = Number(/\$(\d+(?:\.\d+)?)/.exec(entry.name)?.[1]);
+      // "$10 grant" and Embassy's "Phone grant (100$)" both state dollars;
+      // Phantom names a grant plainly and puts "$50" in its description.
+      const [, before, after] =
+        /\$(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\$/.exec(
+          /\d\$|\$\d/.test(entry.name) || !/grant|stipend/i.test(entry.name)
+            ? entry.name
+            : entry.description
+        ) ?? [];
+      const dollars = Number(before ?? after);
       return entry.hours && dollars
         ? Math.round((dollars / entry.hours) * 100) / 100
         : undefined;
@@ -620,8 +762,9 @@ export const yswsLookupTool = createTool({
               return {
                 program: slug,
                 item: entry.name,
+                ...(entry.price ? { price: entry.price } : {}),
                 ...(entry.hours === undefined
-                  ? { price: entry.price }
+                  ? {}
                   : {
                       hours:
                         (code &&
@@ -629,6 +772,7 @@ export const yswsLookupTool = createTool({
                             entry.regionalHours?.worldwide)) ||
                         entry.hours,
                     }),
+                ...(entry.locked ? { locked: entry.locked } : {}),
                 ...(rate ? { usdPerHour: rate } : {}),
                 ...(entry.verifiedOnly ? { verifiedOnly: true } : {}),
                 ...(entry.blockedIn.length > 0
@@ -649,6 +793,24 @@ export const yswsLookupTool = createTool({
               };
             });
     const covered = new Set(shops.map(({ program: slug }) => slug));
+    const hidden = openPrograms.filter(
+      (entry) =>
+        !(
+          covered.has(key(entry.name)) ||
+          ('slug' in entry && entry.slug && covered.has(entry.slug))
+        )
+    );
+    const loginShops = new Set(
+      verified
+        .filter(({ shop }) => shop?.includes('login'))
+        .map(({ name }) => name)
+    );
+    const channelsOf = (entry: (typeof openPrograms)[number]) =>
+      'channels' in entry && entry.channels ? entry.channels : [];
+    const loginChannels = hidden
+      .filter((entry) => loginShops.has(entry.name))
+      .flatMap((entry) => channelsOf(entry).slice(0, 1))
+      .map((channel) => `in:${channel}`);
     return {
       instructions,
       fetchedAt: new Date(fetchedAt).toISOString(),
@@ -664,16 +826,26 @@ export const yswsLookupTool = createTool({
           }
         : {}),
       shopsSearched: [...covered],
-      noShopData: openPrograms
-        .filter(
-          (entry) => !('slug' in entry && entry.slug && covered.has(entry.slug))
-        )
-        // With channels, so the answer can search them for login-only prices.
-        .map((entry) =>
-          'channels' in entry && entry.channels?.length
-            ? `${entry.name} (${entry.channels.join(', ')})`
-            : entry.name
-        ),
+      // With channels, so the answer can search them for login-only prices.
+      noShopData: hidden.map((entry) =>
+        channelsOf(entry).length > 0
+          ? `${entry.name} (${channelsOf(entry).join(', ')})`
+          : entry.name
+      ),
+      ...(item
+        ? {
+            // Only login-only shops: searching every hidden program's
+            // channel would spend the Slack search budget on programs with
+            // no shop at all.
+            // Slack ORs repeated in: filters, so a few searches of 7
+            // channels each cover them.
+            requiredSearches: Array.from(
+              { length: Math.ceil(loginChannels.length / 7) },
+              (_, index) =>
+                `${item.split(',')[0]?.trim()} ${loginChannels.slice(index * 7, index * 7 + 7).join(' ')}`
+            ),
+          }
+        : {}),
       ...(unconfirmed.length > 0 ? { unconfirmed } : {}),
       ...(dataProblems.length > 0 ? { dataProblems } : {}),
       notes,
