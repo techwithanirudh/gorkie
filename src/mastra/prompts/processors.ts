@@ -24,3 +24,12 @@ export const mcpDownPrompt = (servers: string[]) =>
 
 export const mcpUpPrompt =
   "<mcps>All of the user's MCP servers are connected again.</mcps>";
+
+export const yswsVerifyPrompt =
+  '<ysws_verify>\nYou looked up YSWS data this turn, so you cannot answer yet, and skip, wait and delegation are off until you do. Finish the ysws steps (several lookups with synonyms, the hidden shops, each program confirmed open), then call ysws_check with the question, your draft answer and every claim in it (program open for new ships, deadline, item, price or hours with the sum, rate, what the grant covers, any "none exists" with what you searched) with the source you used. Put the draft only in ysws_check, not in your reply text. It runs in this turn and returns each claim as confirmed, wrong or unverifiable.\n</ysws_verify>';
+
+export const yswsCheckedPrompt =
+  '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
+
+export const yswsVerifiedPrompt =
+  '<ysws_verify>\nThe YSWS answer was checked and sent. This note no longer applies.\n</ysws_verify>';

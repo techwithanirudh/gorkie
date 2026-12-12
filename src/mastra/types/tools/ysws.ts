@@ -26,6 +26,8 @@ export const yswsVerifiedProgramSchema = z.object({
     'not-launched',
     'upcoming',
     'ended',
+    // Sources disagree on whether it takes new ships; never recommend as open.
+    'unconfirmed',
   ]),
   statusNote: z.string().nullish(),
   url: z.string().nullish(),
@@ -37,6 +39,8 @@ export const yswsVerifiedProgramSchema = z.object({
   earn: z.string().nullish(),
   shop: z.string().nullish(),
   facts: z.array(z.string()).nullish(),
+  // Set when this entry was rechecked after the file's verifiedAt.
+  checkedAt: z.string().nullish(),
 });
 
 export const yswsVerifiedSchema = z.object({
@@ -61,6 +65,9 @@ export const phantomProductSchema = z.object({
     allowed: z.array(z.string()),
   }),
   requiresEligibility: z.boolean(),
+  // Listed but locked behind Phantom's "black market" access.
+  blackMarket: z.boolean().nullish(),
+  sale: z.object({ regularPriceHours: z.number() }).nullish(),
 });
 
 export const taiyakiItemSchema = z.object({
@@ -87,12 +94,31 @@ export const forgeItemSchema = z.object({
   coin_cost: z.number(),
 });
 
+export const ttyPrizeSchema = z.object({
+  name: z.string(),
+  description: z.string().nullish(),
+  per: z.string().nullish(),
+  shells: z.number(),
+  available: z.boolean(),
+});
+
+// A conversations.history page; the Embassy shop is rebuilt from the
+// unofficial #embassy-tracker-not-official bot's messages.
+export const slackHistoryPageSchema = z.object({
+  messages: z.array(z.object({ text: z.string().optional() })).default([]),
+  response_metadata: z
+    .object({ next_cursor: z.string().optional() })
+    .optional(),
+});
+
 export interface YswsItem {
   allowedIn: string[];
   blockedIn: string[];
   description: string;
   // Set when the shop prices in hours; otherwise `price` is in its currency.
   hours?: number;
+  // Why the item cannot simply be bought, such as Phantom's black market.
+  locked?: string;
   name: string;
   price?: { amount: number; unit: string };
   // Hours by region where the shop prices them differently.

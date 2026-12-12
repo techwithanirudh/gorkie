@@ -7,6 +7,113 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-09
+
+- [x] [Known issues] **A YSWS turn always ends with a checked, written
+  answer.** The round-2 benchmark showed the gate worked (79/80 turns called
+  agent-research) but 13/80 turns posted nothing: agent-research is a
+  background task, so the run ended on `skip` or `wait` once it had
+  delegated, and one turn looped `status_update` / `slack` until the harness
+  timed out.
+  - `tools/ysws-check.ts`: a normal (foreground) tool that runs the research
+    agent with `researchAgent.generate` and returns its claim-by-claim
+    verdict as the tool result, in the same turn. Its own budget is
+    `config.yswsCheck` (4 min, 25 steps); a timeout or failure returns a note
+    telling the model to answer and name what is unchecked, instead of
+    throwing. Not listed in `backgroundTasks.tools`, so a `_background`
+    override cannot move it to the background.
+  - `processors/ysws-verify.ts` now counts only this run's `steps`. From the
+    first `ysws_lookup` to the end of the run `skip`, `wait`, `post_message`,
+    `agent-research` and `agent-explore` are hidden. Before the check every
+    step must call a tool; after `stepsBeforeCheck` (15) tool steps the only
+    tool offered is `ysws_check` and it is forced. After the check
+    `toolChoice` is `auto` for `stepsAfterCheck` (2) steps, then `none`, so
+    the model has to write. It now runs after `ToolSearchProcessor` so its
+    allowlist keeps `search_tools` and loaded tools.
+  - Not exercised in a live Slack turn yet.
+
+## 2026-12-08
+
+- [x] [Known issues] **YSWS verification made structural, hidden shops read,
+  search fixed.** A blinded benchmark of the first round still found
+  verification mostly skipped (median run 24s, under 5 tool calls), Embassy
+  items missed, Phantom items missed although its API is public, hardware
+  grants offered for consumer items, and a wrong sum (100 fragments as 5h).
+  - `processors/ysws-verify.ts` (orchestrator input processor): once a turn
+    has called `ysws_lookup`, and until it has called `agent-research`, every
+    step must call a tool and `skip`, `wait` and `post_message` are hidden; a
+    state signal tells the model to send its draft and claims to
+    agent-research. It counts tool calls after the last user message, so the
+    run woken by the checker's result is not gated again. Not exercised
+    end to end; needs a live turn.
+  - `tools/ysws.ts`: Embassy's shop is rebuilt from the unofficial
+    #embassy-tracker-not-official bot (`conversations.history`, replaying
+    NEW ITEM / ITEM UPDATE / Item Deleted oldest first; 75 items on dec 8,
+    India region prices, hours at 10 stamps/h). TTY's public
+    `/api/shop/catalog` is read, priced in shells with no hour conversion
+    because its rate changed with a promo. Phantom items carry `locked` for
+    `blackMarket` items (PS5, Xbox, Switch 2, Steam Deck) and their sale
+    price. Searches expand synonyms (mp3 to music player, mouse or monitor
+    to peripheral and pc grants, console to ps5/xbox/steam deck, ai to amp
+    credits), so "mp3 player" finds Phantom's Fiio players. A grant's dollar
+    value is read from its description when the name has none (Phantom pc,
+    ai, travel stipend), and "100$" style names count. Items show price and
+    hours together. `requiredSearches` gives one Slack query per 7
+    login-only shop channels, using Slack's OR of repeated `in:`.
+  - Skill: step 5 is mandatory for every answer; hours only from a stated
+    price and rate with the sum written out; grant scope from the grant's
+    own description (hardware, PCB and 3D printing grants are not for
+    consumer items); a "none" claim only after lookup, tracker and Slack
+    came up empty, saying what was searched; a rate-limited search never
+    turns into a refusal (also in `search_slack`'s rate-limit message).
+  - Data (programs.json, checked dec 8): Survive ends about jan 3 (organiser
+    Remy, #survive nov 28, informal); TTY moved to shells (5/h rules, 7/h
+    this week per organiser); Scraps shipping grant covers merch.hackclub.com
+    (#scraps-help thread from nov 18); Re-Dream hours from jul 17; Hideout 15
+    acorns/h, $0.25 each, 6h minimum, ends jan 19 (rules page); Phantom pc
+    and ai grant text and black-market items; Crossroads PC parts grant
+    covers a monitor (live description quoted in #crossroads-help dec 8, 230
+    tickets) and the disputed note was removed; Embassy grant prices; new
+    Snowglobe entry (girls only, submit by dec 11, organisers in
+    #snowglobe-announcements).
+
+- [x] [Known issues] **YSWS answers verify every claim before sending.** A
+  review of 32 disputed YSWS answers found five patterns: login-only shops
+  (Crossroads, Embassy, Taiyaki, Shredder) dropped instead of checked,
+  closed or unlaunched programs recommended as open, stale hand-checked
+  facts beating a newer organiser message, wrong rules (a grant restricted to
+  something else), and numbers with no source.
+  - `workspace/skills/ysws/SKILL.md` (rides in every `ysws_lookup` result as
+    `instructions`) is now five ordered steps: search wide with synonyms and
+    the paying grant plus `bestValue`; `search_slack` each relevant
+    `noShopData` program's channel for item and price before answering;
+    confirm for each recommended program that it takes new ships today, its
+    deadline, price, stated rate and what the grant pays for; resolve
+    conflicts by source rank and recency, treating a user correction as a lead
+    to check, not a fact; then a line-by-line draft check, with complex
+    answers handed to `agent-research` as a claim-by-claim checker. Answers
+    must name hidden shops they could not check.
+  - `tools/ysws.ts`: each verified program carries `checkedAt` (its own
+    recheck date, else the file's `verifiedAt`) and a `warning` once its
+    `endDate` has passed; a new `unconfirmed` status is listed separately and
+    never in `ongoing`; `noShopData` entries include the program's channels so
+    the search step knows where to look. `prompts/tools.ts` points YSWS
+    questions at those steps.
+  - `programs.json` rechecked on 2026-12-08 against primary sources: Throttle
+    to `not-launched` (organiser in #throttle, dec 4 "soon", dec 8 RSVP
+    post; the site already shows tier rates $5 to $6/h), Alchemize to
+    `unconfirmed` (site still "Season 2 docs coming soon", bulletin silent
+    since nov 8, but the person fulfilling its orders called it indefinite on
+    nov 29 and shipmas reviews run through it), Expedition to `ended` (an
+    expedition reviewer, #expedition-help dec 7; event was dec 4-6), Grandma
+    to `ended` (organiser: submissions end dec 8 11:59 utc), Dayoneof to
+    `ended` (site: runs until dec 7 2026). Crossroads gets its grant prices
+    from the nov 23 repo sheet: the PC parts grant is 230 tickets there; the
+    200 quoted in some answers has no source and was not adopted.
+  - Not changed: step and time limits. The orchestrator already allows 1000
+    steps and a 45 minute turn, and a research child 50 steps and 15 minutes,
+    which covers the extra searches.
+
 ## 2026-11-30
 
 Open items closed in the 2026-11-30 triage. Each says what the current code shows: either the code the item describes is gone, or the work is already in place.

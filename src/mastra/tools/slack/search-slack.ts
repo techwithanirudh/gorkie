@@ -31,7 +31,7 @@ function searchFailure(error: unknown): Error {
   const parsed = rateLimitSchema.safeParse(error);
   if (parsed.data?.retryAfter !== undefined) {
     return new Error(
-      `Slack rate limited search for ${Math.ceil(parsed.data.retryAfter / 60)} more minutes, so no search ran. Do not search again. Answer from what you already have, and tell the person search is unavailable for now.`,
+      `Slack rate limited search for ${Math.ceil(parsed.data.retryAfter / 60)} more minutes, so no search ran. Do not search again. Still answer: use what you already have and the other tools (for YSWS questions, ysws_lookup), and say once which points you could not cross-check in Slack. Never refuse because search is down.`,
       { cause: error }
     );
   }
