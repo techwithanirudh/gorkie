@@ -5,6 +5,7 @@ import { submitFeedbackTool } from './feedback';
 import { fetchUrlTool } from './fetch-url';
 import { generateImageTool } from './generate-image';
 import { killSandboxTool } from './kill-sandbox';
+import { removeEmojiTool } from './remove-emoji';
 import { scheduledTaskTools } from './scheduled-tasks';
 import { searchEmojisTool } from './search-emojis';
 import { searchWebTool } from './search-web';
@@ -50,6 +51,7 @@ export const deferredTools = {
   list_threads: slackTools.list_threads,
   generate_image: generateImageTool,
   upload_emoji: uploadEmojiTool,
+  remove_emoji: removeEmojiTool,
   submit_feedback: submitFeedbackTool,
   ...canvasTools,
 };
