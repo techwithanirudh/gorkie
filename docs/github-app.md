@@ -57,9 +57,11 @@ Set only these; leave everything else "No access".
 | Checks | Read-only |
 | Commit statuses | Read-only |
 
-Write access is narrower than the table looks. Of the 33 GitHub tools, none
-needs Contents write: their exact requirement, derived from the SDK's own
-per-tool scope catalog, is `contents:read`, `metadata:read`,
+Write access is narrower than the table looks. gorkie has 34 GitHub tools: the
+32 SDK tools in `src/mastra/tools/github/allowlist.ts`, plus `github_checkout`
+and `github_push_branch`. Only `github_push_branch` needs Contents write. The
+exact requirement of the other 33, derived from the SDK's own per-tool scope
+catalog, is `contents:read`, `metadata:read`,
 `pull_requests:read`, `pull_requests:write`, `issues:read`, `issues:write`,
 `actions:read`, `checks:read`, `statuses:read`. Contents write is here for one
 reason only, `github_push_branch`, which pushes commits and cannot work

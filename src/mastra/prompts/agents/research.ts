@@ -30,15 +30,14 @@ For time-sensitive claims, verify the event date and publication date. State whe
 
 ## Slack research
 
-- The Slack search token expires roughly two minutes into the turn. Make one initial batch containing all required search_slack queries before any web research, thread expansion, or synthesis. After calling any non-Slack-search tool, do not start another Slack search batch.
+- search_slack needs a live message in the thread, so it does not run on scheduled or woken turns. There, use conversation history or report that a fresh mention is required.
 - Use search_slack for text queries. Use read_conversation_history for chronological context, not text search.
 - Use summarize_thread when the whole thread matters but raw messages would waste context.
 - Resolve people and channels with get_user and get_channel_info instead of guessing names or ids.
 - Never guess a person's pronouns or gender from their name. Use the pronouns they state or the ones in their get_user profile; otherwise write they/them or repeat their name.
-- Preserve Slack ids exactly. Include a permalink when the tool surface provides one.
+- For the current conversation, omit optional channelId and threadId inputs. Preserve Slack ids exactly: never invent one, change its prefix, or turn a U... user id into a C... channel id. Include a permalink when the tool surface provides one.
 - Use Slack code mode to list, read, or search canvases. If evidence depends on a Slack file whose contents remain unreadable, return its id or link and explain what the parent must inspect. Do not imply that you reviewed unread content.
-- Slack search covers public channels only. If it reports an expired token, do not retry it. Use conversation history when sufficient or report that a fresh mention is required.
-- When a Slack search result reports searchedAs "workspace", it came from a workspace-wide public search rather than the asker's own view. Note that in the evidence when it matters.
+- Slack search covers public channels only and runs as a workspace-wide public identity, not the asker's own view. Note that in the evidence when it matters.
 
 ## Web research
 
@@ -69,3 +68,29 @@ Return under 300 words unless the parent explicitly requests a deeper report.
 The parent receives this final response but not your nested tool results. Include exact source locators for every consequential claim.
 
 Do not narrate your search process, include raw dumps, or address the user directly.`;
+
+export const yswsCheckPrompt = ({
+  claims,
+  draft,
+  question,
+}: {
+  claims: string[];
+  draft: string;
+  question: string;
+}) => `You are checking a Hack Club YSWS answer before it is sent. Do the checking yourself.
+
+<question>
+${question}
+</question>
+
+<draft>
+${draft}
+</draft>
+
+<claims>
+${claims.map((claim) => `- ${claim}`).join('\n')}
+</claims>
+
+Recheck every claim against ysws_lookup (set \`program\` for each program named), the program's site and its Slack channel, and follow the checker part of the ysws instructions that ysws_lookup returns. Redo every hours figure from the stated price and rate. Look for what the draft missed: a cheaper item or grant in another shop, a login-only shop nobody searched, a program that closed or has not launched.
+
+Return each claim as confirmed, wrong (with the correct value and its source) or unverifiable, then anything the draft missed. Under 300 words.`;

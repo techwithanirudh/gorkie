@@ -1,17 +1,17 @@
-import { logger } from '../../lib/logger';
 import { chat } from '../instance';
 import { registerConnect, registerSettings } from './github';
 import { registerCustomInstructions } from './instructions';
 import { registerMCPServers } from './mcp';
 import { registerScheduledTasks } from './scheduled-tasks';
-import { publishHome } from './view';
+import { refreshHome } from './view';
 
 export function registerAppHome(): void {
-  chat().onAppHomeOpened((event) =>
-    publishHome(event.userId).catch((error: unknown) =>
-      logger.error('[app-home] publishHome failed', { error })
-    )
-  );
+  // Under agentView the adapter also delivers the Messages tab opening.
+  chat().onAppHomeOpened((event) => {
+    if (event.tab !== 'messages') {
+      refreshHome(event.userId);
+    }
+  });
   registerCustomInstructions();
   registerConnect();
   registerSettings();

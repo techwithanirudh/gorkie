@@ -7,14 +7,14 @@ import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
 import { usage } from '../../lib/limits';
 import { logger } from '../../lib/logger';
-import type { GitHubCredential } from '../../types';
+import type { GitHubCredential, HomeSection } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
 import { heading, note } from './blocks';
 import { githubBlocks } from './github';
 import { customInstructionsBlocks } from './instructions';
-import { fitHome, type HomeSection } from './limit';
+import { fitHome } from './limit';
 import { mcpServersBlocks } from './mcp';
 import { scheduledTasksBlocks } from './scheduled-tasks';
 import { usageBlocks } from './usage';
@@ -130,4 +130,12 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
 
 export async function publishHome(userId: string): Promise<void> {
   await slack.publishHomeView(userId, await buildHomeView(userId));
+}
+
+// Not awaited from a modal submit: Slack needs the ack within 3 s, and a
+// publish that runs past it shows "trouble connecting" over a saved change.
+export function refreshHome(userId: string): void {
+  publishHome(userId).catch((error: unknown) => {
+    logger.error('[app-home] publishHome failed', { error, userId });
+  });
 }

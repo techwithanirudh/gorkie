@@ -11,13 +11,13 @@ import orchestrator from './agents/orchestrator';
 import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
-import { setChat } from './chat/instance';
-import { setMastra } from './chat/mastra-instance';
+import { setChat, setMastra } from './chat/instance';
 import { TurnDrainWorker } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
 import { buildAllowlist } from './lib/allowed-users';
 import { logger } from './lib/logger';
+import { selfCheck } from './lib/self-check';
 import { LangfuseFeedbackExporter } from './observability/langfuse-feedback';
 import { slackIdentity } from './observability/slack-identity';
 import { prepareScheduledFire } from './schedule-hooks';
@@ -28,8 +28,6 @@ process.on('unhandledRejection', (err: unknown) => {
 process.on('uncaughtException', (err: Error) => {
   logger.error('[process] uncaught exception', { err });
 });
-
-const isProduction = env.NODE_ENV === 'production';
 
 export const mastra = new Mastra({
   agents: { orchestrator, summarizer, research, explore },
@@ -50,23 +48,30 @@ export const mastra = new Mastra({
   // created while the server runs is missed until a restart, because the
   // wake that create() publishes never reaches the running scheduler.
   scheduler: { enabled: true },
-  storage: isProduction
-    ? postgresStore
-    : new MastraCompositeStore({
-        id: 'composite-storage',
-        default: postgresStore,
-        domains: {
-          observability: await new DuckDBStore({
-            path: join(env.PROJECT_ROOT, 'observability.duckdb'),
-          }).getStore('observability'),
-        },
-      }),
+  storage:
+    env.NODE_ENV === 'production'
+      ? postgresStore
+      : new MastraCompositeStore({
+          id: 'composite-storage',
+          default: postgresStore,
+          domains: {
+            observability: await new DuckDBStore({
+              path: join(env.PROJECT_ROOT, 'observability.duckdb'),
+            }).getStore('observability'),
+          },
+        }),
   observability: new Observability({
     configs: {
       default: {
         excludeSpanTypes: [
           SpanType.MAPPING,
           SpanType.MEMORY_OPERATION,
+          // One span per model call, each holding the whole prompt: with
+          // screenshots in context that is up to 60MB of base64 per step,
+          // copied and serialized by tracing and the Langfuse exporter. A
+          // 20-screenshot turn pushed gorkie past 2GB and froze it (Dec 6).
+          SpanType.MODEL_INFERENCE,
+          SpanType.MODEL_CHUNK,
           SpanType.MODEL_STEP,
           SpanType.PROCESSOR_RUN,
           SpanType.SKILL_ACTION,
@@ -74,13 +79,15 @@ export const mastra = new Mastra({
         ],
         serviceName: 'orchestrator',
         exporters: [
-          ...(isProduction ? [] : [new MastraStorageExporter()]),
+          ...(env.NODE_ENV === 'production'
+            ? []
+            : [new MastraStorageExporter()]),
           new LangfuseFeedbackExporter(),
           new LangfuseExporter({
             baseUrl: env.LANGFUSE_BASE_URL,
             environment: env.NODE_ENV,
             publicKey: env.LANGFUSE_PUBLIC_KEY,
-            realtime: !isProduction,
+            realtime: env.NODE_ENV !== 'production',
             secretKey: env.LANGFUSE_SECRET_KEY,
           }),
         ],
@@ -106,6 +113,7 @@ channels
       throw new Error('Channels initialized without a chat instance.');
     }
     setChat(sdk);
+    await selfCheck();
     registerEvents();
     await buildAllowlist();
     await mastra.startWorkers();

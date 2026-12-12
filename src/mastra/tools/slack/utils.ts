@@ -2,12 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
-import type { Target } from '../../chat/target';
 import { activity as activityConfig } from '../../config';
-import { chatChannelId, parseSlackId, rawId, threadIdOf } from '../../lib/ids';
+import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
+import type { Target } from '../../types/target';
 
 const notReadable =
   'Reading DMs, private channels, or external conversations is not allowed.';
@@ -32,13 +32,26 @@ export async function assertReadableChannel({
   throw new Error(notReadable);
 }
 
-export async function assertReadableResource({
-  channelIds,
+// A file shared only in a DM is listed under `ims`.
+export function fileChannels(
+  file: { channels?: string[]; groups?: string[]; ims?: string[] } | undefined
+): string[] {
+  return [
+    ...(file?.channels ?? []),
+    ...(file?.groups ?? []),
+    ...(file?.ims ?? []),
+  ];
+}
+
+export async function readableSlackFile({
   currentThreadId,
+  fileId,
 }: {
-  channelIds: string[];
   currentThreadId?: string;
-}): Promise<void> {
+  fileId: string;
+}) {
+  const { file } = await slack.webClient.files.info({ file: fileId });
+  const channelIds = fileChannels(file);
   if (channelIds.length === 0) {
     throw new Error('This Slack resource is not associated with a channel.');
   }
@@ -49,10 +62,9 @@ export async function assertReadableResource({
     )
   );
   if (checks.some((check) => check.status === 'fulfilled')) {
-    return;
+    return file;
   }
 
-  // A rate limit or timeout must not read as "this conversation is private".
   const failed = checks.find(
     (check) =>
       check.status === 'rejected' &&
@@ -69,6 +81,44 @@ export async function assertReadableResource({
   throw new Error(
     'Reading or editing Slack resources from another private conversation is not allowed.'
   );
+}
+
+export function slackDestination(target: Target): {
+  channel?: string;
+  label: string;
+  threadTs?: string;
+  userId?: string;
+} {
+  if (target.type === 'user') {
+    const userId = rawId(target.id);
+    return { userId, label: `a DM to <@${userId}>` };
+  }
+  if (target.type === 'channel') {
+    const channel = rawId(target.id);
+    return { channel, label: `<#${channel}>` };
+  }
+  const { channel, threadTs, ts } = parseSlackId(target.id);
+  if (!(channel && ts)) {
+    throw new Error(`${target.id} is not a Slack thread id.`);
+  }
+  return {
+    channel,
+    threadTs: threadTs ?? ts,
+    label: `a thread in <#${channel}>`,
+  };
+}
+
+export function safeFilename({
+  name,
+  fallback,
+}: {
+  name: string;
+  fallback: string;
+}): string {
+  const sanitized = name.replace(/[^\w.-]+/g, '_');
+  return sanitized === '' || sanitized === '.' || sanitized === '..'
+    ? fallback
+    : sanitized;
 }
 
 export function assertCanPostTo({
@@ -132,7 +182,13 @@ export function slackThreadId({
   channelId?: string;
   threadId: string;
 }): string {
-  return threadIdOf(parseSlackId(threadId, { channel: channelId })) ?? threadId;
+  const { channel, threadTs, ts } = parseSlackId(threadId, {
+    channel: channelId,
+  });
+  const root = threadTs ?? ts;
+  return channel && root
+    ? slack.encodeThreadId({ channel, threadTs: root })
+    : threadId;
 }
 
 export function formatMessage(message: Message) {

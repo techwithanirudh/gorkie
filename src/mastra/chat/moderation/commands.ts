@@ -6,12 +6,9 @@ import {
   slackUserIdSchema,
 } from '../../types';
 import { slack } from '../client';
-import { until } from './cards';
+import { formatBanExpiry, moderatorsOnly } from './cards';
 import { isModerator } from './gate';
-import { decide } from './index';
-
-// Slack adds the |name when the text was escaped, as it does with should_escape.
-const target = /^<@([^|>]+)(?:\|[^>]*)?>\s*(.*)$/s;
+import { recordModeration } from './index';
 
 export const moderationUsage = {
   ban: '@user [90m|12h|6.5d|2w|perm] [reason]',
@@ -26,25 +23,34 @@ async function listBans(): Promise<string> {
   return bans
     .map(
       ({ userId, expiresAt, reason }) =>
-        `• <@${userId}>, ${expiresAt ? `until ${until(expiresAt)}` : 'permanent'}${reason ? `: ${reason}` : ''}`
+        `• <@${userId}>, ${expiresAt ? 'until ' : ''}${formatBanExpiry(expiresAt)}${reason ? `: ${reason}` : ''}`
     )
     .join('\n');
 }
 
 export const bans: SharedCommand = async ({ userId }) =>
-  isModerator(userId)
-    ? `*Active bans*\n${await listBans()}`
-    : 'Only Gorkie moderators can do that.';
+  isModerator(userId) ? `*Active bans*\n${await listBans()}` : moderatorsOnly;
 
-function moderate(action: ModerationAction): SharedCommand {
+function moderationCommand(action: ModerationAction): SharedCommand {
   return async ({ args, prefix, userId: actorId }) => {
     if (!isModerator(actorId)) {
-      return 'Only Gorkie moderators can do that.';
+      return moderatorsOnly;
     }
-    const [, mention, rest = ''] = args.match(target) ?? [];
+    // Slack adds the |name when the text was escaped, as it does with should_escape.
+    const [, mention, rest = ''] =
+      args.match(/^<@([^|>]+)(?:\|[^>]*)?>\s*(.*)$/s) ?? [];
     const userId = slackUserIdSchema.safeParse(mention).data;
     if (!userId) {
       return `Usage: \`${prefix}${action} ${moderationUsage[action]}\``;
+    }
+    if (action === 'unban') {
+      await recordModeration({
+        action,
+        actorId,
+        userId,
+        reason: rest.trim() || undefined,
+      });
+      return `Unbanned <@${userId}>.`;
     }
     if (userId === actorId) {
       return "You can't ban yourself.";
@@ -55,15 +61,6 @@ function moderate(action: ModerationAction): SharedCommand {
     if (slack.botUserId && userId === slack.botUserId) {
       return "Gorkie can't ban itself.";
     }
-    if (action === 'unban') {
-      await decide({
-        action,
-        actorId,
-        userId,
-        reason: rest.trim() || undefined,
-      });
-      return `Unbanned <@${userId}>.`;
-    }
     const [first = '', ...words] = rest.trim().split(/\s+/);
     const parsed = banDurationSchema.safeParse(first);
     if (!parsed.success && /^\d/.test(first)) {
@@ -72,16 +69,16 @@ function moderate(action: ModerationAction): SharedCommand {
     const reason = (parsed.success ? words : [first, ...words])
       .join(' ')
       .trim();
-    await decide({
+    await recordModeration({
       action,
       actorId,
       userId,
-      duration: parsed.data,
+      durationMs: parsed.data,
       reason: reason || undefined,
     });
     return `Banned <@${userId}> (${parsed.data ? first : 'permanent'}).`;
   };
 }
 
-export const ban = moderate('ban');
-export const unban = moderate('unban');
+export const ban = moderationCommand('ban');
+export const unban = moderationCommand('unban');

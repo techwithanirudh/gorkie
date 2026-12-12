@@ -3,32 +3,18 @@ import { z } from 'zod';
 import { input, output } from '../../types/tools/index';
 import { ownedSchedule } from './queries';
 
-const labels = {
-  pause: {
-    running: 'pausing a scheduled task',
-    done: 'paused a scheduled task',
-  },
-  resume: {
-    running: 'resuming a scheduled task',
-    done: 'resumed a scheduled task',
-  },
-  delete: {
-    running: 'deleting a scheduled task',
-    done: 'deleted a scheduled task',
-  },
-};
-
 export const manageScheduledTaskTool = createTool({
   id: 'manage_scheduled_task',
   transform: {
     display: {
       input: ({ input }) => ({
         summary: input?.action
-          ? labels[input.action].running
+          ? {
+              pause: 'pausing a scheduled task',
+              resume: 'resuming a scheduled task',
+              delete: 'deleting a scheduled task',
+            }[input.action]
           : 'managing a scheduled task',
-      }),
-      output: ({ output }) => ({
-        summary: output ? labels[output.action].done : 'scheduled task updated',
       }),
     },
   },

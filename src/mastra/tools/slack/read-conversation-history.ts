@@ -63,9 +63,6 @@ export const readConversationHistoryTool = createTool({
           summary: `${channel ? `reading ${channel}` : 'reading Slack history'}${page}`,
         };
       },
-      output: ({ input, output }) => ({
-        summary: `read ${output?.messages.length ?? 0} messages from ${input?.threadId ?? input?.channelId ?? output?.channelId ?? 'the current conversation'}`,
-      }),
     },
   },
   execute: async (

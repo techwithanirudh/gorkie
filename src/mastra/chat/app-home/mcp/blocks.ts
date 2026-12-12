@@ -1,6 +1,5 @@
-import type { MCPServerConfig } from '../../../types';
+import type { HomeSection, MCPServerConfig } from '../../../types';
 import { heading, note, section } from '../blocks';
-import type { HomeSection } from '../limit';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 

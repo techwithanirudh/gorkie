@@ -1,5 +1,5 @@
+import type { HomeSection } from '../../../types';
 import { heading, note, section } from '../blocks';
-import type { HomeSection } from '../limit';
 import { ids } from './ids';
 
 export function customInstructionsBlocks(

@@ -8,11 +8,13 @@ Ported from [`vercel-labs/eve-software-factory-template`](https://github.com/ver
 
 | gorkie | eve |
 | --- | --- |
-| `tools/github/git-remote.ts` | `agent/lib/github/git-remote.ts` |
+| `tools/github/git.ts` (`withCredential`, the credential window) | `agent/lib/github/git-remote.ts` |
 | `tools/github/checkout.ts` | `agent/subagents/*/tools/checkout_branch.ts` |
 | `tools/github/push.ts` | `agent/subagents/implementer/tools/push_branch.ts` |
-| `tools/github/approval.ts` | `agent/lib/github/approval.ts` |
+| `lib/github/access.ts` and `asksBefore` in `types/approval.ts` | `agent/lib/github/approval.ts` |
 | `tools/github/index.ts` | `agent/extensions/github.ts` |
+
+Paths are relative to `src/mastra/`. `tools/github/allowlist.ts` (which SDK tools are exposed) and `tools/github/handoff.ts` (the plan a shared thread gets instead of a tool call) have no eve counterpart.
 
 Two deliberate differences. eve clones once at template build so its checkout tool only fetches; gorkie has no bootstrap step, so `github_checkout` clones or fetches and is safe to re-run. eve serves one repository from one directory; gorkie derives `/home/user/<repo>` per repository.
 
@@ -29,7 +31,7 @@ Against `gorkie-workspace:2.0` and a real private repository:
 
 Git never sees the header the firewall adds: a failing clone, a `GIT_TRACE_CURL=1` run producing 3.7MB of trace, and `curl -v` all come back with nothing credential-shaped, so git output needs no scrubbing before it is quoted back.
 
-`Bearer` returns 401 from GitHub's git endpoint, so the header must be `Basic`. Git trusts E2B's interception CA with no extra configuration, so `GIT_SSL_CAINFO` is unnecessary. `GIT_TERMINAL_PROMPT: '0'` is set in `sandboxEnv()` so a 401 fails instead of blocking on a username prompt until the sandbox times out.
+`Bearer` returns 401 from GitHub's git endpoint, so the header must be `Basic`. Git trusts E2B's interception CA with no extra configuration, so `GIT_SSL_CAINFO` is unnecessary. `GIT_TERMINAL_PROMPT: '0'` is set in the sandbox `env` (`workspace/sandbox.ts`) so a 401 fails instead of blocking on a username prompt until the sandbox times out.
 
 Tested with a `gho_` token from the `gh` CLI rather than a `ghu_` device-flow token. Both are user access tokens presented the same way, but worth reconfirming on the first real device-flow push.
 

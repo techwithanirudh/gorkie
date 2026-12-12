@@ -10,27 +10,9 @@ import { codeModePrompt } from '../../prompts/features/code-mode';
 import { workDescriptionSchema } from '../../types/progress';
 import { codeModeToolNames, requireSandbox } from '../../workspace';
 import { workspaceTools } from '../../workspace/tools';
-import { canvasTools } from '../canvas';
-import { slackTools } from '../slack';
+import { codeTools } from '../toolsets';
 
 const transport = new E2BCodeModeTransport();
-
-function codeTools(mcp: Awaited<ReturnType<typeof mcpTools>>) {
-  return {
-    ...mcp,
-    search_slack: slackTools.search_slack,
-    read_conversation_history: slackTools.read_conversation_history,
-    list_threads: slackTools.list_threads,
-    get_user: slackTools.get_user,
-    get_channel_info: slackTools.get_channel_info,
-    get_permalink: slackTools.get_permalink,
-    get_slack_file: slackTools.get_slack_file,
-    summarize_thread: slackTools.summarize_thread,
-    list_canvases: canvasTools.list_canvases,
-    read_canvas: canvasTools.read_canvas,
-    lookup_canvas_sections: canvasTools.lookup_canvas_sections,
-  };
-}
 
 async function getSandboxTools(
   requestContext?: RequestContext
@@ -41,17 +23,23 @@ async function getSandboxTools(
   );
 }
 
-const RESULT_LIMIT = 60_000;
+const timedOut = z.object({
+  success: z.literal(false),
+  logs: z.array(z.string()).optional(),
+  error: z.object({
+    message: z.string().startsWith('Code Mode execution timed out'),
+  }),
+});
 
 function capResult(outcome: unknown): unknown {
   const size = JSON.stringify(outcome ?? null)?.length ?? 0;
-  if (size <= RESULT_LIMIT) {
+  if (size <= 60_000) {
     return outcome;
   }
   return {
     success: false,
     error: {
-      message: `The program returned ${size} characters, over the ${RESULT_LIMIT} limit, so nothing was kept. Return a summary computed inside the program (counts, the few records that matter, a written answer) rather than the rows you read, or write the full data to a file and return its path.`,
+      message: `The program returned ${size} characters, over the 60000 limit, so nothing was kept. Return a summary computed inside the program (counts, the few records that matter, a written answer) rather than the rows you read, or write the full data to a file and return its path.`,
       name: 'ResultTooLarge',
     },
   };
@@ -62,13 +50,14 @@ async function createCodeModeInstance({
 }: {
   workspaceAccess: boolean;
 }) {
-  const slackCodeTools = codeTools(await mcpTools());
+  const mcp = await mcpTools();
+  const slackCodeTools = { ...mcp.tools, ...codeTools };
   const tools = workspaceAccess
     ? { ...slackCodeTools, ...(await getSandboxTools()) }
     : slackCodeTools;
   const modeConfig = {
     id: 'slack',
-    timeout: sandboxConfig.executionTimeout,
+    timeout: sandboxConfig.codeModeTimeoutMs,
     tools,
   };
   const mode = createCodeMode(modeConfig, transport);
@@ -81,7 +70,7 @@ async function createCodeModeInstance({
   });
 
   mode.tool.execute = async (input, context) => {
-    if (!context.requestContext) {
+    if (!context?.requestContext) {
       throw new Error('No request context available for Slack code mode.');
     }
     const sandbox = await requireSandbox(context.requestContext);
@@ -130,45 +119,62 @@ async function createCodeModeInstance({
     if (!execute) {
       throw new Error('Slack code mode is not executable.');
     }
-    return capResult(await execute(input, context));
+    const outcome = await execute(input, context);
+    const timeout = timedOut.safeParse(outcome).data;
+    if (!timeout) {
+      return capResult(outcome);
+    }
+    return capResult({
+      success: false,
+      logs: timeout.logs,
+      error: {
+        message: `The program ran past the ${sandboxConfig.codeModeTimeoutMs / 60_000} minute limit and was stopped before returning a result. Do not run it again as is. Narrow it first: fewer channels, a shorter date range or fewer pages, or split the scan into smaller programs that each return a summary.`,
+        name: 'TimeoutError',
+      },
+    });
   };
 
-  return mode;
+  return { complete: mcp.complete, mode };
 }
 
-type CodeModeInstance = Awaited<ReturnType<typeof createCodeModeInstance>>;
+type CodeModeInstance = Awaited<
+  ReturnType<typeof createCodeModeInstance>
+>['mode'];
 
 const instances = new Map<string, Promise<CodeModeInstance>>();
 
-function codeMode(workspaceAccess: boolean): Promise<CodeModeInstance> {
-  const key = workspaceAccess ? 'workspace' : 'slack';
+export function codeMode({
+  files,
+}: {
+  files: boolean;
+}): Promise<CodeModeInstance> {
+  const key = files ? 'workspace' : 'slack';
   const existing = instances.get(key);
   if (existing) {
     return existing;
   }
-  const started = createCodeModeInstance({ workspaceAccess });
+  // An instance built from a failed MCP listing, or one that failed to build,
+  // is not kept, so the next turn builds it again.
+  const started = createCodeModeInstance({ workspaceAccess: files }).then(
+    ({ complete, mode }) => {
+      if (!complete) {
+        instances.delete(key);
+      }
+      return mode;
+    }
+  );
+  started.catch(() => instances.delete(key));
   instances.set(key, started);
   return started;
 }
 
-export function workspaceCodeMode(): Promise<CodeModeInstance> {
-  return codeMode(true);
-}
-
-export function slackCodeMode(): Promise<CodeModeInstance> {
-  return codeMode(false);
-}
-
-export async function workspaceCodeModePrompt(): Promise<string> {
+export async function codeModeSystemPrompt({
+  files,
+}: {
+  files: boolean;
+}): Promise<string> {
   return codeModePrompt({
-    instructions: (await workspaceCodeMode()).instructions,
-    files: true,
-  });
-}
-
-export async function slackCodeModePrompt(): Promise<string> {
-  return codeModePrompt({
-    instructions: (await slackCodeMode()).instructions,
-    files: false,
+    instructions: (await codeMode({ files })).instructions,
+    files,
   });
 }

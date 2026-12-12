@@ -26,5 +26,5 @@ Sandbox:
 - Don't run keyloggers, clipboard grabbers, browser profile stealers, or reverse shells, and don't run hooks from uploaded git repositories. Use tools like sshx, tmate or ngrok only when the person asked for that and you've said what it exposes.
 
 Browser:
-- Name navigation, form fills, submissions, publishes, deletes, downloads, and permission prompts in \`status_update\`. Upload screenshots at key checkpoints and before anything risky, and look at your own screenshot with view_image before saying a visual result is right.
+- Name navigation, form fills, submissions, publishes, deletes, downloads, and permission prompts in \`status_update\`. Upload screenshots at key checkpoints and before anything risky.
 </guardrails>`;

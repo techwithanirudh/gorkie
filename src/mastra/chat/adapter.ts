@@ -1,8 +1,26 @@
+import { replaceBareMentions } from '@chat-adapter/shared';
 import { SlackAdapter } from '@chat-adapter/slack';
-import type { PlanModel } from 'chat';
+import {
+  codeBlock,
+  isTableNode,
+  type PlanModel,
+  parseMarkdown,
+  stringifyMarkdown,
+  tableToAscii,
+} from 'chat';
+import { LRUCache } from 'lru-cache';
+import pLimit from 'p-limit';
+import pThrottle from 'p-throttle';
 import { z } from 'zod';
+import { activity } from '../config';
 import { activityPlanMarkerSchema } from '../types/progress';
 import { withoutLeadingMentions } from './message';
+
+// Every chat.update the bot makes (plan edits, card and fallback stream edits,
+// the footer) shares Slack's per-minute limit, so they share one queue.
+const slackEdit = pThrottle(activity.slackEdits)(
+  <T>(work: () => Promise<T>): Promise<T> => work()
+);
 
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
 
@@ -32,9 +50,26 @@ export class SlackAgentAdapter extends SlackAdapter {
     string,
     ReturnType<SlackAdapter['lookupUser']>
   >();
-  private readonly unresolvedUntil = new Map<string, number>();
-  private activeLookups = 0;
-  private readonly waitingLookups: (() => void)[] = [];
+  private readonly unresolved = new LRUCache<string, true>({
+    max: 1000,
+    ttl: 60_000,
+  });
+  private readonly lookupLimit = pLimit(4);
+
+  override editMessage(
+    ...args: Parameters<SlackAdapter['editMessage']>
+  ): ReturnType<SlackAdapter['editMessage']> {
+    return slackEdit(() => super.editMessage(...args));
+  }
+
+  // A non-plan object is edited through editMessage, already throttled.
+  override editObject(
+    ...args: Parameters<SlackAdapter['editObject']>
+  ): ReturnType<SlackAdapter['editObject']> {
+    return args[2] === 'plan'
+      ? slackEdit(() => super.editObject(...args))
+      : super.editObject(...args);
+  }
 
   protected override planToBlockKit(plan: PlanModel): unknown[] {
     if (!activityPlanMarkerSchema.safeParse(plan).success) {
@@ -50,7 +85,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     ...args: Parameters<SlackAdapter['lookupUser']>
   ): ReturnType<SlackAdapter['lookupUser']> {
     const [userId] = args;
-    if ((this.unresolvedUntil.get(userId) ?? 0) > Date.now()) {
+    if (this.unresolved.has(userId)) {
       return Promise.resolve(null);
     }
     const inFlight = this.userLookups.get(userId);
@@ -58,33 +93,88 @@ export class SlackAgentAdapter extends SlackAdapter {
       return inFlight;
     }
 
-    const lookup = (async () => {
-      if (this.activeLookups >= 4) {
-        await new Promise<void>((resolve) => this.waitingLookups.push(resolve));
-      } else {
-        this.activeLookups++;
-      }
+    const lookup = this.lookupLimit(async () => {
       try {
         const user = await super.lookupUser(userId);
         if (user) {
-          this.unresolvedUntil.delete(userId);
+          this.unresolved.delete(userId);
         } else {
-          this.unresolvedUntil.set(userId, Date.now() + 60_000);
+          this.unresolved.set(userId, true);
         }
         return user;
       } finally {
         this.userLookups.delete(userId);
-        const next = this.waitingLookups.shift();
-        if (next) {
-          next();
-        } else {
-          this.activeLookups--;
-        }
       }
-    })();
+    });
 
     this.userLookups.set(userId, lookup);
     return lookup;
+  }
+
+  // chat.update replaces the whole message, so the answer text is resent as a
+  // markdown block, finalized the same way the original markdown_text post was.
+  async appendBlocks({
+    blocks,
+    markdown,
+    messageId,
+    threadId,
+  }: {
+    blocks: unknown[];
+    markdown: string;
+    messageId: string;
+    threadId: string;
+  }): Promise<void> {
+    const payload = this.formatConverter.toSlackPayload(
+      await this.resolveMessageMentions({ markdown }, threadId)
+    );
+    const text = 'markdown_text' in payload ? payload.markdown_text : undefined;
+    if (!text || text.length > activity.maxMarkdownChars) {
+      throw new Error('The answer does not fit in one markdown block.');
+    }
+    await slackEdit(async () =>
+      this.webClient.chat.update(
+        await this.withToken({
+          channel: this.decodeThreadId(threadId).channel,
+          ts: messageId,
+          text,
+          blocks: [{ type: 'markdown', text }, ...blocks],
+        })
+      )
+    );
+  }
+
+  // Slack's markdown_text shows a markdown table as raw pipes, so a table is
+  // sent the way the adapter's own mrkdwn path renders one: aligned text in a
+  // code block. Messages without a table separator row pass through untouched.
+  protected override async resolveMessageMentions(
+    ...args: Parameters<SlackAdapter['resolveMessageMentions']>
+  ): ReturnType<SlackAdapter['resolveMessageMentions']> {
+    const message = await super.resolveMessageMentions(...args);
+    if (
+      typeof message !== 'object' ||
+      !('markdown' in message) ||
+      !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(
+        message.markdown
+      )
+    ) {
+      return message;
+    }
+    const tree = parseMarkdown(message.markdown);
+    tree.children = tree.children.map((node) =>
+      isTableNode(node) ? codeBlock(tableToAscii(node)) : node
+    );
+    return { ...message, markdown: stringifyMarkdown(tree) };
+  }
+
+  // The base adapter turns any bare @name in a reply into a real <@USER_ID>
+  // mention, so naming someone ("(@Amu)", "@twisters") pinged them. A word
+  // joiner after the @ keeps the text readable and stops both that lookup and
+  // the mrkdwn renderer's @name linking. Explicit <@U...> mentions, which the
+  // model writes only when asked to ping, pass through untouched.
+  protected override resolveOutgoingMentions(text: string): Promise<string> {
+    return Promise.resolve(
+      replaceBareMentions(text, (mention) => `@\u2060${mention.slice(1)}`)
+    );
   }
 
   protected override async resolveInlineMentions(text: string) {

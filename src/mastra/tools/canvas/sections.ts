@@ -3,14 +3,14 @@ import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { canvasIdSchema } from '../../types/tools/canvas';
 import { input, output } from '../../types/tools/index';
-import { assertReadableResource } from '../slack/utils';
-import { canvasIdSchema } from './utils';
+import { readableSlackFile } from '../slack/utils';
 
 export const lookupCanvasSectionsTool = createTool({
   id: 'lookup_canvas_sections',
   description:
-    'Find section ids in one Slack canvas by header type, contained text, or both. Use this before edit_canvas when changing a specific section rather than replacing the whole canvas.',
+    'Find section ids in one Slack canvas by header type, contained text, or both. Use this before edit_canvas when changing a specific section rather than replacing the whole canvas. Text inside a table matches one cell: that id can only be replaced, which changes that cell. Deleting it empties the cell and leaves the row, and inserting next to it does nothing, so change rows with update_canvas_table.',
   inputSchema: input({
     canvasId: canvasIdSchema,
     sectionTypes: z
@@ -28,26 +28,16 @@ export const lookupCanvasSectionsTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'finding canvas sections' }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.sections.length ?? 0} sections in canvas ${input?.canvasId ?? output?.canvasId ?? ''}`,
-      }),
     },
   },
   execute: async ({ canvasId, sectionTypes, containsText }, context) => {
     spendSlackCall(context.requestContext);
 
-    const info = await slack.webClient.files.info({ file: canvasId });
-    const ctx = channelContext(context.requestContext);
-    await assertReadableResource({
-      channelIds: [
-        ...(info.file?.channels ?? []),
-        ...(info.file?.groups ?? []),
-      ],
-      currentThreadId: ctx.threadId,
+    await readableSlackFile({
+      currentThreadId: channelContext(context.requestContext).threadId,
+      fileId: canvasId,
     });
 
-    // The refine guarantees one of the two, but Slack's Criteria type needs it
-    // narrowed, which the refine does not do.
     const criteria = sectionTypes
       ? {
           section_types: sectionTypes,

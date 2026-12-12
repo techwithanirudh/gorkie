@@ -1,33 +1,23 @@
-import { z } from 'zod';
+import { dayMs } from '../config';
 import { rawId } from '../lib/ids';
 import { logger } from '../lib/logger';
-import type { UserProfile } from '../types';
+import {
+  profileFieldsSchema,
+  type UserProfile,
+  userInfoSchema,
+} from '../types';
 import { slack } from './client';
 import { chat } from './instance';
 
-const profileFieldsSchema = z.record(
-  z.string(),
-  z.looseObject({ label: z.string().optional(), value: z.string().optional() })
-);
-const userInfoSchema = z.looseObject({
-  user: z
-    .looseObject({
-      tz: z.string().optional(),
-      tz_label: z.string().optional(),
-      profile: z.looseObject({ email: z.string().optional() }).optional(),
-    })
-    .optional(),
-});
 export async function resolveUserProfile(id: string): Promise<UserProfile> {
   const userId = rawId(id);
-  const cacheKey = `slack:user-profile:v3:${userId}`;
+  const cacheKey = `slack:user-profile:v4:${userId}`;
   const bot = chat();
   const cached = await bot.getState().get<UserProfile>(cacheKey);
   if (cached) {
     return cached;
   }
 
-  const user = await bot.getUser(userId);
   const [profileResult, infoResult] = await Promise.allSettled([
     slack.webClient.users.profile.get({ include_labels: true, user: userId }),
     slack.webClient.users.info({ user: userId }),
@@ -57,7 +47,13 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
       : undefined;
   const fields = profileFieldsSchema.parse(raw.fields ?? {});
   const profile: UserProfile = {
-    displayName: user?.userName ?? (raw.display_name || undefined),
+    avatarUrl: raw.image_512 || raw.image_192 || undefined,
+    displayName:
+      raw.display_name ||
+      raw.real_name ||
+      info?.user?.real_name ||
+      info?.user?.name ||
+      undefined,
     // users.profile.get leaves the email out on some workspaces; users.info has it.
     email: info?.user?.profile?.email || raw.email || undefined,
     fields: Object.values(fields).flatMap((field) =>
@@ -66,7 +62,7 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
         : []
     ),
     pronouns: raw.pronouns || undefined,
-    realName: user?.fullName ?? (raw.real_name || undefined),
+    realName: info?.user?.real_name || raw.real_name || undefined,
     status: raw.status_text || undefined,
     timezone: info?.user?.tz || undefined,
     timezoneLabel: info?.user?.tz_label || undefined,
@@ -76,7 +72,7 @@ export async function resolveUserProfile(id: string): Promise<UserProfile> {
   if (info) {
     await bot
       .getState()
-      .set(cacheKey, profile, 86_400_000)
+      .set(cacheKey, profile, dayMs)
       .catch(() => undefined);
   }
   return profile;

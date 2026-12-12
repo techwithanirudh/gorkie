@@ -1,11 +1,11 @@
 import { LogLevel, type Logger as SlackLogger } from '@slack/web-api';
-import { isRecord } from '../utils';
+import { z } from 'zod';
 import { logger } from '.';
 
 function meta(args: unknown[]): Record<string, unknown> {
-  const [first] = args;
-  if (args.length === 1 && isRecord(first)) {
-    return first;
+  const single = z.tuple([z.record(z.string(), z.unknown())]).safeParse(args);
+  if (single.success) {
+    return single.data[0];
   }
   return args.length > 0 ? { args } : {};
 }
@@ -24,7 +24,5 @@ export const slackWebLogger: SlackLogger = {
     // pino owns the level; the WebClient must not override it.
   },
   getLevel: () => LogLevel.DEBUG,
-  setName: () => {
-    // Name is already stamped via the [slack:web-api] prefix.
-  },
+  setName: () => undefined,
 };

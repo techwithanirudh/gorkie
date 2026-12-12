@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { asksBefore, type ToolKind, type ToolPermission } from '../../types';
 
 export const unlabelledServers = new Set<string>();
@@ -32,13 +31,3 @@ export function approvalFor(permission: ToolPermission) {
     return asksBefore({ kind, level: permission });
   };
 }
-
-export const annotatedTool = z.object({
-  mcp: z
-    .object({
-      annotations: z
-        .object({ readOnlyHint: z.boolean().optional() })
-        .optional(),
-    })
-    .optional(),
-});

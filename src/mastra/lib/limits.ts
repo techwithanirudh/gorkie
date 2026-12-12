@@ -3,6 +3,7 @@ import { limits, limitWindowHours } from '../config';
 import { addUsage, readUsage } from '../db/queries/usage';
 import type { LimitKind } from '../types';
 import { channelContext } from './context';
+import { formatDuration, sentenceCase } from './utils';
 
 function resetsIn(windowStart: Date): string {
   const minutes = Math.max(
@@ -12,20 +13,21 @@ function resetsIn(windowStart: Date): string {
         60_000
     )
   );
-  return minutes < 60
-    ? `${minutes}m`
-    : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return formatDuration({ ms: minutes * 60_000 });
 }
 
-export async function overLimit({
+export async function limitRefusal({
+  charge = true,
   kind,
   userId,
 }: {
+  charge?: boolean;
   kind: LimitKind;
   userId: string;
 }): Promise<string | null> {
   const { max, noun } = limits[kind];
   if (
+    charge &&
     kind !== 'tokens' &&
     (await addUsage({ amount: 1, ceiling: max, kind, userId }))
   ) {
@@ -37,6 +39,8 @@ export async function overLimit({
   }
   return `This person has hit the limit of ${max} ${noun} per ${limitWindowHours} hours. It resets in ${resetsIn(row.windowStart)}. Tell them to try again then.`;
 }
+
+export const limitResetNote = `Each limit starts at its first use and resets ${limitWindowHours} hours later.`;
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact' });
 
@@ -53,7 +57,7 @@ export function usageLine({
 }): string {
   const filled = Math.min(10, Math.round((used / max) * 10));
   const bar = `${'█'.repeat(filled)}${'░'.repeat(10 - filled)}`;
-  const line = `\`${bar}\`  ${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${compact.format(used)} of ${compact.format(max)}`;
+  const line = `\`${bar}\`  ${sentenceCase(noun)}: ${compact.format(used)} of ${compact.format(max)}`;
   return resets ? `${line}, resets in ${resets}` : line;
 }
 
@@ -81,7 +85,7 @@ export async function assertWithinLimit({
   if (!userId) {
     return;
   }
-  const message = await overLimit({ kind, userId });
+  const message = await limitRefusal({ kind, userId });
   if (message) {
     throw new Error(message);
   }

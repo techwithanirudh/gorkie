@@ -1,0 +1,485 @@
+diff --git a/dist/run-registry-Bk6QxNE4.cjs b/dist/run-registry-Bk6QxNE4.cjs
+index 52109a3e060ed083b2c7094e681056f25518150a..c3c6e60ace90318e4dbd83d5ed09e629147e7345 100644
+--- a/dist/run-registry-Bk6QxNE4.cjs
++++ b/dist/run-registry-Bk6QxNE4.cjs
+@@ -48832,6 +48832,7 @@ var MastraStateAdapter = class {
+ 	locks = /* @__PURE__ */ new Map();
+ 	lists = /* @__PURE__ */ new Map();
+ 	queues = /* @__PURE__ */ new Map();
++	lastSweepAt = 0;
+ 	constructor(memoryStore, getOwnerId) {
+ 		this.memoryStore = memoryStore;
+ 		this.getOwnerId = getOwnerId;
+@@ -48890,12 +48891,14 @@ var MastraStateAdapter = class {
+ 		return cached.value;
+ 	}
+ 	async set(key, value, ttlMs) {
++		this.sweepExpired();
+ 		this.cache.set(key, {
+ 			value,
+ 			expiresAt: ttlMs ? Date.now() + ttlMs : null
+ 		});
+ 	}
+ 	async setIfNotExists(key, value, ttlMs) {
++		this.sweepExpired();
+ 		const existing = this.cache.get(key);
+ 		if (existing) {
+ 			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
+@@ -48911,6 +48914,7 @@ var MastraStateAdapter = class {
+ 		this.cache.delete(key);
+ 	}
+ 	async appendToList(key, value, options) {
++		this.sweepExpired();
+ 		let entry = this.lists.get(key);
+ 		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
+ 		const values = entry?.values ?? [];
+@@ -48977,6 +48981,13 @@ var MastraStateAdapter = class {
+ 	async queueDepth(threadId) {
+ 		return this.queues.get(threadId)?.length ?? 0;
+ 	}
++	sweepExpired() {
++		const now = Date.now();
++		if (now - this.lastSweepAt < 6e4) return;
++		this.lastSweepAt = now;
++		for (const [key, entry] of this.cache) if (entry.expiresAt !== null && entry.expiresAt <= now) this.cache.delete(key);
++		for (const [key, entry] of this.lists) if (entry.expiresAt !== null && entry.expiresAt <= now) this.lists.delete(key);
++	}
+ 	cleanExpiredLocks() {
+ 		const now = Date.now();
+ 		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
+diff --git a/dist/run-registry-Bx06ZIN_.js b/dist/run-registry-Bx06ZIN_.js
+index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79ba5d66fb 100644
+--- a/dist/run-registry-Bx06ZIN_.js
++++ b/dist/run-registry-Bx06ZIN_.js
+@@ -47730,8 +47730,16 @@ const PLAN_TITLE = "Working\u2026";
+ */
+ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, toolDisplayFn, streamingOptions, channelToolNames, logger, onApprovalPosted, getPendingApproval, takePendingApproval, typingGate, formatError, textFormat }) {
+ 	const platform = adapter.name;
+-	const groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
+-	const rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
++	let groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
++	let rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
++	let transientActivity = false;
++	let activityTitle;
++	let activityStartedAt;
++	let sentActivityTitle;
++	const pendingActivity = new Map();
++	const activityTasks = new Map();
++	let activityReplied = false;
++	let activityOutcome;
+ 	const tracker = new ToolTracker();
+ 	const sessionRef = { current: null };
+ 	const pendingInitialText = [];
+@@ -47740,6 +47748,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 	const planTitleRef = { current: false };
+ 	const toolTasksRef = { current: false };
+ 	const openSession = () => {
++		let finalText = "";
+ 		let buffer = [];
+ 		let closed = false;
+ 		let resolveNext;
+@@ -47762,6 +47771,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 		return {
+ 			push: (piece) => {
+ 				if (closed) return;
++				if (typeof piece === "string") finalText += piece;
+ 				buffer.push(piece);
+ 				if (resolveNext) {
+ 					const r = resolveNext;
+@@ -47780,12 +47790,17 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			},
+ 			done: (async () => {
+ 				try {
++					if (transientActivity && toolDisplayFn?.activity) {
++						await toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter });
++						return;
++					}
+ 					await chatThread.post(postable);
+ 				} catch (e) {
+ 					logger?.warn("[CHANNEL] streaming post failed, falling back to buffered text", { error: e });
+-					let fallback = "";
++					let fallback = transientActivity ? finalText : "";
+ 					while (true) {
+-						fallback += buffer.filter((p) => typeof p === "string").join("");
++						if (transientActivity) fallback = finalText;
++						else fallback += buffer.filter((p) => typeof p === "string").join("");
+ 						buffer = [];
+ 						if (closed) break;
+ 						await waitForNext();
+@@ -47798,11 +47813,18 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 					}
+ 				} finally {
+ 					typingGate.active = false;
++					if (transientActivity) await chatThread.startTyping("").catch((error) => logger?.debug("[CHANNEL] activity status cleanup failed", { error }));
+ 				}
+ 			})()
+ 		};
+ 	};
+-	const closeSession = async () => {
++	const closeSession = async ({ completed = false, outcome } = {}) => {
++		if (completed) completeActivity();
++		flushActivity();
++		if (transientActivity && sessionRef.current) sessionRef.current.push({ type: "activity_end", outcome: outcome ?? activityOutcome ?? (completed ? "Completed" : "Waiting") });
++		activityOutcome = void 0;
++		activityTasks.clear();
++		activityReplied = false;
+ 		const s = sessionRef.current;
+ 		if (!s) {
+ 			pendingInitialText.length = 0;
+@@ -47836,6 +47858,23 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 		pendingInitialText.length = 0;
+ 		sessionRef.current.push(piece);
+ 	};
++	const flushActivity = () => {
++		if (!pendingActivity.size) return;
++		for (const piece of pendingActivity.values()) pushToSession(piece);
++		pendingActivity.clear();
++		if (activityTitle !== sentActivityTitle) {
++			pushToSession({ type: "plan_update", title: activityTitle, startedAt: activityStartedAt });
++			sentActivityTitle = activityTitle;
++		}
++	};
++	const completeActivity = () => {
++		if (!(activityReplied && sessionRef.current)) return;
++		flushActivity();
++		for (const piece of activityTasks.values()) if (piece.status !== "complete" && piece.status !== "error") {
++			pushToSession({ type: "task_update", id: piece.id, title: piece.title, status: "complete" });
++		}
++		activityTasks.clear();
++	};
+ 	const pushToolDisplayResult = (result) => {
+ 		if (result.openIfEmpty === false && !sessionRef.current) return;
+ 		pushToSession(result.chunk);
+@@ -47929,6 +47968,25 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 		});
+ 	};
+ 	for await (const chunk of stream) {
++		const activity = chunk.metadata?.gorkieActivity;
++		if (activity) {
++			transientActivity = true;
++			groupTasks = "plan";
++			toolDisplay = "grouped";
++			rendersToolsInPlan = true;
++			typingGate.transientActivity = true;
++			activityTitle = activity.status;
++			activityStartedAt = activity.startedAt;
++			activityReplied = activity.replied;
++			activityOutcome = activity.outcome;
++			for (const piece of activity.chunks) {
++				activityTasks.set(piece.id, piece);
++				pendingActivity.set(piece.id, piece);
++			}
++			if (chunk.type === "finish" && !sessionRef.current) pendingActivity.clear();
++			// gorkie's activity display throttles and dedupes its own edits.
++			flushActivity();
++		}
+ 		if (aggregatedRecallRef.current) {
+ 			const probe = asOmChunk(chunk);
+ 			if (!(probe?.type === "data-om-activation" && probe.data.operationType === "observation")) aggregatedRecallRef.current = null;
+@@ -47941,7 +47999,8 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			}
+ 			const om = asOmChunk(chunk);
+ 			if (om) {
+-				if (!rendersToolsInPlan) continue;
++				// Memory work would title the plan "Updating memory"; detailed shows tools only.
++				if (!rendersToolsInPlan || toolDisplayFn) continue;
+ 				if (om.data.cycleId) {
+ 					if (!planTitleRef.current) {
+ 						pushToSession({
+@@ -47993,7 +48052,10 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			continue;
+ 		}
+ 		if (chunk.type === "step-finish") {
+-			if (toolDisplay !== "grouped") await closeSession();
++			// A continued step (retry, in-place or fallback-model escalation) means the
++			// run is still alive: closing here would finalize the message early.
++			const stepIsContinued = chunk.payload?.stepResult?.isContinued === true;
++			if (toolDisplay !== "grouped" && !stepIsContinued) await closeSession();
+ 			continue;
+ 		}
+ 		if (chunk.type === "file") {
+@@ -48006,11 +48068,12 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			continue;
+ 		}
+ 		if (chunk.type === "finish") {
++			completeActivity();
+ 			tracker.reset();
+ 			continue;
+ 		}
+ 		if (chunk.type === "error") {
+-			await closeSession();
++			await closeSession({ outcome: "Failed" });
+ 			await postStreamError({
+ 				chunk,
+ 				chatThread,
+@@ -48022,7 +48085,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			continue;
+ 		}
+ 		if (chunk.type === "abort") {
+-			await closeSession();
++			await closeSession({ outcome: "Stopped" });
+ 			tracker.reset();
+ 			continue;
+ 		}
+@@ -48253,7 +48316,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 		}
+ 		if (chunk.type === "tripwire") {
+ 			if (chunk.payload.retry) continue;
+-			await closeSession();
++			await closeSession({ outcome: "Failed" });
+ 			await postTripwire({
+ 				chunk,
+ 				chatThread,
+@@ -48262,7 +48325,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+ 			continue;
+ 		}
+ 	}
+-	await closeSession();
++	await closeSession({ completed: true });
+ }
+ // src/channels/output-processor.ts
+ /** Chunks that carry reply text, kept out of the channel by `textDisplay: 'hidden'`. */
+@@ -48382,8 +48445,13 @@ var ChatChannelOutputProcessor = class {
+ 			session = this.#openSession(render, requestContext);
+ 			state.session = session;
+ 		}
++		render.abortActivity = async () => {
++			session.queue.push({ type: "abort", payload: {} });
++			session.queue.close();
++			await session.driverPromise;
++		};
+ 		if (part.type !== "tool-call-approval" || !this.#agentChannels || await this.#agentChannels.shouldRenderToolApproval(requestContext, part.payload?.toolName)) session.queue.push(part);
+-		if (part.type === "step-finish" && part.payload?.stepResult?.isContinued !== true || part.type === "error" || part.type === "abort") {
++		if (part.type === "step-finish" && part.payload?.stepResult?.isContinued !== true || part.type === "finish" || part.type === "error" || part.type === "abort") {
+ 			session.queue.close();
+ 			try {
+ 				await session.driverPromise;
+@@ -48413,7 +48481,7 @@ var ChatChannelOutputProcessor = class {
+ 		}
+ 		const threadId = parseMemoryRequestContext(requestContext)?.thread?.id;
+ 		if (this.#agentChannels && threadId) {
+-			const rebuilt = await this.#agentChannels.buildRenderContextForThread(threadId);
++			const rebuilt = await this.#agentChannels.buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId);
+ 			state.render = rebuilt ?? null;
+ 			return rebuilt ?? void 0;
+ 		}
+@@ -48826,6 +48894,7 @@ var MastraStateAdapter = class {
+ 	locks = /* @__PURE__ */ new Map();
+ 	lists = /* @__PURE__ */ new Map();
+ 	queues = /* @__PURE__ */ new Map();
++	lastSweepAt = 0;
+ 	constructor(memoryStore, getOwnerId) {
+ 		this.memoryStore = memoryStore;
+ 		this.getOwnerId = getOwnerId;
+@@ -48884,12 +48953,14 @@ var MastraStateAdapter = class {
+ 		return cached.value;
+ 	}
+ 	async set(key, value, ttlMs) {
++		this.sweepExpired();
+ 		this.cache.set(key, {
+ 			value,
+ 			expiresAt: ttlMs ? Date.now() + ttlMs : null
+ 		});
+ 	}
+ 	async setIfNotExists(key, value, ttlMs) {
++		this.sweepExpired();
+ 		const existing = this.cache.get(key);
+ 		if (existing) {
+ 			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
+@@ -48905,6 +48976,7 @@ var MastraStateAdapter = class {
+ 		this.cache.delete(key);
+ 	}
+ 	async appendToList(key, value, options) {
++		this.sweepExpired();
+ 		let entry = this.lists.get(key);
+ 		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
+ 		const values = entry?.values ?? [];
+@@ -48971,6 +49043,13 @@ var MastraStateAdapter = class {
+ 	async queueDepth(threadId) {
+ 		return this.queues.get(threadId)?.length ?? 0;
+ 	}
++	sweepExpired() {
++		const now = Date.now();
++		if (now - this.lastSweepAt < 6e4) return;
++		this.lastSweepAt = now;
++		for (const [key, entry] of this.cache) if (entry.expiresAt !== null && entry.expiresAt <= now) this.cache.delete(key);
++		for (const [key, entry] of this.lists) if (entry.expiresAt !== null && entry.expiresAt <= now) this.lists.delete(key);
++	}
+ 	cleanExpiredLocks() {
+ 		const now = Date.now();
+ 		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
+@@ -49874,7 +49953,7 @@ var AgentChannels = class {
+ 							return;
+ 						}
+ 						const actorId = event.user?.userId;
+-						if (adapterConfig?.toolApprovers !== "anyone" && requesterId && actorId && requesterId !== actorId) {
++						if (adapterConfig?.toolApprovers !== "anyone" && (!requesterId || requesterId !== actorId)) {
+ 							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
+ 								...actionEventContext,
+ 								requesterId
+@@ -50970,8 +51049,8 @@ var AgentChannels = class {
+ 	* `Thread` handle, which the Chat SDK materializes from the stored external id
+ 	* via `chat.thread(externalThreadId)`.
+ 	*/
+-	async buildRenderContextForThread(threadId) {
+-		return (await this.loadChannelThread(threadId))?.render ?? null;
++	async buildRenderContextForThread(threadId, requesterId) {
++		return (await this.loadChannelThread(threadId, requesterId))?.render ?? null;
+ 	}
+ 	/**
+ 	* The channel context and render context for a run on a channel-backed
+@@ -50996,7 +51075,7 @@ var AgentChannels = class {
+ 			render
+ 		};
+ 	}
+-	async loadChannelThread(threadId) {
++	async loadChannelThread(threadId, requesterId) {
+ 		const storage = this.getMastra()?.getStorage();
+ 		if (!storage) return null;
+ 		const memoryStore = await storage.getStore("memory");
+@@ -51015,7 +51094,7 @@ var AgentChannels = class {
+ 		const storedIsDM = thread.metadata?.[IS_DM_KEY];
+ 		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
+ 		if (!sender && isDM === chatThread.isDM) return {
+-			render: this._buildRenderContext(chatThread, platform),
++			render: this._buildRenderContext(chatThread, platform, { requesterId: requesterId ?? sender?.author?.userId }),
+ 			sender
+ 		};
+ 		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
+@@ -51045,7 +51124,7 @@ var AgentChannels = class {
+ 			stateAdapter: this.stateAdapter
+ 		});
+ 		return {
+-			render: this._buildRenderContext(rebuilt, platform),
++			render: this._buildRenderContext(rebuilt, platform, { requesterId: requesterId ?? sender?.author?.userId }),
+ 			sender
+ 		};
+ 	}
+@@ -51111,7 +51190,7 @@ var AgentChannels = class {
+ 		let statusSent = false;
+ 		try {
+ 			for await (const chunk of stream) {
+-				if (typingStatusFn && !typingGate.active) {
++				if (typingStatusFn && (!typingGate.active || typingGate.transientActivity)) {
+ 					let result;
+ 					try {
+ 						result = typingStatusFn(chunk, {
+@@ -51144,7 +51223,7 @@ var AgentChannels = class {
+ 				yield chunk;
+ 			}
+ 		} finally {
+-			if (statusSent && !typingGate.active) chatThread.startTyping("").catch((e) => {
++			if (statusSent && (!typingGate.active || typingGate.transientActivity)) chatThread.startTyping("").catch((e) => {
+ 				this.log("debug", "Typing clear failed (best-effort)", {
+ 					platform,
+ 					threadId: chatThread.id,
+@@ -83387,7 +83466,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
+ 					});
+ 					await options.onError?.({ error });
+ 				},
+-				onAbort: options.onAbort,
++				onAbort: async (event) => {
++					try {
++						await requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.();
++					} finally {
++						await options.onAbort?.(event);
++					}
++				},
+ 				abortSignal: options.abortSignal,
+ 				stepOwner: options.stepOwner
+ 			},
+@@ -100436,6 +100521,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+ 						apiError: void 0,
+ 						deferredErrorChunk: void 0
+ 					});
++				} else if (activeFallbackModelIndex + 1 < models.length) {
++					// Stock only advances the fallback index when the model call throws.
++					// An error delivered as an in-band stream chunk returns normally, so
++					// without this the remaining models are never tried.
++					apiErrorRetryResult = { retry: true, advanceFallbackModel: true };
++					runState.setState({
++						hasErrored: false,
++						apiError: void 0,
++						deferredErrorChunk: void 0
++					});
+ 				}
+ 			}
+ 			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
+@@ -100492,7 +100587,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+ 				}
+ 				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
+ 				const steps = inputData.output?.steps || [];
+-				const nextProcessorRetryCount = currentProcessorRetryCount + 1;
++				const advancingFallbackModel = apiErrorRetryResult.advanceFallbackModel === true;
++				const nextFallbackModelIndex = advancingFallbackModel ? activeFallbackModelIndex + 1 : activeFallbackModelIndex;
++				// A model switch gets its own retry budget instead of inheriting the
++				// exhausted count from the model it is replacing.
++				const nextProcessorRetryCount = advancingFallbackModel ? 0 : currentProcessorRetryCount + 1;
+ 				const messages = {
+ 					all: messageList.get.all.aiV5.model(),
+ 					user: messageList.get.input.aiV5.model(),
+@@ -100521,7 +100620,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+ 					},
+ 					messages,
+ 					processorRetryCount: nextProcessorRetryCount,
+-					...activeFallbackModelIndex > 0 ? { fallbackModelIndex: activeFallbackModelIndex } : {},
++					...nextFallbackModelIndex > 0 ? { fallbackModelIndex: nextFallbackModelIndex } : {},
+ 					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
+ 				};
+ 			}
+@@ -100663,6 +100762,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+ 				metadata: processOutputStepTripwire.options?.metadata,
+ 				processorId: processOutputStepTripwire.processorId
+ 			} : void 0;
++			const previousStep = steps.at(-1);
++			if (previousStep?.response?.messages?.length) previousStep.response = {
++				...previousStep.response,
++				messages: []
++			};
++			if (previousStep?.request?.body !== void 0) {
++				const { body: _body, ...previousRequest } = previousStep.request;
++				previousStep.request = previousRequest;
++			}
+ 			steps.push(new DefaultStepResult({
+ 				warnings: outputStream._getImmediateWarnings(),
+ 				providerMetadata: runState.state.providerOptions,
+diff --git a/dist/stream-D9JOykz7.js b/dist/stream-D9JOykz7.js
+index ae35251fb0efc0b0b3690a978303ade2a9b13b93..a3409aa3408c935ba60e57cfa3e37366d19a66b6 100644
+--- a/dist/stream-D9JOykz7.js
++++ b/dist/stream-D9JOykz7.js
+@@ -7,13 +7,14 @@ var ToolStream = class extends WritableStream {
+ 	runId;
+ 	writeFn;
+ 	constructor({ prefix, callId, name, runId }, writeFn) {
++		// Hold the instance weakly. Bun never collects a WritableStream whose
++		// underlying sink strongly references the stream itself, so the original
++		// `const self = this` closure leaked one ToolStream per step/tool call.
++		let ref;
+ 		super({ async write(chunk) {
+-			await getInstance()._write(chunk);
++			await ref.deref()?._write(chunk);
+ 		} });
+-		const self = this;
+-		function getInstance() {
+-			return self;
+-		}
++		ref = new WeakRef(this);
+ 		this.prefix = prefix;
+ 		this.callId = callId;
+ 		this.name = name;
+diff --git a/dist/stream-DVy0Z-m0.js b/dist/stream-DVy0Z-m0.js
+index 207b1d61e16be98183b330bbd98b97c9af8490d1..f15f5a6cbd37f27b8927d213e046da55be7d05f0 100644
+--- a/dist/stream-DVy0Z-m0.js
++++ b/dist/stream-DVy0Z-m0.js
+@@ -7674,6 +7674,11 @@ var MastraModelOutput = class extends MastraBase {
+ 							...self.#model.modelId && self.#model.provider && self.#model.version ? { model: self.#model } : {},
+ 							...stepResult
+ 						});
++						const previousStep = self.#bufferedSteps.at(-1);
++						if (previousStep?.request?.body !== void 0) {
++							const { body: _body, ...previousRequest } = previousStep.request;
++							previousStep.request = previousRequest;
++						}
+ 						self.#bufferedSteps.push(stepResult);
+ 						self.#lastStepUsage = stepResult.usage;
+ 						if (stepTripwire?.retry) {

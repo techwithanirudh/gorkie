@@ -7,7 +7,7 @@ import { input, output } from '../types/tools/index';
 export const searchWebTool = createTool({
   id: 'search_web',
   description:
-    'Search the web for current information, documentation, news, and facts. Do not guess at recent or external facts. For unfamiliar names, acronyms, projects, links, screenshots, or "what is X" questions, also use search_slack when available before answering because the reference may be internal.',
+    'Search the web for current information, documentation, news, and facts. Do not guess at recent or external facts. For unfamiliar names, acronyms, projects, links, screenshots, or "what is X" questions, also use search_slack when available before answering because the reference may be internal. Each call uses one of the person\'s web lookups, the same limit as fetch_url.',
   inputSchema: input({
     query: z
       .string()
@@ -29,9 +29,6 @@ export const searchWebTool = createTool({
     display: {
       input: ({ input }) => ({
         summary: `searching the web${input?.query ? `: ${input.query}` : ''}`,
-      }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.results.length ?? 0} web results for "${input?.query ?? ''}"`,
       }),
     },
   },

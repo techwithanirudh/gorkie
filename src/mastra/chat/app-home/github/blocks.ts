@@ -1,7 +1,10 @@
 import { env } from '@/env';
-import type { GitHubCredential, GitHubPermission } from '../../../types';
+import type {
+  GitHubCredential,
+  GitHubPermission,
+  HomeSection,
+} from '../../../types';
 import { heading, note } from '../blocks';
-import type { HomeSection } from '../limit';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 
