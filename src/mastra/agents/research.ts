@@ -57,7 +57,7 @@ export const researchAgent = new Agent({
   defaultOptions: {
     modelSettings: {
       maxOutputTokens: 16_384,
-      reasoning: 'medium',
+      reasoning: 'max',
       timeout: config.modelTimeout,
     },
     maxSteps: subagent.maxSteps,

@@ -56,7 +56,7 @@ export const exploreAgent = new Agent({
     ],
     modelSettings: {
       maxOutputTokens: 16_384,
-      reasoning: 'medium',
+      reasoning: 'max',
       topP: 0.95,
       timeout: config.modelTimeout,
     },
