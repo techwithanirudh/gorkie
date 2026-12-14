@@ -44,6 +44,7 @@ async function preferLastWorking(
 }
 
 const agentModels: ModelWithRetries[] = [
+  { model: 'anthropic/claude-fable-5.2-fast', maxRetries: 3 },
   { model: 'vercel/vmc/gorkie', maxRetries: 3 },
   { model: hackclub('deepseek/deepseek-v4.1-flash'), maxRetries: 3 },
 ];

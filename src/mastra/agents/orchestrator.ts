@@ -96,7 +96,7 @@ const orchestrator = new Agent({
     modelSettings: {
       maxOutputTokens: config.maxTokens.output,
       topP: 0.95,
-      reasoning: 'medium',
+      reasoning: 'max',
       timeout: config.modelTimeout,
     },
     delegation: {
