@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultBuildLogger, Template } from 'e2b';
 import { env } from '@/env';
-import { sandbox as config } from '../config';
+import { agentmail, sandbox as config } from '../config';
 
 async function main(): Promise<void> {
   console.log(`[sandbox] building e2b template: ${config.template}`);
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
       .setUser('user')
       .runCmd([
         'git config --global user.name gorkie-agent',
-        'git config --global user.email gorkie@agentmail.to',
+        `git config --global user.email ${agentmail.inbox}`,
       ])
       .setWorkdir(config.workdir),
     config.template,

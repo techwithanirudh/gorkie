@@ -48,9 +48,12 @@ runs commands and inspects files without touching the host machine.
   prompt stay small.
 - [Observational Memory][om] compresses a long conversation into an
   observation log instead of carrying the full raw history.
-- Mastra Observability tracing, stored locally in DuckDB.
+- Mastra Observability tracing to [Langfuse][langfuse], with each Slack thread
+  as one session and the footer thumbs recorded as scores.
 
-See [TODO.md](./TODO.md) for open work and known issues.
+See [TODO.md](./TODO.md) for open work and known issues, and
+[MAINTAINING.md](./MAINTAINING.md) for how to run, debug, deploy and upgrade
+the bot.
 
 ## Tech stack
 
@@ -62,7 +65,8 @@ See [TODO.md](./TODO.md) for open work and known issues.
 - [E2B][e2b] sandbox sessions
 - [Exa][exa] for web search and page fetching
 - [PostgreSQL][postgres] via `@mastra/pg`
-- Mastra Observability, exported to local [DuckDB][duckdb]
+- Mastra Observability, exported to [Langfuse][langfuse] (plus a local
+  [DuckDB][duckdb] file in development)
 
 ## Getting started
 
@@ -90,17 +94,24 @@ bun run dev
 ```
 
 Local development uses Slack Socket Mode, so the bot needs no public HTTP
-tunnel to receive Slack events. It logs `[gorkie] online` once connected.
+tunnel to receive Slack events. It logs `[agent] online` once connected, after
+one `[self-check]` line each for Slack, Postgres, Langfuse and E2B.
 
 Do not run two local instances against the same Slack app token. Their Socket
 Mode connections race, and the resulting behavior is hard to diagnose.
 
-For a production-style run: `bun run build` then `bun run start`.
+For a production-style run: `bun run build`, then start
+`.mastra/output/index.mjs` with Bun (`cd .mastra/output && bun index.mjs`, with
+the environment exported, since `.env` is read from the working directory).
+`bun run start` runs `mastra start`, whose CLI starts the server with Node
+unless Bun overrides the shebang. See [MAINTAINING.md](./MAINTAINING.md#11-deploy-and-roll-back).
 
 ### Local Postgres database
 
 The default `DATABASE_URL` in [`.env.example`](./.env.example) points at a
-local database named `gorkie`. Mastra creates its tables on first run.
+local database named `gorkie`. Mastra creates its own tables on first run, and
+gorkie applies the migrations in [`drizzle/`](./drizzle) for its own tables at
+every start.
 
 ## Environment
 
@@ -132,20 +143,27 @@ See [`.env.example`](./.env.example) for the full annotated list.
 
 ```text
 src/
-  env.ts                        Zod-validated environment
+  env.ts                Zod-validated environment (the only reader of process.env)
   mastra/
-    index.ts                    Mastra instance: Postgres, Observability, logger, agents
-    config.ts                   Sandbox and agent config
-    providers.ts                Model gateway definitions (orchestrator, summarizer, scout, explorer, images)
-    agents/orchestrator.ts      The agent: model, instructions, memory, tools, channels
-    agents/research.ts          Delegated Slack/web research helper agent
-    agents/explore.ts           Delegated read-only codebase exploration helper agent
-    chat/                       Chat SDK client, handlers, typing status
-    workspace/                  E2B sandbox workspace (per-thread, isolated)
-    tools/                      Tool registry: Slack, canvas, scheduled tasks, sandbox, web, code mode
-    processors/                 Input/output processors (delegated tools, sandbox, tool media)
-    prompts/                    System prompt sections (core, personality, Slack, tools)
-    mcp/                        MCPClient scaffold for connecting external MCP servers
+    index.ts            Mastra instance: storage, observability, scheduler, startup
+    config.ts           Limits, timeouts and sizes for every subsystem
+    providers.ts        Model ladders (agents, relevance gate, memory, images)
+    schedule-hooks.ts   Checks run before each scheduled fire
+    agents/             Orchestrator, research and explore helpers, summarizer
+    chat/               Slack adapter, handlers, commands, activity card, App Home, moderation
+    db/                 Postgres store, drizzle schema and queries for gorkie's own tables
+    lib/                Shared helpers: limits, GitHub access, crypto, logger, self-check
+    mcp/                Global and per-user MCP clients
+    observability/      Langfuse feedback exporter, Slack identity on spans, model error spans
+    processors/         Input and output processors (progress, sandbox, token usage, footer)
+    prompts/            System prompt sections
+    tools/              Tool registry: Slack, canvas, GitHub, schedules, web, code mode
+    types/              Shared types and Zod schemas
+    workspace/          E2B sandbox workspace (per-thread, isolated), jobs, template build
+drizzle/                Migrations for gorkie's tables, applied at startup
+patches/                Local patch to @mastra/core (see MAINTAINING.md)
+scripts/                postbuild, check-deps and smoke scripts
+workspace/skills/       Skills the agent can load
 ```
 
 Constructing the Mastra instance registers the agent, which opens the Slack
@@ -161,6 +179,8 @@ bun run build:template  # Build the configured E2B image
 bun run typecheck
 bun run check           # Biome/ultracite
 bun run check:spelling
+bun run check-deps      # Patch markers and upstream strings gorkie relies on
+bun run smoke           # Typecheck, lint, check-deps, drizzle check, build
 ```
 
 ## License
@@ -176,5 +196,6 @@ bun run check:spelling
 [ai-gateway]: https://vercel.com/docs/ai-gateway
 [postgres]: https://www.postgresql.org
 [duckdb]: https://duckdb.org
+[langfuse]: https://langfuse.com
 [bun]: https://bun.sh
 [om]: https://mastra.ai/docs/memory/observational-memory

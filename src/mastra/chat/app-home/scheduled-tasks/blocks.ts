@@ -2,9 +2,9 @@ import { formatSlackDate } from '@chat-adapter/slack/format';
 import { agent as agentConfig } from '../../../config';
 import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
-import { getMastra } from '../../mastra-instance';
+import type { HomeSection } from '../../../types';
+import { getMastra } from '../../instance';
 import { heading, note, section } from '../blocks';
-import type { HomeSection } from '../limit';
 import { ids } from './ids';
 
 export async function scheduledTasksBlocks(
@@ -14,7 +14,9 @@ export async function scheduledTasksBlocks(
     agentId: agentConfig.id,
     resourceId: chatChannelId(userId),
   });
-  const tasks = schedules.filter(isAgentSchedule);
+  const tasks = schedules
+    .filter(isAgentSchedule)
+    .filter((task) => task.metadata?.kind !== 'wait');
   const header = heading('Scheduled Tasks');
 
   if (tasks.length === 0) {
@@ -38,7 +40,17 @@ export async function scheduledTasksBlocks(
       return [
         section(`*${title}*`),
         note(
-          `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''} \u00b7 next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
+          [
+            task.runAt === undefined
+              ? `\`${task.cron}\`${task.timezone ? ` (${task.timezone})` : ''}`
+              : `Once, ${formatSlackDate(new Date(task.runAt), '{date_short_pretty} at {time}', 'soon')}`,
+            task.status === 'paused' ? '*Paused*' : undefined,
+            task.status !== 'paused' && task.runAt === undefined
+              ? `next run ${formatSlackDate(new Date(task.nextFireAt), '{date_short_pretty} at {time}', 'soon')}`
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(' \u00b7 ')
         ),
         {
           type: 'actions',

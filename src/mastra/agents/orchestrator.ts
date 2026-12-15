@@ -9,7 +9,7 @@ import { skillResultRedactor } from '@mastra/memory/hooks';
 import { toolDisplay } from '../chat/activity';
 import { slack } from '../chat/client';
 import { onSlashCommand } from '../chat/commands/slash';
-import { stoppedByUser } from '../chat/commands/stop';
+import { wasStoppedByUser } from '../chat/commands/stop';
 import {
   onAction,
   onDirectMessage,
@@ -22,31 +22,36 @@ import {
   activity as activityConfig,
   agent as config,
   summarizer as summarizerConfig,
+  wrapUp as wrapUpConfig,
 } from '../config';
 import { getInstructions } from '../db/queries/settings';
 import { channelContext } from '../lib/context';
 import { defaultErrorProcessors } from '../lib/error-handling';
 import { logger } from '../lib/logger';
 import { toolCall } from '../lib/tools';
+import { formatDuration } from '../lib/utils';
 import { userMCPTools } from '../mcp/user-servers';
-import { autoBackground } from '../processors/auto-background';
 import { delegatedTools } from '../processors/delegated-tools';
 import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
 import { progress } from '../processors/progress';
 import { sandbox } from '../processors/sandbox';
-import { tokenUsage } from '../processors/token-usage';
+import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
-import { workingModel } from '../processors/working-model';
+import { wrapUp } from '../processors/wrap-up';
+import { yswsVerify } from '../processors/ysws-verify';
 import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
+import { turnLimitPrompt, turnNearLimitPrompt } from '../prompts/processors';
 import { agentModel, summarizer as summarizerModel } from '../providers';
-import { workspaceCodeModePrompt } from '../tools/code-mode/slack';
+import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
 import { deferredTools, orchestratorTools } from '../tools/toolsets';
+import { yswsCheckTool } from '../tools/ysws-check';
 import { pauseSandbox, workspace } from '../workspace';
+import { autoBackground } from '../workspace/tools';
 import { exploreAgent } from './explore';
 import { researchAgent } from './research';
 
@@ -56,7 +61,10 @@ const orchestrator = new Agent({
   instructions: async ({ requestContext }) => {
     const messages = [
       ...instructions(),
-      { role: 'system' as const, content: await workspaceCodeModePrompt() },
+      {
+        role: 'system' as const,
+        content: await codeModeSystemPrompt({ files: true }),
+      },
     ];
     const { isDM, userId } = channelContext(requestContext);
     const github = await githubPrompt({
@@ -97,7 +105,9 @@ const orchestrator = new Agent({
       maxOutputTokens: config.maxTokens.output,
       topP: 0.95,
       reasoning: 'medium',
-      timeout: config.modelTimeout,
+      // totalMs bounds the whole run. When it fires Mastra saves the finished
+      // steps, ends the run with a MastraTimeoutError and tries no fallback.
+      timeout: { ...config.modelTimeout, totalMs: config.turnTimeoutMs },
     },
     delegation: {
       messageFilter: ({ messages }) =>
@@ -106,13 +116,16 @@ const orchestrator = new Agent({
     maxSteps: config.maxSteps,
     stopWhen: [toolCall('skip'), toolCall('wait')],
     autoResumeSuspendedTools: true,
-    // The notice goes first: on a restart the drain deadline can pass while a
-    // busy sandbox is still pausing, and then the person hears nothing.
-    onAbort: async () => {
-      const { threadId } = channelContext(requestContext);
+    onAbort: async ({ steps }) => {
+      // Mastra skips output processors on most aborts, token-usage included.
+      await chargeSteps({ requestContext, steps });
+      const { messageId, threadId } = channelContext(requestContext);
       if (
         threadId &&
-        !stoppedByUser({ since: Date.now() - 60_000, threadId })
+        !(await wasStoppedByUser({
+          since: Number(messageId ?? Date.now() / 1000) * 1000,
+          threadId,
+        }))
       ) {
         await chat()
           .thread(threadId)
@@ -136,39 +149,54 @@ const orchestrator = new Agent({
     autoBackground,
     {
       id: 'first-status',
-      processInputStep: ({ steps }) =>
+      // The first step must call a tool (the prompt asks for status_update)
+      // with every tool visible except skip: a two-tool allowlist here made the
+      // model conclude wait or post_message did not exist, and a forced call
+      // that may be skip gets skip("placeholder"), ending a turn that owed an
+      // answer, such as a resumed wait.
+      processInputStep: ({ steps, tools }) =>
         steps.length > 0
           ? undefined
-          : { toolChoice: { type: 'tool', toolName: 'status_update' } },
+          : {
+              toolChoice: 'required',
+              activeTools: Object.keys(tools ?? {}).filter(
+                (name) => name !== 'skip'
+              ),
+            },
     },
+    wrapUp({
+      ...wrapUpConfig.orchestrator,
+      timeoutMs: config.turnTimeoutMs,
+      warn: turnNearLimitPrompt,
+      stop: turnLimitPrompt,
+    }),
     lowQuota,
     mcpStatus,
     new ToolSearchProcessor({
       tools: deferredTools,
+      injectCatalog: true,
       storage: 'context',
       search: {
         topK: 2,
         autoLoad: true,
       },
     }),
+    // After tool search, so its allowlist keeps search_tools and loaded tools.
+    yswsVerify,
     new TokenLimiterProcessor({
       limit: config.maxTokens.input,
       trimMode: 'contiguous',
     }),
     new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
   ],
-  outputProcessors: [
-    delegatedTools,
-    progress,
-    sandbox,
-    tokenUsage,
-    turnFooter,
-    workingModel(config.id),
-  ],
+  outputProcessors: [delegatedTools, progress, sandbox, tokenUsage, turnFooter],
   tools: async ({ requestContext }) => {
     const { channelId, isDM, threadId, userId } =
       channelContext(requestContext);
-    const base = await orchestratorTools();
+    const base = {
+      ...(await orchestratorTools()),
+      ysws_check: yswsCheckTool,
+    };
     if (!userId) {
       return base;
     }
@@ -197,11 +225,6 @@ const orchestrator = new Agent({
   memory: new Memory({
     options: {
       lastMessages: 20,
-      generateTitle: {
-        model: summarizerModel[0].model,
-        instructions:
-          'Write a specific 3-6 word title in the conversation language. Preserve exact names, file paths, and technical terms. Return only the title, no quotes or trailing punctuation.',
-      },
       observationalMemory: {
         model: summarizerModel,
         activateAfterIdle: 'auto',
@@ -221,7 +244,9 @@ const orchestrator = new Agent({
         },
         temporalMarkers: true,
         scope: 'thread',
-        hooks: { beforeObservation: skillResultRedactor() },
+        hooks: {
+          beforeObservation: skillResultRedactor(),
+        },
       },
     },
   }),
@@ -241,8 +266,20 @@ const orchestrator = new Agent({
         textDisplay: 'show',
         toolDisplay,
         typingStatus: status,
-        formatError: (error) =>
-          `*Oops, something went wrong.*\n\n> ${error.message}`,
+        // A provider out of money says so in its own words, with a billing
+        // link nobody in the channel can use.
+        formatError: (error) => {
+          // The error can arrive serialized, so it is matched by its message
+          // rather than by MastraTimeoutError.
+          if (/timeout\.totalMs/.test(error.message)) {
+            return `*I stopped after ${formatDuration({ ms: config.turnTimeoutMs })}*, the longest one turn can run. What I finished is saved, so mention me to carry on.`;
+          }
+          return /budget exceeded|insufficient credits|quota/i.test(
+            error.message
+          )
+            ? "*I can't answer right now.* My model provider is out of credit."
+            : `*Oops, something went wrong.*\n\n> ${error.message}`;
+        },
       },
     },
     threadContext: { maxMessages: 0 },

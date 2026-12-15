@@ -23,9 +23,6 @@ export const getPermalinkTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'getting a message link' }),
-      output: ({ output }) => ({
-        summary: output?.permalink ?? 'permalink resolved',
-      }),
     },
   },
   execute: async ({ messageId, channelId }, context) => {

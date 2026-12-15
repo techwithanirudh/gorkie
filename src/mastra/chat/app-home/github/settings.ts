@@ -9,7 +9,7 @@ import { githubPermissionSchema } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
-import { publishHome } from '../view';
+import { publishHome, refreshHome } from '../view';
 import { polling } from './connect';
 import { ids } from './ids';
 import { configureView } from './views/configure';
@@ -79,7 +79,8 @@ export function registerSettings(): void {
         threads: event.values[ids.scope] === 'threads',
         userId: event.user.userId,
       });
-      await publishHome(event.user.userId);
+      // Slack drops a modal submission not acked within 3 seconds.
+      refreshHome(event.user.userId);
     })
   );
 

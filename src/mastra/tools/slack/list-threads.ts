@@ -43,9 +43,6 @@ export const listThreadsTool = createTool({
       input: async ({ input }) => ({
         summary: `listing threads${await channelLabel(input?.channelId).then((c) => (c ? ` in ${c}` : ''))}${input?.cursor ? ' (next page)' : ''}`,
       }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.threads.length ?? 0} threads in ${input?.channelId ?? output?.channelId ?? 'the current channel'}`,
-      }),
     },
   },
   execute: async ({ channelId, limit, cursor }, context) => {

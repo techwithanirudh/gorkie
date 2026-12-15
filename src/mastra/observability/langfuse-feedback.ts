@@ -28,6 +28,8 @@ export class LangfuseFeedbackExporter extends BaseExporter {
     this.langfuse.score.create({
       comment: numeric ? feedback.comment : String(feedback.value),
       dataType: numeric ? 'NUMERIC' : 'CATEGORICAL',
+      // Traces carry NODE_ENV; without it scores land in `default`.
+      environment: env.NODE_ENV,
       id: `${feedback.traceId}:${user}:${feedback.feedbackType}`,
       metadata: feedback.metadata,
       name: feedback.feedbackType,

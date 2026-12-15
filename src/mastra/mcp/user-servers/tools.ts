@@ -1,7 +1,9 @@
+import { userMCP } from '../../config';
 import { listMCPServers, setMCPServerError } from '../../db/queries/mcps';
 import { logger } from '../../lib/logger';
+import { annotatedTool } from '../../types';
 import { describeMCPError } from '../errors';
-import { annotatedTool, coverageKey, unlabelledServers } from './approval';
+import { coverageKey, unlabelledServers } from './approval';
 import { dropClient, resolveClient } from './client';
 
 export async function userMCPTools({
@@ -16,7 +18,9 @@ export async function userMCPTools({
       return {};
     }
     const client = await resolveClient({ servers, userId });
-    const { tools, errorDetails } = await client.listToolsWithErrors();
+    const { tools, errorDetails } = await client.listToolsWithErrors({
+      perServerTimeoutMs: userMCP.discoveryTimeoutMs,
+    });
 
     for (const server of servers) {
       const own = Object.keys(tools).filter((id) =>
@@ -38,16 +42,17 @@ export async function userMCPTools({
     await Promise.all(
       servers.map(async (server) => {
         const details = errorDetails[server.name];
-        await setMCPServerError({
-          userId,
-          name: server.name,
-          error: details ? await describeMCPError({ server, details }) : null,
-        });
+        const error = details
+          ? await describeMCPError({ server, details })
+          : null;
+        if (error !== (server.lastError ?? null)) {
+          await setMCPServerError({ userId, name: server.name, error });
+        }
       })
     );
     return tools;
   } catch (error) {
-    logger.debug('[mcp] failed to list user servers', { error, userId });
+    logger.warn('[mcp] failed to list user servers', { error, userId });
     return {};
   }
 }

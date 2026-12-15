@@ -3,29 +3,12 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { neutralizeBroadcasts } from '../../chat/message';
-import { type Target, targetSchema } from '../../chat/target';
 import { upload } from '../../config';
 import { channelContext } from '../../lib/context';
-import { parseSlackId, rawId } from '../../lib/ids';
+import { targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { assertCanPostTo, joinChannel } from './utils';
-
-async function slackDestination(
-  target: Target
-): Promise<{ channel: string; threadTs: string | undefined }> {
-  if (target.type === 'user') {
-    const dm = await slack.webClient.conversations.open({
-      users: rawId(target.id),
-    });
-    return { channel: dm.channel?.id ?? '', threadTs: undefined };
-  }
-  if (target.type === 'thread') {
-    const { channel, ts } = parseSlackId(target.id);
-    return { channel: channel ?? '', threadTs: ts };
-  }
-  return { channel: rawId(target.id), threadTs: undefined };
-}
+import { assertCanPostTo, joinChannel, slackDestination } from './utils';
 
 export const uploadFileTool = createTool({
   id: 'upload_file',
@@ -60,9 +43,6 @@ export const uploadFileTool = createTool({
       input: ({ input }) => ({
         summary: `uploading ${input?.path ? posix.basename(input.path) : 'a file'}`,
       }),
-      output: ({ output }) => ({
-        summary: `uploaded ${output?.filename ?? 'file'}`,
-      }),
     },
   },
   execute: async ({ path, filename, comment, target }, context) => {
@@ -76,7 +56,7 @@ export const uploadFileTool = createTool({
         `${path} is ${Math.round(stat.size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit.`
       );
     }
-    const name = filename ?? path.split('/').pop() ?? 'file';
+    const name = filename ?? (posix.basename(path) || 'file');
 
     const ctx = channelContext(context.requestContext);
     const resolved =
@@ -91,7 +71,19 @@ export const uploadFileTool = createTool({
     if (resolved.type !== 'user') {
       await joinChannel(resolved.id);
     }
-    const destination = await slackDestination(resolved);
+    const destination = slackDestination(resolved);
+    const channel = destination.userId
+      ? (
+          await slack.webClient.conversations.open({
+            users: destination.userId,
+          })
+        ).channel?.id
+      : destination.channel;
+    if (!channel) {
+      throw new Error(
+        'That destination has no channel to upload to, so nothing was uploaded.'
+      );
+    }
 
     const created = await slack.webClient.files.getUploadURLExternal({
       filename: name,
@@ -138,17 +130,15 @@ export const uploadFileTool = createTool({
       );
     }
     await slack.webClient.files.completeUploadExternal({
-      channel_id: destination.channel,
+      channel_id: channel,
       files: [{ id: created.file_id, title: name }],
       initial_comment: comment && neutralizeBroadcasts(comment),
       thread_ts: destination.threadTs,
     });
-    const fileId = created.file_id;
-
     return {
       filename: name,
       path,
-      fileId,
+      fileId: created.file_id,
     };
   },
 });

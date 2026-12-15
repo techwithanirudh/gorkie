@@ -1,8 +1,17 @@
 export const nearLimitPrompt =
-  "You are about to hit this run's limit. Wrap up now: finish the step you are on, then write your final answer to the person as text. Do not start any new work.";
+  "You are about to hit this run's limit. Wrap up now: finish the step you are on, then write your final report as text for the agent that delegated to you, not for the user. Do not start any new work.";
 
 export const runLimitPrompt =
-  'This run has reached its limit. Stop working and write your final answer to the person now, as text, from what you already have: what you found, how sure you are, and what is left undone. Do not call any more tools.';
+  'This run has reached its limit. Stop working and write your final report now, as text for the agent that delegated to you, not for the user, from what you already have: what you found, how sure you are, and what is left undone. Do not call any more tools.';
+
+export const turnNearLimitPrompt =
+  'This turn is about to hit its time limit, and if it does, nothing more gets posted. Stop starting new work: no new commands, scans, delegations or repo changes. Finish the step you are on, then write your final answer as text from what you already have: what is done, any PR, branch or file links, and what is left undone.';
+
+export const turnLimitPrompt =
+  'This turn is out of time. Do not call any more tools. Write your final answer as text now from what you already have: what is done, any PR, branch or file links, and what is left undone.';
+
+export const wrapUpClearPrompt =
+  'Any earlier note about running out of time was for a previous run. This run has its full time.';
 
 export const lowQuotaPrompt = (lines: string[]) =>
   `<low_quota>\nThis person is near or at a usage limit:\n${lines.join('\n')}\nUse what is left sparingly. Anything used up is refused until it resets, so say what you could not do instead of retrying.\n</low_quota>`;
@@ -15,3 +24,12 @@ export const mcpDownPrompt = (servers: string[]) =>
 
 export const mcpUpPrompt =
   "<mcps>All of the user's MCP servers are connected again.</mcps>";
+
+export const yswsVerifyPrompt =
+  '<ysws_verify>\nYou looked up YSWS data this turn, so you cannot answer yet, and skip, wait and delegation are off until you do. Finish the ysws steps (several lookups with synonyms, the hidden shops, each program confirmed open), then call ysws_check with the question, your draft answer and every claim in it (program open for new ships, deadline, item, price or hours with the sum, rate, what the grant covers, any "none exists" with what you searched) with the source you used. Put the draft only in ysws_check, not in your reply text. It runs in this turn and returns each claim as confirmed, wrong or unverifiable.\n</ysws_verify>';
+
+export const yswsCheckedPrompt =
+  '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
+
+export const yswsVerifiedPrompt =
+  '<ysws_verify>\nThe YSWS answer was checked and sent. This note no longer applies.\n</ysws_verify>';

@@ -32,9 +32,6 @@ export const getChannelInfoTool = createTool({
           c ? `looking up ${c}` : 'looking up a channel'
         ),
       }),
-      output: ({ output }) => ({
-        summary: output?.name ?? output?.channelId ?? 'channel found',
-      }),
     },
   },
   execute: async ({ channelId }, context) => {

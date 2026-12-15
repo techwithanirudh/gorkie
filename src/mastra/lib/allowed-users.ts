@@ -2,6 +2,7 @@ import { env } from '@/env';
 import { slack } from '../chat/client';
 import { chat } from '../chat/instance';
 import { optIn } from '../config';
+import { membersPageSchema } from '../types';
 import { rawId } from './ids';
 import { logger } from './logger';
 
@@ -43,19 +44,15 @@ export async function addAllowedUser(userId: string): Promise<void> {
 
 async function refreshAllowlist(channel: string): Promise<void> {
   const allowedUsers = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    // biome-ignore lint/performance/noAwaitInLoops: each page's cursor comes from the previous response, so this can't be parallelized.
-    const response = await slack.webClient.conversations.members({
-      channel,
-      cursor,
-      limit: 200,
-    });
-    for (const member of response.members ?? []) {
+  for await (const page of slack.webClient.paginate('conversations.members', {
+    channel,
+    limit: 200,
+  })) {
+    for (const member of membersPageSchema.safeParse(page).data?.members ??
+      []) {
       allowedUsers.add(member);
     }
-    cursor = response.response_metadata?.next_cursor || undefined;
-  } while (cursor);
+  }
   await chat()
     .getState()
     .set(allowlistKey(channel), [...allowedUsers]);

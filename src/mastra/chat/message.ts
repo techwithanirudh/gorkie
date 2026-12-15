@@ -1,11 +1,13 @@
 import type { Message } from 'chat';
-import { z } from 'zod';
+import { slackRawTextSchema } from '../types';
 
-const slackRawText = z.looseObject({ text: z.string() });
-
+// Slack folds a connector app's "Sent using" footer into the message text.
 export function rawText(message: Message): string {
-  const raw = slackRawText.safeParse(message.raw);
-  return raw.success ? raw.data.text : message.text;
+  const raw = slackRawTextSchema.safeParse(message.raw);
+  return (raw.success ? raw.data.text : message.text).replace(
+    /\s*\*Sent using\* <@[A-Z0-9_]+(?:\|[^>]*)?>\s*$/,
+    ''
+  );
 }
 
 export function withoutLeadingMentions(text: string): string {
@@ -22,15 +24,12 @@ export function isComment(message: Message): boolean {
 }
 
 export function neutralizeBroadcasts(text: string): string {
-  return (
-    text
-      .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/gi, '@\u200B$1')
-      .replace(
-        /<!subteam\^[A-Z0-9]+(?:\|([^>]*))?>/gi,
-        (_match, label?: string) =>
-          `@\u200B${(label ?? 'group').replace(/^@/, '')}`
-      )
-      // A `/` before it is a URL path such as medium.com/@channel, not a ping.
-      .replace(/(^|[^\w\u200B/])@(here|channel|everyone)\b/gi, '$1@\u200B$2')
-  );
+  return text
+    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/gi, '@\u200B$1')
+    .replace(
+      /<!subteam\^[A-Z0-9]+(?:\|([^>]*))?>/gi,
+      (_match, label?: string) =>
+        `@\u200B${(label ?? 'group').replace(/^@/, '')}`
+    )
+    .replace(/(^|[^\w\u200B/])@(here|channel|everyone)\b/gi, '$1@\u200B$2');
 }

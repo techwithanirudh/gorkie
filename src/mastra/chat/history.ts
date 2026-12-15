@@ -1,7 +1,7 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
-import { isComment } from './message';
-import { threadState } from './state';
+import { isComment, rawText, withoutLeadingMentions } from './message';
+import { inFlightMessages, threadState } from './state';
 
 export async function withHistory({
   message,
@@ -15,15 +15,21 @@ export async function withHistory({
   if (thread.isDM) {
     return message;
   }
+  const barePing =
+    message.attachments.length === 0 &&
+    /^[\s^.!?]*(?:(?:see above|this|look)[\s^.!?]*)?$/i.test(
+      withoutLeadingMentions(rawText(message))
+    );
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
   const state = await threadState(thread);
+  const inFlight = inFlightMessages.get(thread.id);
   const lines: string[] = [];
   let scanned = 0;
   let comments = 0;
   let truncated = false;
   for await (const previous of thread.messages) {
-    if (previous.id === state?.lastSeenMessage) {
+    if (previous.id === state?.lastSeenMessage || previous.id === inFlight) {
       break;
     }
     if (scanned >= 60) {
@@ -64,7 +70,7 @@ export async function withHistory({
     }
   }
 
-  if (lines.length === 0 && comments === 0) {
+  if (lines.length === 0 && comments === 0 && !barePing) {
     return message;
   }
 
@@ -83,6 +89,11 @@ export async function withHistory({
     ...(comments > 0
       ? [
           `[${comments} ${comments === 1 ? 'message' : 'messages'} starting with ## were left out. They are side comments nobody addressed to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
+        ]
+      : []),
+    ...(barePing
+      ? [
+          `[This mention has no request of its own. Answer ${message.author.fullName || message.author.userName}'s most recent message in this thread that you have not answered yet. If there is none, reply with one short, friendly line naming a couple of things you can do.]`,
         ]
       : []),
     '',

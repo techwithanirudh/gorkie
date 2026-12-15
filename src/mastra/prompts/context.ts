@@ -1,9 +1,13 @@
 import type { RequestContext } from '@mastra/core/request-context';
+import { formatISO } from 'date-fns';
 import { channelContext } from '../lib/context';
 
 export function contextPrompt(requestContext: RequestContext): string {
   const ctx = channelContext(requestContext);
-  const lines: string[] = [];
+  // Date only, so the cached prompt changes once a day, not every turn.
+  const lines: string[] = [
+    `Today is ${formatISO(new Date(), { representation: 'date' })} (UTC).`,
+  ];
   if (ctx.botUserId) {
     lines.push(
       `You are <@${ctx.botUserId}> on Slack; messages that mention it are directed at you.`

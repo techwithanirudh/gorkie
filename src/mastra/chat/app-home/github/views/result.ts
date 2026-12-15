@@ -1,5 +1,5 @@
 import { CardText, Modal } from 'chat';
-import type { DeviceLogin } from '../../../../lib/github';
+import type { DeviceLogin } from '../../../../types';
 import { ids } from '../ids';
 
 export const failedModal = (reason: string) => {
@@ -8,8 +8,10 @@ export const failedModal = (reason: string) => {
       expired_token: 'The code ran out before GitHub confirmed.',
       interrupted: 'Gorkie restarted while waiting, losing track of this code.',
     }[reason] ?? `GitHub stopped the sign-in: ${reason}.`;
+  // Chat SDK always draws a submit button. No handler takes this callback, so
+  // Done just closes, instead of rerunning the sign-in check that sent it here.
   return Modal({
-    callbackId: ids.modal,
+    callbackId: ids.failedModal,
     title: 'Not signed in',
     submitLabel: 'Done',
     closeLabel: 'Close',

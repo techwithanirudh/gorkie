@@ -10,6 +10,8 @@ Quote the real error rather than guessing between these.
 
 **A 404 on a repo that exists** usually means the repo was not in the list they picked. GitHub reports that as "not found" rather than "forbidden". Send them to <https://github.com/settings/installations> to add it.
 
-**A 403 on a write** is a rule on GitHub's side rather than a missing permission: branch protection, required reviews on a merge, SAML enforcement, an org that has not approved the app, or a repository outside the installation. Name the actual cause instead of telling them to reconnect. A 403 on a push is the fork case, not a dead end.
+**A 403 on a write** is a rule on GitHub's side rather than a missing permission: branch protection, required reviews on a merge, SAML enforcement, an org that has not approved the app, or a repository outside the installation. Name the actual cause instead of telling them to reconnect. On a push, the error says which: a workflow file the App is not allowed to edit, or no write access to that repository.
+
+**"Resource not accessible by integration"** means the App installation lacks a permission for that call, usually because the owner has not accepted permissions the App asked for later. Creating a pull request fails this way when pull-requests write is missing; the error carries a compare link they can open to create it themselves.
 
 **A sandbox that has expired** loses the checkout and any commit that never left it. Recheck out and redo the commit rather than reporting the work as gone.

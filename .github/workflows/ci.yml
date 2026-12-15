@@ -47,3 +47,14 @@ jobs:
         uses: ./.github/actions/setup
       - name: Run spelling check
         run: bun run check:spelling
+
+  patch:
+    name: Mastra patch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7
+      - name: Setup
+        uses: ./.github/actions/setup
+      - name: Check patch markers and dependency internals
+        run: bun run check-deps

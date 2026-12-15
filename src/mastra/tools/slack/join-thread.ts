@@ -14,9 +14,6 @@ export const joinThreadTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: `rejoined thread ${output?.threadId ?? ''}`,
-      }),
     },
   },
   execute: async (_input, context) => {

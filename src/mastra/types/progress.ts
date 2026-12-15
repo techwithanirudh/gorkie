@@ -1,4 +1,7 @@
+import type { ToolPayloadTransformFunction } from '@mastra/core/tools';
+import type { PlanModelTask } from 'chat';
 import { z } from 'zod';
+import { functionSchema } from './tools';
 
 export const activitySchema = z.object({ status: z.string() });
 
@@ -53,3 +56,97 @@ export const activityPlanMarkerSchema = z.object({
 });
 
 export type ActivityTask = z.infer<typeof activityTaskSchema>;
+
+export const subagentToolNames = ['agent-research', 'agent-explore'];
+
+export const subagentStepPrefix = 'subagent-';
+
+export interface ActivityStep extends PlanModelTask {
+  completedAt?: number;
+  startedAt: number;
+}
+
+export const taskChunkSchema = z.looseObject({
+  type: z.string(),
+  payload: z
+    .looseObject({
+      payload: z
+        .looseObject({
+          output: z
+            .looseObject({
+              type: z.string(),
+              metadata: z.record(z.string(), z.unknown()).optional(),
+              payload: z
+                .looseObject({
+                  args: z.unknown(),
+                  title: z.string().optional(),
+                  toolName: z.string(),
+                })
+                .optional(),
+            })
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+export type TaskEnd = 'completed' | 'failed' | 'cancelled';
+
+export const transformSchema = z.looseObject({
+  transform: z
+    .looseObject({
+      display: z
+        .looseObject({
+          input: functionSchema<ToolPayloadTransformFunction>().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+export const renderContext = z.looseObject({
+  abortActivity: functionSchema<() => Promise<void>>().optional(),
+});
+
+export const labelSchema = z.object({ summary: z.string().nullable() });
+
+export const fallbackArgs = z.looseObject({
+  description: z.string().optional(),
+  name: z.string().optional(),
+  owner: z.string().optional(),
+  path: z.string().optional(),
+  pattern: z.string().optional(),
+  repo: z.string().optional(),
+  query: z.string().optional(),
+  skillName: z.string().optional(),
+});
+
+export const delegatedToolChunk = z.looseObject({
+  payload: z.looseObject({
+    toolCallId: z.string(),
+    toolName: z.string(),
+  }),
+  type: z.enum(['tool-call', 'tool-result', 'tool-error']),
+});
+
+export interface Phase {
+  actions: string[];
+  automatic: boolean;
+  current: boolean;
+  error: boolean;
+  id: string;
+  startedAt: number;
+  title: string;
+}
+
+export interface Turn {
+  calls: Map<string, Phase>;
+  delegations: Map<string, Phase>;
+  outcome?: ActivityOutcome;
+  phases: Phase[];
+  replied: boolean;
+  startedAt: number;
+  textEnded?: boolean;
+  tools?: Promise<Record<string, unknown>>;
+}

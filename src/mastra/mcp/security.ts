@@ -1,16 +1,6 @@
 import { promises as dns } from 'node:dns';
 import ipaddr from 'ipaddr.js';
 
-function isPublicAddress(address: string): boolean {
-  return ipaddr.process(address).range() === 'unicast';
-}
-
-function unwrapIPv6(hostname: string): string {
-  return hostname.startsWith('[') && hostname.endsWith(']')
-    ? hostname.slice(1, -1)
-    : hostname;
-}
-
 export async function findMCPUrlError(
   rawUrl: string
 ): Promise<string | undefined> {
@@ -23,9 +13,12 @@ export async function findMCPUrlError(
   if (url.protocol !== 'https:') {
     return 'Only https:// server URLs are allowed.';
   }
-  const hostname = unwrapIPv6(url.hostname);
+  const hostname =
+    url.hostname.startsWith('[') && url.hostname.endsWith(']')
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
   if (ipaddr.isValid(hostname)) {
-    return isPublicAddress(hostname)
+    return ipaddr.process(hostname).range() === 'unicast'
       ? undefined
       : "This URL points to a private or reserved address, which isn't allowed.";
   }
@@ -37,7 +30,9 @@ export async function findMCPUrlError(
   } catch {
     return "Couldn't resolve that hostname.";
   }
-  return addresses.some((address) => !isPublicAddress(address))
+  return addresses.some(
+    (address) => ipaddr.process(address).range() !== 'unicast'
+  )
     ? "This URL resolves to a private or reserved address, which isn't allowed."
     : undefined;
 }

@@ -37,7 +37,6 @@ async function buildClient({
   servers: MCPServerConfig[];
   stale: Promise<MCPClient> | undefined;
 }): Promise<MCPClient> {
-  // A previous build that failed has nothing to disconnect.
   const staleClient = await stale?.catch(() => undefined);
   if (staleClient) {
     await staleClient.disconnect().catch((error: unknown) => {
@@ -83,29 +82,16 @@ async function buildClient({
 
   const client = new MCPClient({
     id: `user-mcp-${userId}`,
+    // See src/mastra/mcp/index.ts: exit-hook would cut the shutdown drain short.
+    registerProcessHooks: false,
     servers: Object.fromEntries(
-      valid.flatMap((server) => {
-        let url: URL;
-        try {
-          url = new URL(server.url);
-        } catch (error) {
-          logger.debug('[mcp] skipping server with invalid url', {
-            error,
-            name: server.name,
-            userId,
-          });
-          return [];
-        }
-        return [
-          [
-            server.name,
-            {
-              ...serverConnection({ server, url }),
-              requireToolApproval: approvalFor(server.permission),
-            },
-          ],
-        ] as const;
-      })
+      valid.map((server) => [
+        server.name,
+        {
+          ...serverConnection({ server, url: new URL(server.url) }),
+          requireToolApproval: approvalFor(server.permission),
+        },
+      ])
     ),
   });
   client.__setLogger(logger);
@@ -147,7 +133,7 @@ export function resolveClient({
           : '',
       ].join(' ')
     )
-    .sort((a, b) => (a < b ? -1 : 1))
+    .sort((a, b) => a.localeCompare(b))
     .join('\n');
   const cached = clients.get(userId);
   if (cached && cached.key === key) {

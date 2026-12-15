@@ -26,3 +26,25 @@ export const mcpServerSchema = z.object({
 });
 
 export type MCPServerConfig = z.infer<typeof mcpServerSchema>;
+
+export const errorBodySchema = z.object({
+  error: z
+    .union([
+      z.string(),
+      z.object({ message: z.string(), code: z.number().optional() }),
+    ])
+    .optional(),
+  error_description: z.string().optional(),
+  message: z.union([z.string(), z.array(z.string())]).optional(),
+  messages: z.array(z.string()).optional(),
+});
+
+export const annotatedTool = z.object({
+  mcp: z
+    .object({
+      annotations: z
+        .object({ readOnlyHint: z.boolean().optional() })
+        .optional(),
+    })
+    .optional(),
+});

@@ -1,8 +1,6 @@
-import { agent as agentConfig } from '../../../config';
 import { chatChannelId } from '../../../lib/ids';
-import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
-import { chat } from '../../instance';
-import { getMastra } from '../../mastra-instance';
+import { ownedSchedule } from '../../../tools/scheduled-tasks/queries';
+import { chat, getMastra } from '../../instance';
 import { guarded } from '../../moderation/gate';
 import { publishHome } from '../view';
 import { ids } from './ids';
@@ -16,13 +14,12 @@ export function registerScheduledTasks(): void {
         return;
       }
       const mastra = getMastra();
-      const schedule = await mastra.schedules.get(id);
-      const resourceId = chatChannelId(event.user.userId);
-      if (
-        !(schedule && isAgentSchedule(schedule)) ||
-        schedule.agentId !== agentConfig.id ||
-        schedule.resourceId !== resourceId
-      ) {
+      const schedule = await ownedSchedule({
+        schedules: mastra.schedules,
+        id,
+        resourceId: chatChannelId(event.user.userId),
+      });
+      if (!schedule) {
         return;
       }
       await mastra.schedules.delete(id);

@@ -14,9 +14,6 @@ export const leaveThreadTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: `left thread ${output?.threadId ?? ''}`,
-      }),
     },
   },
   execute: async (_input, context) => {

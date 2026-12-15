@@ -1,21 +1,13 @@
 import { refreshToken } from '@octokit/oauth-methods';
-import { z } from 'zod';
 import { env } from '@/env';
 import {
   getGitHubCredential,
   removeGitHubCredential,
   setGitHubCredential,
 } from '../../db/queries/github';
-import type { GitHubCredential } from '../../types';
+import { type GitHubCredential, refreshErrorSchema } from '../../types';
 import { logger } from '../logger';
 import { toAccount } from './device-flow';
-
-const refreshErrorSchema = z.object({
-  status: z.number().optional(),
-  response: z
-    .object({ data: z.object({ error: z.string().optional() }).optional() })
-    .optional(),
-});
 
 const refreshes = new Map<string, Promise<string | undefined>>();
 

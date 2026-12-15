@@ -3,8 +3,8 @@ import type {
   ProcessToolResultArgs,
 } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
-import { getMastra } from '../chat/mastra-instance';
-import { sandbox as sandboxConfig } from '../config';
+import { getMastra } from '../chat/instance';
+import { agent as agentConfig, sandbox as sandboxConfig } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { memoryThread } from '../lib/memory';
@@ -14,7 +14,7 @@ import {
   usedSandbox,
   workspaceToolNames,
 } from '../workspace';
-import { runningJobs } from '../workspace/jobs';
+import { restoreJobs, runningJobCount } from '../workspace/jobs';
 
 async function hasRunningBackgroundTask(
   requestContext: RequestContext
@@ -25,9 +25,8 @@ async function hasRunningBackgroundTask(
     return false;
   }
   try {
-    const { default: orchestrator } = await import('../agents/orchestrator');
     const thread = await memoryThread({
-      agent: orchestrator,
+      agent: getMastra().getAgentById(agentConfig.id),
       externalThreadId: threadId,
     });
     if (!thread) {
@@ -68,9 +67,17 @@ export const sandbox = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { requestContext, messages } = args;
+    const { threadId } = channelContext(requestContext);
+    const live =
+      requestContext && threadId && usedSandbox(requestContext)
+        ? await getSandbox(requestContext).catch(() => undefined)
+        : undefined;
+    if (live && threadId) {
+      await restoreJobs({ sandbox: live, threadId });
+    }
     if (
       requestContext &&
-      runningJobs(channelContext(requestContext).threadId) === 0 &&
+      runningJobCount(threadId) === 0 &&
       !(await hasRunningBackgroundTask(requestContext))
     ) {
       await pauseSandbox(requestContext);

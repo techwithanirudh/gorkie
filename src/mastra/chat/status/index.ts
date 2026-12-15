@@ -1,26 +1,18 @@
 import { posix } from 'node:path';
-import type { TypingStatusFn } from '@mastra/core/channels';
+import {
+  CHAT_CHANNEL_RENDER_CONTEXT_KEY,
+  type TypingStatusFn,
+} from '@mastra/core/channels';
 import type { RequestContext } from '@mastra/core/request-context';
-import type { ToolPayloadTransformFunction } from '@mastra/core/tools';
-import { z } from 'zod';
 import { activity as config } from '../../config';
-import { activitySchema } from '../../types/progress';
-
-const transformSchema = z.looseObject({
-  transform: z
-    .looseObject({
-      display: z
-        .looseObject({
-          input: z
-            .custom<ToolPayloadTransformFunction>(
-              (value) => typeof value === 'function'
-            )
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
+import {
+  activitySchema,
+  fallbackArgs,
+  labelSchema,
+  renderContext,
+  subagentToolNames,
+  transformSchema,
+} from '../../types/progress';
 
 // Slack clears an assistant status whenever a message lands in the thread, so
 // the handlers re-apply the latest one while a turn is still running.
@@ -32,17 +24,11 @@ export const liveStatus = new Map<string, string>();
 // left the plan spinning.
 export const runContexts = new Map<string, RequestContext>();
 
-const renderContext = z.looseObject({
-  abortActivity: z
-    .custom<() => Promise<void>>((value) => typeof value === 'function')
-    .optional(),
-});
-
 export async function closeActivity(
   requestContext: RequestContext | undefined
 ): Promise<void> {
   await renderContext
-    .safeParse(requestContext?.get('__mastra_chat_channel_render'))
+    .safeParse(requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY))
     .data?.abortActivity?.();
 }
 
@@ -67,16 +53,6 @@ export const status: TypingStatusFn = (chunk) => {
   return false;
 };
 
-const labelSchema = z.object({ summary: z.string().nullable() });
-const fallbackArgs = z.looseObject({
-  description: z.string().optional(),
-  name: z.string().optional(),
-  path: z.string().optional(),
-  query: z.string().optional(),
-  skillName: z.string().optional(),
-});
-const repeatedAction = /^(.*) ×(\d+)$/;
-
 function clean(text: string): string {
   return text
     .replace(/[\p{Cc}<>`*|]/gu, ' ')
@@ -96,7 +72,10 @@ function fallbackLabel({
   title?: string;
   toolName: string;
 }): string | null {
-  const name = toolName.replace(/^agent-(?:research|explore)_/, '');
+  const owner = subagentToolNames.find((agent) =>
+    toolName.startsWith(`${agent}_`)
+  );
+  const name = owner ? toolName.slice(owner.length + 1) : toolName;
   if (name === 'ask_user') {
     return null;
   }
@@ -116,14 +95,52 @@ function fallbackLabel({
   if (name === 'skill_search') {
     return clean(`searching skills${parsed?.query ? `: ${parsed.query}` : ''}`);
   }
+  if (name === 'search_tools') {
+    return clean(
+      `looking for a tool${parsed?.query ? `: ${parsed.query}` : ''}`
+    );
+  }
+  const target = parsed?.path ? posix.basename(parsed.path) : '';
+  // Mastra's workspace and process tools and the GitHub SDK tools carry no
+  // display transform, so they would otherwise show their raw tool name.
+  const verbs: Record<string, string> = {
+    read_file: 'reading',
+    write_file: 'writing',
+    edit_file: 'editing',
+    delete_file: 'deleting',
+    file_stat: 'checking',
+    view_image: 'looking at',
+    list_files: 'listing files in',
+  };
+  const verb = verbs[name.replace(/^mastra_workspace_/, '')];
+  if (verb) {
+    return clean(
+      `${verb} ${target && target !== '.' ? target : 'the workspace'}`
+    );
+  }
+  if (name === 'grep') {
+    return clean(
+      `searching files${parsed?.pattern ? ` for "${parsed.pattern}"` : ''}`
+    );
+  }
+  if (name === 'get_process_output') {
+    return 'checking a running command';
+  }
+  if (name === 'kill_process') {
+    return 'stopping a command';
+  }
+  if (name.startsWith('github_')) {
+    const repo =
+      parsed?.owner && parsed.repo ? ` in ${parsed.owner}/${parsed.repo}` : '';
+    return clean(`GitHub: ${name.slice(7).replace(/_/g, ' ')}${repo}`);
+  }
   const readable = (title ?? name.replace(/^mastra_workspace_/, ''))
     .replace(/[_-]+/g, ' ')
     .trim();
-  const target = parsed?.path ? posix.basename(parsed.path) : '';
   return clean(`${readable}${target && target !== '.' ? ` ${target}` : ''}`);
 }
 
-function labelOf(transformed: unknown): string | null | undefined {
+function displaySummary(transformed: unknown): string | null | undefined {
   const parsed = labelSchema.safeParse(transformed);
   if (!parsed.success) {
     return;
@@ -147,7 +164,7 @@ export async function toolLabel({
 }): Promise<string | null> {
   const input = transformSchema.safeParse(tool).data?.transform?.display?.input;
   const label = input
-    ? labelOf(
+    ? displaySummary(
         await input({
           target: 'display',
           phase: 'input-available',
@@ -168,7 +185,7 @@ export function addAction({
   label: string;
 }): string[] {
   const last = actions.at(-1);
-  const repeat = last?.match(repeatedAction);
+  const repeat = last?.match(/^(.*) ×(\d+)$/);
   if ((repeat?.[1] ?? last) !== label) {
     return [...actions, label].slice(-config.maxTools);
   }

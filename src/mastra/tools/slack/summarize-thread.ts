@@ -46,9 +46,6 @@ export const summarizeThreadTool = createTool({
       input: async ({ input }) => ({
         summary: `summarizing a thread${await channelLabel(input?.threadId).then((c) => (c ? ` in ${c}` : ''))}`,
       }),
-      output: ({ output }) => ({
-        summary: `summarized ${output?.messageCount ?? 0} messages`,
-      }),
     },
   },
   execute: async ({ threadId, question, instructions }, context) => {

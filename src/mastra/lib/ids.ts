@@ -1,13 +1,8 @@
+import type { SlackId } from '../types';
+
 // The Chat SDK Slack adapter spells a conversation as `slack:<channel>` and a
 // thread as `slack:<channel>:<ts>` (@chat-adapter/slack encodeThreadId).
-
 const PREFIX = 'slack:';
-const PERMALINK = /archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/;
-
-interface SlackId {
-  channel: string | undefined;
-  ts: string | undefined;
-}
 
 function timestamp(value: string | undefined): string | undefined {
   if (!value) {
@@ -28,10 +23,6 @@ export function chatChannelId(id: string): string {
   return `${PREFIX}${rawId(id)}`;
 }
 
-export function threadIdOf({ channel, ts }: SlackId): string | undefined {
-  return channel && ts ? `${PREFIX}${rawId(channel)}:${ts}` : undefined;
-}
-
 export function parseSlackId(
   input: string | undefined,
   fallback?: { channel?: string }
@@ -41,9 +32,15 @@ export function parseSlackId(
     return { channel, ts: undefined };
   }
 
-  const permalink = PERMALINK.exec(input);
+  const permalink = /archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/.exec(input);
   if (permalink?.[1]) {
-    return { channel: permalink[1], ts: `${permalink[2]}.${permalink[3]}` };
+    // conversations.replies with a reply's ts returns only that reply.
+    const threadTs = /[?&]thread_ts=(\d{10}\.\d{6})/.exec(input)?.[1];
+    return {
+      channel: permalink[1],
+      ts: `${permalink[2]}.${permalink[3]}`,
+      ...(threadTs ? { threadTs } : {}),
+    };
   }
 
   if (input.startsWith(PREFIX)) {

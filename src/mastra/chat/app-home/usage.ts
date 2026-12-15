@@ -1,7 +1,6 @@
-import { limitWindowHours } from '../../config';
-import { usageLine } from '../../lib/limits';
+import { limitResetNote, usageLine } from '../../lib/limits';
+import type { HomeSection } from '../../types';
 import { heading, note, section } from './blocks';
-import type { HomeSection } from './limit';
 
 export function usageBlocks(
   usage: Parameters<typeof usageLine>[0][]
@@ -10,9 +9,7 @@ export function usageBlocks(
     fixed: [
       heading('Usage Limits'),
       section(usage.map(usageLine).join('\n')),
-      note(
-        `Each limit starts at its first use and resets ${limitWindowHours} hours later.`
-      ),
+      note(limitResetNote),
     ],
     trailing: [{ type: 'divider' }],
   };

@@ -1,5 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { WebClient } from '@slack/web-api';
+import pLimit from 'p-limit';
 import { z } from 'zod';
 import { env } from '@/env';
 import { channelContext } from '../../lib/context';
@@ -7,99 +8,14 @@ import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
-import { input, output } from '../../types/tools/index';
-
-const contextMessageSchema = z
-  .looseObject({
-    channel_id: z.string().optional(),
-    text: z.string().optional(),
-    ts: z.string().optional(),
-    user_id: z.string().optional(),
-  })
-  .transform((message) => ({
-    text: message.text ?? '',
-    ts: message.ts,
-    userId: message.user_id,
-    channelId: message.channel_id
-      ? chatChannelId(message.channel_id)
-      : undefined,
-  }));
-
-const searchResponseSchema = z.looseObject({
-  response_metadata: z
-    .looseObject({ next_cursor: z.string().optional() })
-    .optional(),
-  results: z
-    .looseObject({
-      messages: z
-        .array(
-          z
-            .looseObject({
-              author_name: z.string().optional(),
-              author_user_id: z.string().optional(),
-              channel_id: z.string().optional(),
-              channel_name: z.string().optional(),
-              content: z.string().optional(),
-              context_messages: z
-                .looseObject({
-                  after: z.array(contextMessageSchema).optional(),
-                  before: z.array(contextMessageSchema).optional(),
-                })
-                .optional(),
-              permalink: z.string().optional(),
-              team_id: z.string().optional(),
-            })
-            .transform((message) => ({
-              author: message.author_name,
-              userId: message.author_user_id,
-              channelId: message.channel_id
-                ? chatChannelId(message.channel_id)
-                : undefined,
-              channelName: message.channel_name,
-              text: (message.content ?? '').slice(0, 1200),
-              before: (message.context_messages?.before ?? []).slice(-3),
-              after: (message.context_messages?.after ?? []).slice(0, 3),
-              permalink: message.permalink,
-            }))
-        )
-        .optional(),
-      channels: z
-        .array(
-          z
-            .looseObject({
-              name: z.string().optional(),
-              permalink: z.string().optional(),
-              purpose: z.string().optional(),
-              topic: z.string().optional(),
-            })
-            .transform((channel) => {
-              // Slack sends no id field for a channel result, only the permalink.
-              const id = channel.permalink?.match(
-                /\/archives\/([CG][A-Z0-9]+)/
-              )?.[1];
-              return {
-                channelId: id ? chatChannelId(id) : undefined,
-                name: channel.name,
-                topic: channel.topic || undefined,
-                purpose: channel.purpose || undefined,
-                permalink: channel.permalink,
-              };
-            })
-        )
-        .optional(),
-    })
-    .optional(),
-});
-
-const authTestSchema = z.looseObject({
-  response_metadata: z
-    .looseObject({ scopes: z.array(z.string()).optional() })
-    .optional(),
-});
-
-const rateLimitSchema = z.looseObject({
-  retryAfter: z.number().optional(),
-});
+import {
+  authTestSchema,
+  input,
+  output,
+  rateLimitSchema,
+  type SearchResponse,
+  searchResponseSchema,
+} from '../../types/tools/index';
 
 // On a 429 the shared client pauses its whole queue for Slack's retry-after, so
 // one search stalls every Slack call in the process for minutes. This client
@@ -115,7 +31,7 @@ function searchFailure(error: unknown): Error {
   const parsed = rateLimitSchema.safeParse(error);
   if (parsed.data?.retryAfter !== undefined) {
     return new Error(
-      `Slack rate limited search for ${Math.ceil(parsed.data.retryAfter / 60)} more minutes, so no search ran. Do not search again. Answer from what you already have, and tell the person search is unavailable for now.`,
+      `Slack rate limited search for ${Math.ceil(parsed.data.retryAfter / 60)} more minutes, so no search ran. Do not search again. Still answer: use what you already have and the other tools (for YSWS questions, ysws_lookup), and say once which points you could not cross-check in Slack. Never refuse because search is down.`,
       { cause: error }
     );
   }
@@ -146,8 +62,6 @@ function searchFailure(error: unknown): Error {
     { cause: error }
   );
 }
-
-type SearchResponse = z.infer<typeof searchResponseSchema>;
 
 let verifiedToken: string | undefined;
 
@@ -182,6 +96,9 @@ async function assertPublicOnly(token: string): Promise<void> {
   verifiedToken = token;
 }
 
+const searchQueue = pLimit(1);
+const searchCache = new Map<string, { at: number; response: SearchResponse }>();
+
 async function runSearch({
   channelId,
   content,
@@ -195,32 +112,66 @@ async function runSearch({
   query: string;
   token: string;
 }): Promise<SearchResponse> {
+  const key = JSON.stringify([content, query, cursor]);
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) {
+    return hit.response;
+  }
+  const search = (contextChannel: string | undefined) =>
+    searchClient.apiCall('assistant.search.context', {
+      context_channel_id: contextChannel,
+      // Slack expects comma-separated strings, not JSON-encoded arrays.
+      channel_types: 'public_channel',
+      content_types: content,
+      cursor,
+      include_context_messages: content === 'messages',
+      limit: 10,
+      query,
+      token,
+    });
+  // Keep the originating channel attached so Slack can enforce access
+  // controls in that context. A DM, or a channel the token's user is not in,
+  // fails with context_channel_not_found, so those search without it.
+  // Results are public-only either way.
+  const contextChannel = rawId(channelId).startsWith('D')
+    ? undefined
+    : rawId(channelId);
+  const attempt = async (retried: boolean): Promise<unknown> => {
+    try {
+      return await search(retried ? undefined : contextChannel);
+    } catch (error) {
+      const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+      if (!retried && wait !== undefined && wait <= 60) {
+        await Bun.sleep(wait * 1000);
+        return search(contextChannel);
+      }
+      if (
+        !retried &&
+        contextChannel &&
+        slackError(error) === 'context_channel_not_found'
+      ) {
+        return attempt(true);
+      }
+      throw error;
+    }
+  };
   try {
-    return searchResponseSchema.parse(
-      await searchClient.apiCall('assistant.search.context', {
-        // Keep the originating channel attached when searching with a user
-        // token, so Slack can enforce access controls in that context. A DM is
-        // left out: the token's user is not in it, so Slack rejects the search
-        // with context_channel_not_found. Results are still public-only.
-        context_channel_id: rawId(channelId).startsWith('D')
-          ? undefined
-          : rawId(channelId),
-        // Slack expects comma-separated strings, not JSON-encoded arrays.
-        channel_types: 'public_channel',
-        content_types: content,
-        cursor,
-        include_context_messages: content === 'messages',
-        limit: 10,
-        query,
-        token,
-      })
+    // One search at a time across every turn: they share one user token, and
+    // a burst of parallel turns tripped Slack's limit for all of them.
+    const response = searchResponseSchema.parse(
+      await searchQueue(() => attempt(false))
     );
+    if (searchCache.size > 500) {
+      searchCache.clear();
+    }
+    searchCache.set(key, { at: Date.now(), response });
+    return response;
   } catch (error) {
     throw searchFailure(error);
   }
 }
 
-async function toOutput({
+async function readableResults({
   response,
   threadId,
 }: {
@@ -247,7 +198,7 @@ async function toOutput({
     }
   }
 
-  const lookupVisibility = async (channelId: string) => {
+  const readableChannelId = async (channelId: string) => {
     if (threadId && channelId === chatChannelId(threadId)) {
       return channelId;
     }
@@ -265,7 +216,6 @@ async function toOutput({
       );
       return shared && rawId(channelId).startsWith('C') ? channelId : undefined;
     } catch (error) {
-      // A rate limit has to fail the search, not shrink it into "nothing found".
       if (slackError(error) === 'channel_not_found') {
         return;
       }
@@ -274,17 +224,12 @@ async function toOutput({
   };
   // Unbounded parallel conversations.info calls trip Slack rate limits. Not
   // cached: a stale "workspace" entry would leak a channel that went private.
-  const visibilityBatchSize = 4;
-  const ids = [...channelIds];
-  const resolved: Array<string | undefined> = [];
-  for (let index = 0; index < ids.length; index += visibilityBatchSize) {
-    resolved.push(
-      // biome-ignore lint/performance/noAwaitInLoops: sequential batches are what bound the concurrency.
-      ...(await Promise.all(
-        ids.slice(index, index + visibilityBatchSize).map(lookupVisibility)
-      ))
-    );
-  }
+  const limit = pLimit(4);
+  const resolved = await Promise.all(
+    [...channelIds].map((channelId) =>
+      limit(() => readableChannelId(channelId))
+    )
+  );
   const readable = new Set(
     resolved.filter((channelId) => channelId !== undefined)
   );
@@ -366,12 +311,6 @@ export const searchSlackTool = createTool({
       input: ({ input }) => ({
         summary: `searching Slack${input?.content === 'channels' ? ' channels' : ''}${input?.query ? `: ${input.query}` : ''}${input?.cursor ? ' (next page)' : ''}`,
       }),
-      output: ({ input: args, output: result }) => ({
-        summary:
-          args?.content === 'channels'
-            ? `found ${result?.channels.length ?? 0} channels for "${args.query}"`
-            : `found ${result?.messages.length ?? 0} Slack messages for "${args?.query ?? ''}"`,
-      }),
     },
   },
   execute: async ({ query, content, cursor }, context) => {
@@ -387,7 +326,7 @@ export const searchSlackTool = createTool({
     }
     const token = env.SLACK_USER_TOKEN;
     await assertPublicOnly(token);
-    return toOutput({
+    return readableResults({
       response: await runSearch({
         channelId: searchChannelId,
         content,

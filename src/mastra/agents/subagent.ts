@@ -1,0 +1,53 @@
+import {
+  ProviderHistoryCompat,
+  TokenLimiterProcessor,
+} from '@mastra/core/processors';
+import { InMemoryStore } from '@mastra/core/storage';
+import { Memory } from '@mastra/memory';
+import {
+  backgroundTasks,
+  agent as config,
+  subagent,
+  wrapUp as wrapUpConfig,
+} from '../config';
+import { defaultErrorProcessors } from '../lib/error-handling';
+import { lowQuota } from '../processors/low-quota';
+import { sandbox } from '../processors/sandbox';
+import { tokenUsage } from '../processors/token-usage';
+import { moveToolImages } from '../processors/tool-media';
+import { wrapUp } from '../processors/wrap-up';
+import { nearLimitPrompt, runLimitPrompt } from '../prompts/processors';
+import { agentModel } from '../providers';
+
+export function subagentOptions() {
+  return {
+    model: agentModel,
+    errorProcessors: defaultErrorProcessors(),
+    maxProcessorRetries: config.maxProcessorRetries,
+    memory: new Memory({ storage: new InMemoryStore() }),
+    inputProcessors: [
+      wrapUp({
+        ...wrapUpConfig.subagent,
+        timeoutMs: backgroundTasks.timeoutMs,
+        warn: nearLimitPrompt,
+        stop: runLimitPrompt,
+      }),
+      lowQuota,
+      new TokenLimiterProcessor({
+        limit: config.maxTokens.input,
+        trimMode: 'contiguous',
+      }),
+      new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
+    ],
+    outputProcessors: [tokenUsage, sandbox],
+    defaultOptions: {
+      modelSettings: {
+        maxOutputTokens: 16_384,
+        reasoning: 'medium' as const,
+        timeout: config.modelTimeout,
+      },
+      maxSteps: subagent.maxSteps,
+      autoResumeSuspendedTools: true,
+    },
+  };
+}

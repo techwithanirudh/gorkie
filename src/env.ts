@@ -3,38 +3,44 @@ import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 import { slackUserIdSchema } from './mastra/types/user';
 
-const idList = z
-  .string()
-  .optional()
-  .transform(
-    (value) =>
-      value
-        ?.split(',')
-        .map((id) => id.trim())
-        .filter(Boolean) ?? []
-  );
-
 export const env = createEnv({
   server: {
     NODE_ENV: z
       .enum(['development', 'production', 'test'])
       .default('development'),
 
-    // Injected by the Mastra CLI. `mastra dev` and `mastra start` each run with
-    // a cwd that is not the repo root. Not `MASTRA_PROJECT_ROOT`: the CLI sets
-    // that after .env loads and points it at `.mastra`.
+    // Set in .env: the Mastra CLI does not inject it, and `mastra dev` runs
+    // with a cwd that is not the repo root. Not `MASTRA_PROJECT_ROOT`: the CLI
+    // sets that after .env loads and points it at `.mastra`.
     PROJECT_ROOT: z.string().default(process.cwd()),
 
     HOST: z.string().default('127.0.0.1'),
     SLACK_BOT_TOKEN: z.string().min(1),
     SLACK_APP_TOKEN: z.string().min(1),
     SLACK_USER_TOKEN: z.string().min(1),
-    OPT_IN_CHANNEL: z.string().optional(),
+    OPT_IN_CHANNEL: z
+      .string()
+      .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
+      .optional(),
+    // Bot token of another app in the same workspace that holds
+    // channels:write.invites and is a member of OPT_IN_CHANNEL. The main app's
+    // install was not granted that scope, so opt-in invites go through it.
+    OPT_IN_INVITER_TOKEN: z.string().min(1).optional(),
     LOGS_CHANNEL: z
       .string()
       .regex(/^[CG][A-Z0-9]+$/, 'must be a Slack channel id')
       .optional(),
-    MODERATORS: idList.pipe(z.array(slackUserIdSchema)),
+    MODERATORS: z
+      .string()
+      .optional()
+      .transform(
+        (value) =>
+          value
+            ?.split(',')
+            .map((id) => id.trim())
+            .filter(Boolean) ?? []
+      )
+      .pipe(z.array(slackUserIdSchema)),
 
     HACKCLUB_API_KEY: z.string().min(1),
     AI_GATEWAY_API_KEY: z.string().min(1),

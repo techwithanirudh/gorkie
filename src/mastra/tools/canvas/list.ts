@@ -69,9 +69,6 @@ export const listCanvasesTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'listing canvases' }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.canvases.length ?? 0} canvases in ${input?.scope === 'workspace' ? 'the workspace' : (input?.channelId ?? output?.channelId ?? 'the current channel')}`,
-      }),
     },
   },
   execute: async ({ query, scope, channelId, limit, page }, context) => {

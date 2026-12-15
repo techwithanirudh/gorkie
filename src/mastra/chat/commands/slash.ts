@@ -1,12 +1,8 @@
 import type { SlashCommandChannelHandler } from '@mastra/core/channels';
-import { z } from 'zod';
 import { logger } from '../../lib/logger';
+import { slashCommandRawSchema } from '../../types';
 import { commandList } from './help';
 import { sharedCommands, threadCommands } from './index';
-
-const rawSchema = z.looseObject({
-  response_url: z.url({ hostname: /^hooks\.slack\.com$/ }),
-});
 
 async function reply({
   raw,
@@ -15,7 +11,7 @@ async function reply({
   raw: unknown;
   text: string;
 }): Promise<void> {
-  const parsed = rawSchema.safeParse(raw);
+  const parsed = slashCommandRawSchema.safeParse(raw);
   if (!parsed.success) {
     logger.warn('[commands] slash command had no response_url');
     return;
