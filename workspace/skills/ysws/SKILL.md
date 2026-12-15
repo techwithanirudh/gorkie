@@ -116,9 +116,11 @@ For each one, write down from this turn's tool results:
 Hours: compute them yourself only from a price and the rate the source states
 (hours = price / currency earned per approved hour), and write the sum out in
 your notes: Phantom 100 fragments at 10 per hour = 10h, Crossroads 230 tickets
-at 30 per hour = 7.67h, Embassy 223 stamps at 10 per hour = 22.3h. Prefer the
-lookup's `hours` when it has them. Recheck every sum before it goes in the
-draft.
+at 30 per hour = 7.67h. When the lookup returns `hours` (and
+`hoursWithBonus`), quote those numbers as they are and do not redo the
+division: TTY's hours already use its live shells-per-hour rate, and
+Embassy's `hoursWithBonus` is the 11-stamps-an-hour zine rate. Recheck every
+sum you did compute before it goes in the draft.
 
 If `checkedAt` is more than 7 days old, or the program could decide their
 plan (a deadline, a trip, a big purchase), check its channel for anything

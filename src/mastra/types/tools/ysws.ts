@@ -102,6 +102,10 @@ export const ttyPrizeSchema = z.object({
   available: z.boolean(),
 });
 
+// tty.hackclub.com/api/shop/rate: shells per approved hour right now, with
+// any promo already applied.
+export const ttyRateSchema = z.object({ rate: z.number().positive() });
+
 // A conversations.history page; the Embassy shop is rebuilt from the
 // unofficial #embassy-tracker-not-official bot's messages.
 export const slackHistoryPageSchema = z.object({
@@ -117,6 +121,9 @@ export interface YswsItem {
   description: string;
   // Set when the shop prices in hours; otherwise `price` is in its currency.
   hours?: number;
+  // Hours at a better rate the person can earn, such as Embassy's 11 stamps
+  // an hour with an accepted zine. Worked out here so the answer never divides.
+  hoursWithBonus?: { hours: number; when: string };
   // Why the item cannot simply be bought, such as Phantom's black market.
   locked?: string;
   name: string;

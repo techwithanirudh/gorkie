@@ -35,8 +35,10 @@ type Stage =
 // Only this run's steps count: a later run, such as one woken by a task
 // started before the lookup, is a new run and may end quietly.
 function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
-  const calls = steps.map(({ toolCalls }) =>
-    toolCalls.map(({ toolName }) => toolName)
+  // A step that ended without tool calls (text only, or a failed model call
+  // before the fallback) has no toolCalls array.
+  const calls = (steps ?? []).map(({ toolCalls }) =>
+    (toolCalls ?? []).map(({ toolName }) => toolName)
   );
   const looked = calls.findIndex((names) => names.includes('ysws_lookup'));
   if (looked === -1) {
