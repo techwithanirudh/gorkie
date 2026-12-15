@@ -14,6 +14,7 @@ import {
   taiyakiItemSchema,
   torqueItemSchema,
   ttyPrizeSchema,
+  ttyRateSchema,
   type YswsEvent,
   type YswsItem,
   type YswsShop,
@@ -23,6 +24,11 @@ import {
 } from '../types/tools/index';
 import { skillsPath } from '../workspace';
 import { createSync, fetchWithRetry, validItems } from './ysws-sync';
+
+// One decimal is enough for hours and keeps answers from quoting 20.2727.
+function roundHours(hours: number): number {
+  return Math.round(hours * 10) / 10;
+}
 
 async function getJson(url: string): Promise<unknown> {
   return (await fetchWithRetry(url)).json();
@@ -136,18 +142,23 @@ async function crossroads(): Promise<YswsItem[]> {
     .filter(({ hours, name }) => name && Number.isFinite(hours) && hours > 0);
 }
 
-// TTY prices in shells; the rate per approved hour has changed with promos, so
-// the answer converts using the rate the program states, not a guess here.
+// TTY prices in shells. The shells-per-hour rate changes with promos, so it
+// is read live with the catalog and every price is converted here: the answer
+// quotes hours instead of dividing on its own.
 async function tty(): Promise<YswsItem[]> {
-  const { prizes } = z
-    .object({ prizes: z.unknown() })
-    .parse(await getJson('https://tty.hackclub.com/api/shop/catalog'));
+  const [catalog, rate] = await Promise.all([
+    getJson('https://tty.hackclub.com/api/shop/catalog'),
+    getJson('https://tty.hackclub.com/api/shop/rate'),
+  ]);
+  const { prizes } = z.object({ prizes: z.unknown() }).parse(catalog);
+  const shellsPerHour = ttyRateSchema.parse(rate).rate;
   return validItems(ttyPrizeSchema, prizes, 'tty')
     .filter(({ available }) => available)
     .map((prize) => ({
       name: prize.per ? `${prize.name} (${prize.per})` : prize.name,
       description: prize.description ?? '',
       price: { amount: prize.shells, unit: 'tty shells' },
+      hours: roundHours(prize.shells / shellsPerHour),
       allowedIn: [],
       blockedIn: [],
     }));
@@ -155,6 +166,7 @@ async function tty(): Promise<YswsItem[]> {
 
 const EMBASSY_TRACKER_CHANNEL = 'C0CMSF3G66N';
 const EMBASSY_STAMPS_PER_HOUR = 10;
+const EMBASSY_STAMPS_PER_HOUR_WITH_ZINE = 11;
 const EMBASSY_EVENT =
   /\*(NEW ITEM ADDED!|ITEM UPDATE|Item Deleted!)\*\s+\*(.+?)\*\s+Price:\s+(?:~\d+~\s*-(?:>|&gt;)\s*)?\*(\d+)\*\s+stamps/;
 
@@ -192,7 +204,11 @@ async function embassy(): Promise<YswsItem[]> {
     name,
     description: '',
     price: { amount: stamps, unit: 'embassy stamps (India region)' },
-    hours: Math.round((stamps / EMBASSY_STAMPS_PER_HOUR) * 10) / 10,
+    hours: roundHours(stamps / EMBASSY_STAMPS_PER_HOUR),
+    hoursWithBonus: {
+      hours: roundHours(stamps / EMBASSY_STAMPS_PER_HOUR_WITH_ZINE),
+      when: 'with an accepted zine (11 stamps an hour)',
+    },
     allowedIn: [],
     blockedIn: [],
   }));
@@ -262,7 +278,7 @@ const shopSources = [
   {
     program: 'tty',
     source:
-      'tty.hackclub.com/api/shop/catalog (shells; check the current shells per hour before converting)',
+      'tty.hackclub.com/api/shop/catalog (shells), hours at the live rate from tty.hackclub.com/api/shop/rate',
     load: tty,
   },
   {
@@ -772,6 +788,9 @@ export const yswsLookupTool = createTool({
                             entry.regionalHours?.worldwide)) ||
                         entry.hours,
                     }),
+                ...(entry.hoursWithBonus
+                  ? { hoursWithBonus: entry.hoursWithBonus }
+                  : {}),
                 ...(entry.locked ? { locked: entry.locked } : {}),
                 ...(rate ? { usdPerHour: rate } : {}),
                 ...(entry.verifiedOnly ? { verifiedOnly: true } : {}),
