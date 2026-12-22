@@ -1,13 +1,21 @@
+import type { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { WebClient } from '@slack/web-api';
+import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { env } from '@/env';
-import { channelContext } from '../../lib/context';
+import { channelContext, searchAllowed } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
-import { spendSlackCall } from '../../lib/slack-budget';
+import { spendSearch, spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
+import {
+  assertSearchReady,
+  queueSearch,
+  SearchPausedError,
+  sendSearch,
+} from '../../lib/slack-search-limit';
 import {
   authTestSchema,
   input,
@@ -28,6 +36,9 @@ const searchClient = new WebClient(undefined, {
 });
 
 function searchFailure(error: unknown): Error {
+  if (error instanceof SearchPausedError) {
+    return error;
+  }
   const parsed = rateLimitSchema.safeParse(error);
   if (parsed.data?.retryAfter !== undefined) {
     return new Error(
@@ -96,7 +107,12 @@ async function assertPublicOnly(token: string): Promise<void> {
   verifiedToken = token;
 }
 
-const searchQueue = pLimit(1);
+// Channels the token's user is not in. Asking with one fails and has to be asked
+// again without it, and Slack counts both requests.
+const unreachableContexts = new LRUCache<string, true>({
+  max: 1000,
+  ttl: 60 * 60_000,
+});
 const searchCache = new Map<string, { at: number; response: SearchResponse }>();
 
 async function runSearch({
@@ -104,71 +120,86 @@ async function runSearch({
   content,
   cursor,
   query,
+  requestContext,
   token,
 }: {
   channelId: string;
   content: 'messages' | 'channels';
   cursor?: string;
   query: string;
+  requestContext?: RequestContext;
   token: string;
 }): Promise<SearchResponse> {
   const key = JSON.stringify([content, query, cursor]);
-  const hit = searchCache.get(key);
-  if (hit && Date.now() - hit.at < 10 * 60_000) {
-    return hit.response;
+  const cached = () => {
+    const hit = searchCache.get(key);
+    return hit && Date.now() - hit.at < 10 * 60_000 ? hit.response : undefined;
+  };
+  const hit = cached();
+  if (hit) {
+    return hit;
   }
+  assertSearchReady();
+  spendSearch(requestContext);
   const search = (contextChannel: string | undefined) =>
-    searchClient.apiCall('assistant.search.context', {
-      context_channel_id: contextChannel,
-      // Slack expects comma-separated strings, not JSON-encoded arrays.
-      channel_types: 'public_channel',
-      content_types: content,
-      cursor,
-      include_context_messages: content === 'messages',
-      limit: 10,
-      query,
-      token,
-    });
+    sendSearch(() =>
+      searchClient.apiCall('assistant.search.context', {
+        context_channel_id: contextChannel,
+        // Slack expects comma-separated strings, not JSON-encoded arrays.
+        channel_types: 'public_channel',
+        content_types: content,
+        cursor,
+        include_context_messages: content === 'messages',
+        limit: 10,
+        query,
+        token,
+      })
+    );
   // Keep the originating channel attached so Slack can enforce access
   // controls in that context. A DM, or a channel the token's user is not in,
   // fails with context_channel_not_found, so those search without it.
   // Results are public-only either way.
-  const contextChannel = rawId(channelId).startsWith('D')
-    ? undefined
-    : rawId(channelId);
-  const attempt = async (retried: boolean): Promise<unknown> => {
+  const origin = rawId(channelId);
+  const attempt = async (): Promise<unknown> => {
+    if (origin.startsWith('D') || unreachableContexts.has(origin)) {
+      return search(undefined);
+    }
     try {
-      return await search(retried ? undefined : contextChannel);
+      return await search(origin);
     } catch (error) {
-      const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
-      if (!retried && wait !== undefined && wait <= 60) {
-        await Bun.sleep(wait * 1000);
-        return search(contextChannel);
+      if (slackError(error) !== 'context_channel_not_found') {
+        throw error;
       }
-      if (
-        !retried &&
-        contextChannel &&
-        slackError(error) === 'context_channel_not_found'
-      ) {
-        return attempt(true);
-      }
-      throw error;
+      unreachableContexts.set(origin, true);
+      return search(undefined);
     }
   };
-  try {
-    // One search at a time across every turn: they share one user token, and
-    // a burst of parallel turns tripped Slack's limit for all of them.
-    const response = searchResponseSchema.parse(
-      await searchQueue(() => attempt(false))
-    );
+  return await queueSearch(async () => {
+    // Another turn may have run the same search while this one was queued.
+    const earlier = cached();
+    if (earlier) {
+      return earlier;
+    }
+    let raw: unknown;
+    try {
+      raw = await attempt().catch(async (error: unknown) => {
+        const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+        if (wait === undefined || wait > 60) {
+          throw error;
+        }
+        await Bun.sleep(wait * 1000 + 500);
+        return attempt();
+      });
+    } catch (error) {
+      throw searchFailure(error);
+    }
+    const response = searchResponseSchema.parse(raw);
     if (searchCache.size > 500) {
       searchCache.clear();
     }
     searchCache.set(key, { at: Date.now(), response });
     return response;
-  } catch (error) {
-    throw searchFailure(error);
-  }
+  });
 }
 
 async function readableResults({
@@ -203,9 +234,19 @@ async function readableResults({
       return channelId;
     }
     try {
-      const { channel } = await searchClient.conversations.info({
-        channel: rawId(channelId),
-        token: env.SLACK_BOT_TOKEN,
+      const info = () =>
+        searchClient.conversations.info({
+          channel: rawId(channelId),
+          token: env.SLACK_BOT_TOKEN,
+        });
+      // The search itself is already spent, so a short limit here is waited out.
+      const { channel } = await info().catch(async (error: unknown) => {
+        const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+        if (wait === undefined || wait > 30) {
+          throw error;
+        }
+        await Bun.sleep(wait * 1000 + 500);
+        return info();
       });
       // The rule the Slack adapter's fetchChannelInfo uses for "workspace".
       const shared = !(
@@ -262,7 +303,7 @@ async function readableResults({
 export const searchSlackTool = createTool({
   id: 'search_slack',
   description:
-    'Run one Slack search for past conversations, decisions, links, people, or internal references, or with content "channels" to find a channel and its id by name or topic. Use Slack search syntax to narrow by keywords, names, channels, senders, or dates. Public channels only: DMs, private channels, and Slack Connect conversations are never searched. This returns one result page with short surrounding context. Use Slack code mode when the task needs multiple queries, exhaustive pagination, filtering, aggregation, or full conversation reads. Search runs as the workspace-wide public identity, so it needs a live message in the thread and never runs on scheduled or unattended turns.',
+    'Run one Slack search for past conversations, decisions, links, people, or internal references, or with content "channels" to find a channel and its id by name or topic. Use Slack search syntax to narrow by keywords, names, channels, senders, or dates. Public channels only: DMs, private channels, and Slack Connect conversations are never searched. This returns one result page with short surrounding context. Use Slack code mode when the task needs multiple queries, exhaustive pagination, filtering, aggregation, or full conversation reads. Search runs as the workspace-wide public identity, so it needs a person\'s message behind the turn: it works on a turn resumed by wait, never on scheduled ones. Everyone shares one small search limit and a turn gets 10 searches, so join synonyms with OR, repeat in:#channel to cover several channels at once, and do not loop over near-identical queries.',
   inputSchema: input({
     query: z
       .string()
@@ -315,11 +356,10 @@ export const searchSlackTool = createTool({
   },
   execute: async ({ query, content, cursor }, context) => {
     spendSlackCall(context?.requestContext);
-    const { channelId, messageId, threadId } = channelContext(
-      context?.requestContext
-    );
+    const channel = channelContext(context?.requestContext);
+    const { channelId, threadId } = channel;
     const searchChannelId = channelId ?? threadId;
-    if (!(messageId && searchChannelId)) {
+    if (!(searchAllowed(channel) && searchChannelId)) {
       throw new Error(
         'Slack search needs a live message in this thread. gorkie does not run the workspace search identity on scheduled or unattended runs. Ask the user to mention the bot, then search again.'
       );
@@ -332,6 +372,7 @@ export const searchSlackTool = createTool({
         content,
         cursor,
         query,
+        requestContext: context?.requestContext,
         token,
       }),
       threadId,

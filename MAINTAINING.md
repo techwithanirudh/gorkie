@@ -976,8 +976,11 @@ stay until deleted by hand (`status = 'completed'`, through the API).
 
 The tools read Mastra's memory ids (`context.agent.threadId`, `resourceId`),
 not the Slack ids. Both store the creator's channel context in the schedule
-row with no `messageId`; `schedule-hooks.ts` reads the creator back from it,
-and `search_slack` refuses on those runs because there is no live message.
+row with no `messageId`; `schedule-hooks.ts` reads the creator back from it.
+`search_slack` needs a person's message behind the turn, so it refuses on
+scheduled runs. `wait` also stores `waitedMessageId`, the message the turn was
+answering, and a resumed turn may search until that message is 24 hours old
+(`config.ts` `slackSearch.waitGrantMs`). `create_scheduled_task` clears it.
 
 **Logs.** `[schedules] skipped a schedule with no Slack creator`,
 `[schedules] skipped a banned user's fire`, `[schedules] skipped a fire for

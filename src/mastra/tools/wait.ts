@@ -38,6 +38,7 @@ export const waitTool = createTool({
       throw new Error('No current Slack thread/resource to wait in.');
     }
 
+    const channel = channelContext(context.requestContext);
     const previous = await schedules.list({
       agentId: agentConfig.id,
       threadId,
@@ -67,8 +68,11 @@ export const waitTool = createTool({
         streamOptions: {
           requestContext: {
             channel: {
-              ...channelContext(context.requestContext),
+              ...channel,
               messageId: undefined,
+              // A wait inside a resumed turn keeps the first message, so its age
+              // still counts. A scheduled turn has neither, and gains nothing.
+              waitedMessageId: channel.messageId ?? channel.waitedMessageId,
             },
           },
         },

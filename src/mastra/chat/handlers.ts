@@ -68,6 +68,11 @@ async function runTurn({
       url: attachment.url ?? attachment.fetchMetadata?.url,
     })),
     text: message.text,
+    // Whether Slack sent a per-person search token. Never log its value.
+    hasActionToken:
+      typeof message.raw === 'object' &&
+      message.raw !== null &&
+      'action_token' in message.raw,
   });
 
   // Channels spends seconds on memory and setup before it sets a status itself.

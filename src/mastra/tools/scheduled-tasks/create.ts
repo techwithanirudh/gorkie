@@ -102,6 +102,7 @@ export const createScheduledTaskTool = createTool({
               channel: {
                 ...channelContext(context.requestContext),
                 messageId: undefined,
+                waitedMessageId: undefined,
               },
             },
           },
