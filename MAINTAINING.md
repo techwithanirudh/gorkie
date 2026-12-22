@@ -73,6 +73,11 @@ The path of one message:
    (`chat/adapter.ts`), a subclass of the Chat SDK `SlackAdapter`.
    `handleMessageEvent` drops a message before Chat SDK sees it when it starts
    with `<>` anywhere, or with `##` outside a DM, unless it mentions the bot.
+   `chat/socket.ts` bounds reconnecting: 10 s for each request for a socket
+   address, at most 10 s between tries, 15 s for the handshake (`config.ts`
+   `slackSocket`). `[slack] socket reconnected` logs how long it was offline.
+   Slack resends events that were not acknowledged, the last time after an
+   hour, so a long outage means late replies.
 2. **Batching.** Channels groups messages that arrive in one thread within
    500 ms (`config.ts` `agent.batchWindowMs`, strategy `burst`). The handler
    gets the newest message plus the earlier ones as `skipped`.

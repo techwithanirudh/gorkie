@@ -51,6 +51,13 @@ const textChecks = [
     dependent: 'src/mastra/workspace/tools.ts (parses /PID: ([^)]+)\\)/)',
   },
   {
+    name: 'Slack adapter keeps its socket client in socketClient before connecting',
+    pkg: '@chat-adapter/slack',
+    match:
+      /this\.socketClient = new SocketModeClient\(\{\s*appToken: this\.appToken,\s*\.\.\.this\.socketTransportOptions\(\)/,
+    dependent: 'src/mastra/chat/adapter.ts, src/mastra/chat/socket.ts',
+  },
+  {
     name: 'channel threads store channel_externalThreadId metadata',
     pkg: '@mastra/core',
     match: /channel_externalThreadId: externalThreadId/,
@@ -92,6 +99,8 @@ const slackAdapterMembers = [
   'editObject',
   'botUserId',
   'webClient',
+  'startSocketMode',
+  'socketTransportOptions',
 ];
 
 async function importInstalled(specifier: string): Promise<unknown> {
