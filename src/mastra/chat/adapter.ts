@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { activity } from '../config';
 import { activityPlanMarkerSchema } from '../types/progress';
 import { withoutLeadingMentions } from './message';
+import { watchSocket, withSocketTimeout } from './socket';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
 // the footer) shares Slack's per-minute limit, so they share one queue.
@@ -25,6 +26,23 @@ const slackEdit = pThrottle(activity.slackEdits)(
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
 
 export class SlackAgentAdapter extends SlackAdapter {
+  // The adapter keeps both members private and has no option for either.
+  protected override startSocketMode(): ReturnType<
+    SlackAdapter['startSocketMode']
+  > {
+    const transport: () => unknown = Reflect.get(
+      SlackAdapter.prototype,
+      'socketTransportOptions'
+    );
+    Reflect.set(this, 'socketTransportOptions', () =>
+      withSocketTimeout(Reflect.apply(transport, this, []))
+    );
+    const started = super.startSocketMode();
+    // The client exists once the call above returns, before it has connected.
+    watchSocket(Reflect.get(this, 'socketClient'));
+    return started;
+  }
+
   protected override handleMessageEvent(
     ...args: Parameters<SlackAdapter['handleMessageEvent']>
   ): ReturnType<SlackAdapter['handleMessageEvent']> {

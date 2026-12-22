@@ -200,6 +200,11 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   failed with `context_channel_not_found` is remembered for an hour, because
   the retry counted as a second search. A `wait` started from a person's
   message can search when it resumes (`waitedMessageId`).
+- [x] Socket Mode reconnects soon after the network returns
+  (`chat/socket.ts`). `apps.connections.open` had no timeout, because the
+  adapter does not forward `webClientOptions.timeout` to its socket client, so
+  a request sent into a dropped network hung for about 15 minutes, twice on
+  2026-12-22. An unfinished WebSocket handshake hung the same way.
 - [ ] Per-person search budgets. A bot-token search with the asker's
   `action_token` may use that person's limit instead of the shared one. It was
   dropped because channel mentions did not carry the token; Slack's docs now

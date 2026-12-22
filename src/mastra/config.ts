@@ -80,6 +80,13 @@ export const slackSearch = {
   waitGrantMs: 24 * 60 * 60 * 1000,
 };
 
+// Reconnecting to Slack after the network drops.
+export const slackSocket = {
+  requestTimeoutMs: 10_000,
+  maxRetryDelayMs: 10_000,
+  handshakeTimeoutMs: 15_000,
+};
+
 export const userMCP = {
   discoveryTimeoutMs: 10_000,
 };
