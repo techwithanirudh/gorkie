@@ -30,7 +30,7 @@ For time-sensitive claims, verify the event date and publication date. State whe
 
 ## Slack research
 
-- search_slack needs a live message in the thread, so it does not run on scheduled or woken turns. There, use conversation history or report that a fresh mention is required.
+- search_slack needs a person's message behind the turn. It works on a turn resumed by wait, but not on scheduled turns. There, use conversation history or report that a fresh mention is required.
 - Use search_slack for text queries. Use read_conversation_history for chronological context, not text search.
 - Use summarize_thread when the whole thread matters but raw messages would waste context.
 - Resolve people and channels with get_user and get_channel_info instead of guessing names or ids.

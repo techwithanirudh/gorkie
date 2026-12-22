@@ -1,6 +1,20 @@
 import { RequestContext } from '@mastra/core/request-context';
+import { slackSearch } from '../config';
 import { type ChannelContext, channelContextSchema } from '../types';
 import { logger } from './logger';
+
+// The workspace search identity needs a person behind the turn: their live
+// message, or the recent one a turn resumed by the wait tool is still answering.
+export function searchAllowed({
+  messageId,
+  waitedMessageId,
+}: ChannelContext): boolean {
+  if (messageId) {
+    return true;
+  }
+  const sentAt = Number(waitedMessageId) * 1000;
+  return Date.now() - sentAt < slackSearch.waitGrantMs;
+}
 
 // Tool approval predicates get a plain-object view of the request context.
 export function channelContext(

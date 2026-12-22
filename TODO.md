@@ -193,6 +193,17 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   is retried once, and `context_channel_not_found` (129 of 444 production
   calls in 14 days, channels the token's user is not in) retries without the
   context channel.
+- [x] `search_slack` stops tripping Slack's 5-minute block
+  (`lib/slack-search-limit.ts`): in 5 production days 190 of 644 direct calls
+  were rate limited. Searches are paced at 2 per 15 s, a 429 stops all sends
+  until `Retry-After` passes, and a turn gets 10 searches. A channel that
+  failed with `context_channel_not_found` is remembered for an hour, because
+  the retry counted as a second search. A `wait` started from a person's
+  message can search when it resumes (`waitedMessageId`).
+- [ ] Per-person search budgets. A bot-token search with the asker's
+  `action_token` may use that person's limit instead of the shared one. It was
+  dropped because channel mentions did not carry the token; Slack's docs now
+  say `app_mention` does. `hasActionToken` on `[chat] turn started` shows it.
 - [ ] Dev and production search with the same `SLACK_USER_TOKEN` (same user
   id), so they share Slack's rate limit; dev tests drained production's
   budget on 2026-12-04. Give dev a token from a different user.

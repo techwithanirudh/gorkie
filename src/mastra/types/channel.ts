@@ -1,7 +1,9 @@
 import type { ChannelContext as MastraChannelContext } from '@mastra/core/channels';
 import { z } from 'zod';
 
-export type ChannelContext = Partial<MastraChannelContext>;
+export type ChannelContext = Partial<MastraChannelContext> & {
+  waitedMessageId?: string;
+};
 
 export const channelContextSchema = z.looseObject({
   botUserId: z.string().optional(),
@@ -9,6 +11,8 @@ export const channelContextSchema = z.looseObject({
   eventType: z.string().optional(),
   isDM: z.boolean().optional(),
   messageId: z.string().optional(),
+  // Set only by the wait tool: the message a resumed turn is still answering.
+  waitedMessageId: z.string().optional(),
   threadId: z.string().optional(),
   userId: z.string().optional(),
   userName: z.string().optional(),

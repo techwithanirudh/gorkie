@@ -68,6 +68,18 @@ export const yswsCheck = {
   stepsAfterCheck: 2,
 };
 
+// Slack documents 10 searches a minute per user token, with a daily limit behind
+// it, and production was blocked after as few as 4 quick ones.
+export const slackSearch = {
+  pace: { limit: 2, intervalMs: 15_000 },
+  // About 90 seconds of queue at that pace.
+  maxQueued: 12,
+  // Slack asks apps to stay under 10 searches for one question.
+  maxPerTurn: 10,
+  // How long after a person's message a turn resumed by wait may still search.
+  waitGrantMs: 24 * 60 * 60 * 1000,
+};
+
 export const userMCP = {
   discoveryTimeoutMs: 10_000,
 };
