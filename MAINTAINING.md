@@ -1142,7 +1142,9 @@ Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
 - `edit_canvas` and `update_canvas_table`: approval, unless the canvas is
   shared only in the current channel (`tools/canvas/utils.ts`
   `canvasWriteNeedsApproval`).
-- `post_message`: approval, unless it is a DM to the requester. It refuses
+- `post_message`: approval, unless it is a DM to the requester, or a scheduled
+  run posting in the channel its task was created in (any thread there). That
+  post comes from gorkie with a plain "Scheduled task by" line. It refuses
   bots, deactivated users, people outside the workspace, Slack Connect
   channels, other DMs, and private channels the requester is not in
   (`chat/send.ts`). Broadcast mentions are neutralised. `checkDestination`

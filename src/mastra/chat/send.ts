@@ -127,12 +127,14 @@ export async function deliver({
   fallbackName,
   message,
   requesterId,
+  scheduled = false,
   threadTs,
 }: {
   channel: string;
   fallbackName: string;
   message: string;
   requesterId: string;
+  scheduled?: boolean;
   threadTs?: string;
 }): Promise<string | undefined> {
   const blocks: KnownBlock[] = [
@@ -140,7 +142,13 @@ export async function deliver({
     {
       type: 'context',
       elements: [
-        { type: 'mrkdwn', text: `Sent by <@${requesterId}> via gorkie` },
+        // Plain text, so a repeating task doesn't ping its creator each run.
+        scheduled
+          ? {
+              type: 'plain_text',
+              text: `Scheduled task by ${fallbackName}`,
+            }
+          : { type: 'mrkdwn', text: `Sent by <@${requesterId}> via gorkie` },
       ],
     },
   ];
@@ -158,14 +166,22 @@ export async function deliver({
     });
   }
   const post = () =>
-    postAsPerson({
-      blocks,
-      channel,
-      fallbackName,
-      text: message,
-      threadTs,
-      userId: requesterId,
-    });
+    scheduled
+      ? slack.webClient.chat.postMessage({
+          blocks,
+          channel,
+          text: message,
+          unfurl_links: false,
+          ...(threadTs ? { thread_ts: threadTs } : {}),
+        })
+      : postAsPerson({
+          blocks,
+          channel,
+          fallbackName,
+          text: message,
+          threadTs,
+          userId: requesterId,
+        });
   const sent = await post()
     .catch(async (error: unknown) => {
       if (slackError(error) !== 'not_in_channel') {
