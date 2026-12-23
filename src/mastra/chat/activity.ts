@@ -18,6 +18,7 @@ import { approvalCard } from './approval-card';
 import { slack } from './client';
 import { footerBlocks, postFooter } from './feedback';
 import { followTask } from './follow-task';
+import { bystanderTurns, inFlightMessages, turnKey } from './state';
 
 // Channels closes the activity on the last step-finish, so the answer has
 // usually ended before turn-footer runs: the finished answer waits here for
@@ -315,6 +316,13 @@ async function showActivity({
     updateTimer = undefined;
     completedAt ??= Date.now();
     title = outcome ?? 'Stopped';
+    const key = turnKey({
+      messageId: inFlightMessages.get(thread.id),
+      threadId: thread.id,
+    });
+    if (title === 'Completed' && !reply && bystanderTurns.has(key)) {
+      title = 'Skipped';
+    }
     // Slack draws a pending step with a spinner, which reads as still running.
     const failed = title === 'Stopped' || title === 'Failed';
     for (const step of steps.values()) {
