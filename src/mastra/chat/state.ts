@@ -20,6 +20,10 @@ async function stateStore() {
 // the handler cannot tell a failed run from a good one.
 export const answeredTurns = new Map<string, boolean>();
 
+// Turns started by thread chatter that neither mentions nor names gorkie, keyed
+// by turnKey. The model may end one without a word, and that is not a failure.
+export const bystanderTurns = new Set<string>();
+
 // The newest message handed to a run that is still going, per thread. A message
 // that arrives mid-turn backfills only what came after it, and the run that
 // ends answered moves lastSeenMessage up to it.

@@ -22,6 +22,7 @@ import { offerOptIn } from './onboarding';
 import { postAsPerson } from './send';
 import {
   answeredTurns,
+  bystanderTurns,
   inFlightMessages,
   setThreadState,
   stoppedBeforeAnswering,
@@ -86,6 +87,14 @@ async function runTurn({
   }
   const key = turnKey({ messageId: message.id, threadId: thread.id });
   answeredTurns.set(key, false);
+  const addressed =
+    thread.isDM ||
+    [...skipped, message].some(
+      ({ isMention, text }) => isMention || /\bgorkie\b/i.test(text)
+    );
+  if (!addressed) {
+    bystanderTurns.add(key);
+  }
   let answered = false;
   let newest = message.id;
   try {
@@ -99,6 +108,7 @@ async function runTurn({
   } finally {
     answered = answeredTurns.get(key) === true;
     answeredTurns.delete(key);
+    bystanderTurns.delete(key);
     newest = inFlightMessages.get(thread.id) ?? newest;
     const left = (runningTurns.get(thread.id) ?? 1) - 1;
     if (left > 0) {

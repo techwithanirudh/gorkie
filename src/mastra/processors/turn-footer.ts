@@ -5,7 +5,12 @@ import type {
 import { attachFooter } from '../chat/activity';
 import { slack } from '../chat/client';
 import { wasStoppedByUser } from '../chat/commands/stop';
-import { answeredTurns, stoppedBeforeAnswering, turnKey } from '../chat/state';
+import {
+  answeredTurns,
+  bystanderTurns,
+  stoppedBeforeAnswering,
+  turnKey,
+} from '../chat/state';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
@@ -53,9 +58,15 @@ export const turnFooter = {
         )
     );
     const key = turnKey({ messageId, threadId });
+    // A glance takes a step or two. A longer turn did real work, so ending it
+    // without a word still counts as failed.
+    const quietBystander =
+      args.result.finishReason === 'stop' &&
+      steps.length <= 2 &&
+      bystanderTurns.has(key);
     if (
       !failed &&
-      (args.state.replySent === true || endedSilently) &&
+      (args.state.replySent === true || endedSilently || quietBystander) &&
       answeredTurns.has(key)
     ) {
       answeredTurns.set(key, true);
@@ -65,6 +76,7 @@ export const turnFooter = {
       const endedOnPurpose =
         failed ||
         endedSilently ||
+        quietBystander ||
         (await wasStoppedByUser({
           since: startTime ?? Date.now(),
           threadId,
