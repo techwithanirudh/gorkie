@@ -6,7 +6,7 @@ import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
 import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
-import { rawId } from '../../lib/ids';
+import { parseSlackId, rawId } from '../../lib/ids';
 import { assertWithinLimit, limitRefusal } from '../../lib/limits';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
@@ -25,6 +25,25 @@ function isDmToRequester({
     target.type === 'user' &&
     Boolean(ctx.userId) &&
     rawId(target.id) === rawId(ctx.userId ?? '')
+  );
+}
+
+// Nobody is around to approve a scheduled run, and upload_file already posts in
+// this channel without asking, so only leaving the channel needs a person.
+function isScheduledPostHere({
+  ctx,
+  target,
+}: {
+  ctx: ChannelContext;
+  target: Target;
+}): boolean {
+  if (ctx.messageId || ctx.waitedMessageId || target.type === 'user') {
+    return false;
+  }
+  const channel =
+    target.type === 'thread' ? parseSlackId(target.id).channel : target.id;
+  return Boolean(
+    channel && ctx.channelId && rawId(channel) === rawId(ctx.channelId)
   );
 }
 
@@ -91,7 +110,7 @@ export const postMessageTool = createTool({
 
 Use this only when the person explicitly asks to send something to a different Slack destination. Never use it to answer the current conversation or to report progress: answer in your text and use status_update.
 
-A DM to the person asking goes out directly. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
+A DM to the person asking goes out directly. So does a scheduled task's post in the channel it was created in, including another thread there, and it comes from gorkie; if that post was the whole task, call skip afterwards instead of reporting it here. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
 
 The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking, which comes from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
   inputSchema: input({
@@ -104,11 +123,12 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     link: z.string().optional(),
     reason: z.string().optional(),
   }),
-  requireApproval: (input, ctx) =>
-    !isDmToRequester({
-      ctx: channelContext(ctx?.requestContext),
-      target: input.target,
-    }),
+  requireApproval: ({ target }, { requestContext } = {}) => {
+    const ctx = channelContext(requestContext);
+    return !(
+      isDmToRequester({ ctx, target }) || isScheduledPostHere({ ctx, target })
+    );
+  },
   beforeApproval: async ({ target }, ctx) => {
     try {
       await checkDestination({
@@ -173,6 +193,7 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       fallbackName: ctx.userName || 'someone',
       message: text,
       requesterId,
+      scheduled: isScheduledPostHere({ ctx, target }),
       threadTs: destination.threadTs,
     }).catch(async (error: unknown) => {
       await refundUsage({ kind: 'send', userId: requesterId });
