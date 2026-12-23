@@ -9,7 +9,7 @@ import { input, output } from '../../types/tools/index';
 export const getUserTool = createTool({
   id: 'get_user',
   description:
-    "Look up one Slack user's profile by raw user id, such as U0123ABCD. Returns names, pronouns, timezone, title, status, and custom profile fields, a profile picture URL, plus the email address when it is the person asking. Use search_slack instead when you only know the person's name.",
+    "Look up one Slack user's profile by raw user id, such as U0123ABCD. Returns display name, pronouns, title and a profile picture URL. The real name, timezone, status, custom profile fields and email come back only when it is the person asking. Use search_slack instead when you only know the person's name.",
   inputSchema: input({
     userId: z.string().min(1).describe('Slack user id, e.g. U123ABC'),
   }),
@@ -22,7 +22,9 @@ export const getUserTool = createTool({
     status: z.string().optional(),
     timezone: z.string().optional(),
     timezoneLabel: z.string().optional(),
-    fields: z.array(z.object({ label: z.string(), value: z.string() })),
+    fields: z
+      .array(z.object({ label: z.string(), value: z.string() }))
+      .optional(),
     email: z.string().optional(),
     avatarUrl: z.string().optional(),
   }),
@@ -40,18 +42,25 @@ export const getUserTool = createTool({
     const isRequester =
       rawId(userId) ===
       rawId(channelContext(context?.requestContext).userId ?? '');
+    // Many members are minors, so nobody gets another person's private details,
+    // whatever the prompt says.
+    const own = isRequester
+      ? {
+          fullName: profile.realName,
+          status: profile.status,
+          timezone: profile.timezone,
+          timezoneLabel: profile.timezoneLabel,
+          fields: profile.fields,
+          email: profile.email,
+        }
+      : {};
     return {
       userId,
       userName: profile.displayName,
-      fullName: profile.realName,
       pronouns: profile.pronouns,
       title: profile.title,
-      status: profile.status,
-      timezone: profile.timezone,
-      timezoneLabel: profile.timezoneLabel,
-      fields: profile.fields,
-      email: isRequester ? profile.email : undefined,
       avatarUrl: profile.avatarUrl,
+      ...own,
     };
   },
 });
