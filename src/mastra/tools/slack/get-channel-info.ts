@@ -1,5 +1,7 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { activeRuleNames } from '../../chat/agent-tags';
+import { channelAgentTags } from '../../chat/agent-tags-policy';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
@@ -24,6 +26,9 @@ export const getChannelInfoTool = createTool({
     isDM: z.boolean(),
     memberCount: z.number().optional(),
     visibility: z.string().optional(),
+    agentTags: z.array(z.string()).optional(),
+    agentRules: z.array(z.string()).optional(),
+    agentTagsUnknown: z.boolean().optional(),
   }),
   transform: {
     display: {
@@ -50,12 +55,16 @@ export const getChannelInfoTool = createTool({
       channelId: chId,
       currentThreadId: ctx.threadId,
     });
+    const policy = await channelAgentTags(chId);
     return {
       channelId: info.id,
       name: info.name,
       isDM: info.isDM ?? false,
       memberCount: info.memberCount,
       visibility: info.channelVisibility,
+      agentTags: policy.tags.map((tag) => `!--${tag.tag}--! (${tag.source})`),
+      agentRules: activeRuleNames(policy.rules),
+      agentTagsUnknown: policy.status === 'unknown',
     };
   },
 });

@@ -40,6 +40,7 @@ export const onSlashCommand: SlashCommandChannelHandler = async (event) => {
   if (shared) {
     const text = await shared({
       args,
+      channelId: event.channel.id,
       isDM: event.channel.isDM,
       prefix: `${event.command} `,
       userId,

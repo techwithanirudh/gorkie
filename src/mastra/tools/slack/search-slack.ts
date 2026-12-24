@@ -2,6 +2,7 @@ import { createTool } from '@mastra/core/tools';
 import { WebClient } from '@slack/web-api';
 import { z } from 'zod';
 import { env } from '@/env';
+import { parseChannelTags } from '../../chat/agent-tags';
 import { channelContext } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
@@ -248,14 +249,29 @@ async function toOutput({
   }
 
   const lookupVisibility = async (channelId: string) => {
-    if (threadId && channelId === chatChannelId(threadId)) {
-      return channelId;
-    }
     try {
       const { channel } = await searchClient.conversations.info({
         channel: rawId(channelId),
         token: env.SLACK_BOT_TOKEN,
       });
+      // RFC 2i: channels tagged no-agent-reads are excluded from search
+      // results entirely, including their surrounding context.
+      const tags = parseChannelTags({
+        topic:
+          typeof channel?.topic?.value === 'string'
+            ? channel.topic.value
+            : undefined,
+        purpose:
+          typeof channel?.purpose?.value === 'string'
+            ? channel.purpose.value
+            : undefined,
+      });
+      if (tags.rules.noAgentReads) {
+        return;
+      }
+      if (threadId && channelId === chatChannelId(threadId)) {
+        return channelId;
+      }
       // The rule the Slack adapter's fetchChannelInfo uses for "workspace".
       const shared = !(
         channel?.is_ext_shared ||

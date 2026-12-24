@@ -1,13 +1,16 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { summarizer } from '../../agents/summarizer';
+import { isAgentAsidePrefix, readScope } from '../../chat/agent-tags';
 import { slack } from '../../chat/client';
+import { rawText } from '../../chat/message';
 import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import {
+  assertAgentCanReadMessages,
   assertReadableChannel,
   channelLabel,
   joinChannel,
@@ -61,13 +64,27 @@ export const summarizeThreadTool = createTool({
 
     const channelId = chatChannelId(slack.channelIdFromThreadId(target));
     await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
+    const policy = await assertAgentCanReadMessages({
+      channelId,
+      threadId: target,
+      currentThreadId: ctx.threadId,
+    });
     await joinChannel(channelId);
 
     spendSlackCall(context?.requestContext);
-    const { messages, nextCursor } = await slack.fetchMessages(target, {
-      limit: threadReads.maxMessages,
-      direction: 'backward',
-    });
+    const { messages: fetched, nextCursor } = await slack.fetchMessages(
+      target,
+      {
+        limit: threadReads.maxMessages,
+        direction: 'backward',
+      }
+    );
+    const directOnly = readScope(policy.rules) === 'direct-mentions-only';
+    const messages = fetched.filter(
+      (message) =>
+        !isAgentAsidePrefix(rawText(message)) &&
+        (!directOnly || message.isMention === true)
+    );
     if (messages.length === 0) {
       throw new Error('No messages found in the thread.');
     }

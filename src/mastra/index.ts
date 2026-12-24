@@ -10,6 +10,7 @@ import { exploreAgent as explore } from './agents/explore';
 import orchestrator from './agents/orchestrator';
 import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
+import { startAgentTagPoller } from './chat/agent-tags-policy';
 import { registerEvents } from './chat/events';
 import { setChat } from './chat/instance';
 import { setMastra } from './chat/mastra-instance';
@@ -107,6 +108,7 @@ channels
     }
     setChat(sdk);
     registerEvents();
+    startAgentTagPoller();
     await buildAllowlist();
     await mastra.startWorkers();
     logger.info('[agent] online');

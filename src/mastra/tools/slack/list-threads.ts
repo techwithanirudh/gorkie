@@ -6,6 +6,7 @@ import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output, slackMessageSchema } from '../../types/tools/index';
 import {
+  assertAgentCanReadMessages,
   assertReadableChannel,
   channelLabel,
   formatMessage,
@@ -58,6 +59,10 @@ export const listThreadsTool = createTool({
 
     const chId = chatChannelId(id);
     await assertReadableChannel({
+      channelId: chId,
+      currentThreadId: ctx.threadId,
+    });
+    await assertAgentCanReadMessages({
       channelId: chId,
       currentThreadId: ctx.threadId,
     });

@@ -7,7 +7,9 @@ export type CommandHandler = (options: {
 
 export type SharedCommand = (options: {
   args: string;
+  channelId?: string;
   isDM: boolean;
   prefix: string;
+  threadId?: string;
   userId: string;
 }) => Promise<string>;

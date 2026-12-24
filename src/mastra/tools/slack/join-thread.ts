@@ -1,8 +1,10 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { channelAgentTags } from '../../chat/agent-tags-policy';
 import { chat } from '../../chat/instance';
 import { setThreadState } from '../../chat/state';
 import { channelContext } from '../../lib/context';
+import { rawId } from '../../lib/ids';
 import { input, output } from '../../types/tools/index';
 
 export const joinThreadTool = createTool({
@@ -23,6 +25,17 @@ export const joinThreadTool = createTool({
     const { threadId } = channelContext(context?.requestContext);
     if (!threadId) {
       throw new Error('No current thread.');
+    }
+    const policy = await channelAgentTags(rawId(threadId));
+    if (policy.rules.noAgentThreadSubscriptions) {
+      throw new Error(
+        "This channel's topic or description sets !--no-agent-thread-subscriptions--!, so gorkie can't follow threads here. It can still reply when someone mentions it directly."
+      );
+    }
+    if (policy.rules.noAgentReads) {
+      throw new Error(
+        "This channel's topic or description sets !--no-agent-reads--!, so gorkie can't subscribe to read messages here."
+      );
     }
     const thread = chat().thread(threadId);
     await thread.subscribe();
