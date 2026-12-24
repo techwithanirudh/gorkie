@@ -5,8 +5,15 @@ import type {
 import { type ActionEvent, Message, parseMarkdown, type Thread } from 'chat';
 import { limitWindowHours } from '../config';
 import { isUserAllowed } from '../lib/allowed-users';
+import { rawId } from '../lib/ids';
 import { overLimit } from '../lib/limits';
 import { logger } from '../lib/logger';
+import {
+  canSubscribeThread,
+  isAgentAsidePrefix,
+  readScope,
+} from './agent-tags';
+import { channelAgentTags, leaveNoAgentsChannel } from './agent-tags-policy';
 import { attachments } from './attachments';
 import { followUpActionPrefix } from './card';
 import { slack } from './client';
@@ -14,7 +21,7 @@ import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat } from './instance';
-import { isComment, neutralizeBroadcasts } from './message';
+import { isComment, neutralizeBroadcasts, rawText } from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -204,8 +211,23 @@ export async function onMention(
   if (isFromBot(message)) {
     return;
   }
+  const policy = await channelAgentTags(rawId(thread.id));
+  if (policy.rules.noAgentsAsMembers) {
+    await leaveNoAgentsChannel(thread.id);
+    return;
+  }
+  // RFC 2i: these lead-ins are ignored even when gorkie is mentioned.
+  if (isAgentAsidePrefix(rawText(message))) {
+    return;
+  }
+  // With both read restrictions, only messages directly mentioning gorkie may
+  // be read or used as context.
+  const batch =
+    readScope(policy.rules) === 'direct-mentions-only'
+      ? skipped.filter(({ isMention }) => isMention)
+      : skipped;
   // A batch that mentions gorkie routes every sender here, including bystanders.
-  if (![...skipped, message].some(({ isMention }) => isMention)) {
+  if (![...batch, message].some(({ isMention }) => isMention)) {
     return;
   }
   if (await refusedByBan({ message, tellUser: true, thread })) {
@@ -216,13 +238,18 @@ export async function onMention(
     return;
   }
   const { threadTs } = slack.decodeThreadId(message.threadId);
-  if ([...skipped, message].some(({ id }) => id === threadTs)) {
+  if (
+    canSubscribeThread(policy.rules) &&
+    [...batch, message].some(({ id }) => id === threadTs)
+  ) {
     await setThreadState({ thread, patch: { respondOnThreadMessages: true } });
   }
-  if (await handledBeforeTurn({ message, skipped, tellUser: true, thread })) {
+  if (
+    await handledBeforeTurn({ message, skipped: batch, tellUser: true, thread })
+  ) {
     return;
   }
-  startTurn({ defaultHandler, message, skipped, thread });
+  startTurn({ defaultHandler, message, skipped: batch, thread });
 }
 
 export async function onSubscribedMessage(
@@ -235,6 +262,19 @@ export async function onSubscribedMessage(
   if (isFromBot(message) || isComment(message)) {
     return;
   }
+  const policy = await channelAgentTags(rawId(thread.id));
+  if (policy.rules.noAgentsAsMembers) {
+    await leaveNoAgentsChannel(thread.id);
+    return;
+  }
+  const mentioned = [...skipped, message].some(({ isMention }) => isMention);
+  // No reads and/or no thread subscriptions: only a direct mention in the
+  // current message can wake gorkie; never keep following the thread.
+  const restricted =
+    policy.rules.noAgentReads || policy.rules.noAgentThreadSubscriptions;
+  if (restricted && !message.isMention) {
+    return;
+  }
   const state = await threadState(thread);
   if (
     state?.dropMessagesBefore &&
@@ -242,9 +282,9 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
-  const isFollowingThread =
-    state?.respondOnThreadMessages ?? (await rootMentionsBot(thread));
-  const mentioned = [...skipped, message].some(({ isMention }) => isMention);
+  const isFollowingThread = canSubscribeThread(policy.rules)
+    ? (state?.respondOnThreadMessages ?? (await rootMentionsBot(thread)))
+    : false;
   if (!(isFollowingThread || mentioned)) {
     return;
   }
@@ -259,10 +299,19 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
-  if (!(mentioned || (await shouldRespond({ message, skipped, thread })))) {
+  if (
+    !(
+      mentioned ||
+      (!restricted && (await shouldRespond({ message, skipped, thread })))
+    )
+  ) {
     return;
   }
-  startTurn({ defaultHandler, message, skipped, thread });
+  const batch =
+    readScope(policy.rules) === 'direct-mentions-only'
+      ? skipped.filter(({ isMention }) => isMention)
+      : skipped;
+  startTurn({ defaultHandler, message, skipped: batch, thread });
 }
 
 export async function onDirectMessage(
@@ -273,6 +322,10 @@ export async function onDirectMessage(
 ): Promise<void> {
   keepStatus(thread);
   if (isFromBot(message)) {
+    return;
+  }
+  // DMs carry no channel tags, but RFC 2i message lead-ins still apply.
+  if (isAgentAsidePrefix(rawText(message))) {
     return;
   }
   if (await refusedByBan({ message, tellUser: true, thread })) {

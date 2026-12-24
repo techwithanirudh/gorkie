@@ -1,4 +1,5 @@
 import type { Message, Thread } from 'chat';
+import { rawId } from '../../lib/ids';
 import type { CommandHandler, SharedCommand } from '../../types';
 import { rawText, withoutLeadingMentions } from '../message';
 import { ban, bans, unban } from '../moderation/commands';
@@ -7,6 +8,7 @@ import { compact } from './compact';
 import { connections } from './connections';
 import { help } from './help';
 import { limits } from './limits';
+import { rfc } from './rfc';
 import { stop } from './stop';
 
 export const threadCommands: Record<string, CommandHandler> = {
@@ -21,6 +23,7 @@ export const sharedCommands: Record<string, SharedCommand> = {
   help,
   limits,
   mcps: connections,
+  rfc,
   unban,
 };
 
@@ -44,8 +47,10 @@ export async function handleCommand({
   }
   const text = await shared({
     args,
+    channelId: rawId(thread.id),
     isDM: thread.isDM,
     prefix: '!',
+    threadId: thread.id,
     userId: message.author.userId,
   });
   await notify({

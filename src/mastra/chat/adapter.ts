@@ -2,6 +2,8 @@ import { SlackAdapter } from '@chat-adapter/slack';
 import type { PlanModel } from 'chat';
 import { z } from 'zod';
 import { activityPlanMarkerSchema } from '../types/progress';
+import { invalidateAgentTags } from './agent-tag-cache';
+import { isAgentAsidePrefix } from './agent-tags';
 import { withoutLeadingMentions } from './message';
 
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
@@ -11,7 +13,30 @@ export class SlackAgentAdapter extends SlackAdapter {
     ...args: Parameters<SlackAdapter['handleMessageEvent']>
   ): ReturnType<SlackAdapter['handleMessageEvent']> {
     const [event] = args;
+    const shape = z
+      .looseObject({
+        subtype: z.string().optional(),
+        channel: z.string().optional(),
+      })
+      .safeParse(event);
+    // Topic and description changes arrive as message subtypes. Refresh the
+    // cached RFC 2i tags for that channel instead of treating them as chat.
+    if (
+      shape.success &&
+      (shape.data.subtype === 'channel_topic' ||
+        shape.data.subtype === 'channel_purpose')
+    ) {
+      if (shape.data.channel) {
+        invalidateAgentTags(shape.data.channel);
+      }
+      return;
+    }
     const text = event.text ?? '';
+    // RFC 2i: `;;` and `aside ##` lead-ins are never answered or read as
+    // context, even when they mention gorkie.
+    if (isAgentAsidePrefix(text)) {
+      return;
+    }
     const mentionsBot = [...text.matchAll(mentionPattern)].some(
       ([, id]) => id === this.botUserId
     );

@@ -1,5 +1,6 @@
 import type { Message } from 'chat';
 import { z } from 'zod';
+import { isAgentAsidePrefix } from './agent-tags';
 
 const slackRawText = z.looseObject({ text: z.string() });
 
@@ -13,9 +14,12 @@ export function withoutLeadingMentions(text: string): string {
 }
 
 export function isComment(message: Message): boolean {
-  const [first] = rawText(message)
-    .split('\n')
-    .filter((line) => line.trim());
+  const text = rawText(message);
+  // RFC 2i: `;;` and `aside ##` lead-ins are never answered or used as context.
+  if (isAgentAsidePrefix(text)) {
+    return true;
+  }
+  const [first] = text.split('\n').filter((line) => line.trim());
   const start = first ? withoutLeadingMentions(first).trimStart() : '';
   // Slack autocorrects `--` to an em dash as people type it.
   return ['##', '--', '\u2014'].some((marker) => start.startsWith(marker));

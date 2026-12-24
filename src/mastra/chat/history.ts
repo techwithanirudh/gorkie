@@ -1,5 +1,8 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
+import { rawId } from '../lib/ids';
+import { readScope } from './agent-tags';
+import { channelAgentTags } from './agent-tags-policy';
 import { isComment } from './message';
 import { threadState } from './state';
 
@@ -15,6 +18,12 @@ export async function withHistory({
   if (thread.isDM) {
     return message;
   }
+
+  // RFC 2i: in a channel with no-agent-reads plus
+  // no-agent-thread-subscriptions, only messages that directly mention gorkie
+  // may be used as context.
+  const policy = await channelAgentTags(rawId(thread.id));
+  const directOnly = readScope(policy.rules) === 'direct-mentions-only';
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
   const state = await threadState(thread);
@@ -33,6 +42,9 @@ export async function withHistory({
     scanned++;
     if (isComment(previous)) {
       comments++;
+      continue;
+    }
+    if (directOnly && !previous.isMention) {
       continue;
     }
     if (!(inBatch.has(previous.id) || previous.author.isMe)) {

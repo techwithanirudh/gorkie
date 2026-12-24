@@ -3,6 +3,7 @@ import { env } from '@/env';
 import { send as config } from '../config';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
+import { canJoinAgentChannel } from './agent-tags-policy';
 import { slack } from './client';
 import { moderationIds } from './moderation/ids';
 
@@ -145,6 +146,11 @@ export async function deliver({
     .catch(async (error: unknown) => {
       if (slackError(error) !== 'not_in_channel') {
         throw error;
+      }
+      if (!(await canJoinAgentChannel(channel))) {
+        throw new Error(
+          "This channel's topic or description doesn't allow gorkie to join it, so I can't post there."
+        );
       }
       await slack.webClient.conversations.join({ channel });
       return post();

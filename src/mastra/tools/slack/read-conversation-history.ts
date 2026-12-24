@@ -1,12 +1,14 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { isAgentAsidePrefix, readScope } from '../../chat/agent-tags';
 import { slack } from '../../chat/client';
-import { isComment } from '../../chat/message';
+import { isComment, rawText } from '../../chat/message';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output, slackMessageSchema } from '../../types/tools/index';
 import {
+  assertAgentCanReadMessages,
   assertReadableChannel,
   channelLabel,
   formatMessage,
@@ -89,6 +91,11 @@ export const readConversationHistoryTool = createTool({
       channelId: chId,
       currentThreadId: ctx.threadId,
     });
+    const policy = await assertAgentCanReadMessages({
+      channelId: chId,
+      threadId: tid,
+      currentThreadId: ctx.threadId,
+    });
     await joinChannel(chId);
 
     spendSlackCall(context.requestContext);
@@ -97,10 +104,16 @@ export const readConversationHistoryTool = createTool({
       ? await slack.fetchMessages(tid, { limit, cursor })
       : await slack.fetchChannelMessages(chId, { limit, cursor });
 
+    const directOnly = readScope(policy.rules) === 'direct-mentions-only';
+    const readable = result.messages.filter(
+      (message) =>
+        !isAgentAsidePrefix(rawText(message)) &&
+        (!directOnly || message.isMention === true)
+    );
     const kept = includeComments
-      ? result.messages
-      : result.messages.filter((message) => !isComment(message));
-    const omitted = result.messages.length - kept.length;
+      ? readable
+      : readable.filter((message) => !isComment(message));
+    const omitted = readable.length - kept.length;
 
     return {
       channelId: chId,

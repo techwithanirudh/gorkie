@@ -21,7 +21,8 @@
     "postbuild": "bun run scripts/postbuild.ts && cd .mastra/output && bun install && bun run ../../scripts/verify-mastra-patch.ts .",
     "prepare": "lefthook install",
     "start": "mastra start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "^5.0.26",

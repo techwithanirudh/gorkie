@@ -1,5 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
+import type { ChannelAgentTags } from '../../chat/agent-tag-cache';
+import {
+  channelAgentTags,
+  leaveNoAgentsChannel,
+} from '../../chat/agent-tags-policy';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import type { Target } from '../../chat/target';
@@ -30,6 +35,41 @@ export async function assertReadableChannel({
   }
 
   throw new Error(notReadable);
+}
+
+// RFC 2i: no-agent-reads only allows reading the invoking message and its
+// thread after a direct invocation; any other message read is refused.
+export async function assertAgentCanReadMessages({
+  channelId,
+  threadId,
+  currentThreadId,
+}: {
+  channelId: string;
+  threadId?: string;
+  currentThreadId?: string;
+}): Promise<ChannelAgentTags> {
+  const policy = await channelAgentTags(rawId(channelId));
+  if (policy.rules.noAgentsAsMembers) {
+    await leaveNoAgentsChannel(channelId);
+    throw new Error(
+      "This channel's topic or description sets !--no-agents-as-members--!, so gorkie can't read messages there."
+    );
+  }
+  if (!policy.rules.noAgentReads) {
+    return policy;
+  }
+  const sameThread = Boolean(
+    threadId &&
+      currentThreadId &&
+      slackThreadId({ threadId }) ===
+        slackThreadId({ channelId, threadId: currentThreadId })
+  );
+  if (!sameThread) {
+    throw new Error(
+      "This channel's topic or description sets !--no-agent-reads--!, so gorkie can only read the message that directly mentioned it and that message's thread."
+    );
+  }
+  return policy;
 }
 
 export async function assertReadableResource({
@@ -109,6 +149,18 @@ export async function joinChannel(channelId: string): Promise<void> {
   const id = rawId(channelId);
   if (joinedChannels.has(id)) {
     return;
+  }
+  const policy = await channelAgentTags(id);
+  if (policy.rules.noAgentsAsMembers) {
+    throw new Error(
+      "This channel's topic or description sets !--no-agents-as-members--!, so gorkie will not join it."
+    );
+  }
+  if (policy.status === 'unknown') {
+    // RFC 2i: never join a channel just to find out whether joining is allowed.
+    throw new Error(
+      "Could not read this channel's description, so gorkie will not join it to find out whether its tags allow that."
+    );
   }
   try {
     await slack.webClient.conversations.join({ channel: id });

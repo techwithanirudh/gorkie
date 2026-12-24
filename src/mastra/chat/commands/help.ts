@@ -12,6 +12,7 @@ export const commandList = (userId: string) =>
       ['!help', 'show this list'],
       ['!limits', 'see how much of your usage limits you have used'],
       ['!connections', 'your MCP servers, integrations and GitHub'],
+      ['!rfc', "this channel's agent rule tags and rules in force"],
     ]),
     '',
     '*In a thread only:*',
