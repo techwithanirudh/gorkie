@@ -8,6 +8,7 @@ import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
 import { parseSlackId, rawId } from '../../lib/ids';
 import { assertWithinLimit, limitRefusal } from '../../lib/limits';
+import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
 import { type Target, targetSchema } from '../../types/target';
@@ -23,8 +24,8 @@ function isDmToRequester({
 }): boolean {
   return (
     target.type === 'user' &&
-    Boolean(ctx.userId) &&
-    rawId(target.id) === rawId(ctx.userId ?? '')
+    ctx.userId !== undefined &&
+    rawId(target.id) === rawId(ctx.userId)
   );
 }
 
@@ -110,9 +111,9 @@ export const postMessageTool = createTool({
 
 Use this only when the person explicitly asks to send something to a different Slack destination. Never use it to answer the current conversation or to report progress: answer in your text and use status_update.
 
-A DM to the person asking goes out directly. So does a scheduled task's post in the channel it was created in, including another thread there, and it comes from gorkie; if that post was the whole task, call skip afterwards instead of reporting it here. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
+A DM to the person asking goes out directly. So does a scheduled task's post in the channel it was created in, including another thread there; if that post was the whole task, call skip afterwards instead of reporting it here. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
 
-The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking, which comes from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
+The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking or a scheduled post in its own channel, which come from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
   inputSchema: input({
     target: targetSchema.describe('Destination outside this conversation.'),
     message: z.string().min(1).max(6000).describe('Markdown message body.'),
@@ -152,10 +153,10 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     },
   },
   execute: async ({ target, message }, context) => {
-    const ctx = channelContext(context?.requestContext);
+    const ctx = channelContext(context.requestContext);
     const text = neutralizeBroadcasts(message);
     if (isDmToRequester({ ctx, target })) {
-      const dm = await chat().openDM(ctx.userId ?? '');
+      const dm = await chat().openDM(rawId(target.id));
       await dm.post({ markdown: text });
       return { status: 'sent' as const, destination: 'your DMs' };
     }
@@ -186,7 +187,7 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     }
     await assertWithinLimit({
       kind: 'send',
-      requestContext: context?.requestContext,
+      requestContext: context.requestContext,
     });
     const link = await deliver({
       channel,
@@ -196,7 +197,13 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       scheduled: isScheduledPostHere({ ctx, target }),
       threadTs: destination.threadTs,
     }).catch(async (error: unknown) => {
-      await refundUsage({ kind: 'send', userId: requesterId });
+      try {
+        await refundUsage({ kind: 'send', userId: requesterId });
+      } catch (refundError) {
+        logger.error('[post_message] could not refund the send', {
+          error: refundError,
+        });
+      }
       throw error;
     });
     return { status: 'sent' as const, destination: destination.label, link };

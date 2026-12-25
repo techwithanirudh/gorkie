@@ -5,6 +5,7 @@ import { channelContext } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
 import { slackError } from '../../lib/slack-error';
 import { input, output } from '../../types/tools/index';
+import { canvasThreads } from '../slack/utils';
 import { assertCanManageChannel } from './utils';
 
 export const createCanvasTool = createTool({
@@ -24,9 +25,7 @@ export const createCanvasTool = createTool({
       .string()
       .min(1)
       .optional()
-      .describe(
-        'Initial canvas content as Markdown. For a user mention, write ![](@U123ABC). For a channel mention, write ![](#C123ABC). Do not write <@U123ABC> or <#C123ABC>; message mention syntax renders as literal text in canvases.'
-      ),
+      .describe('Initial canvas content as Markdown.'),
   }),
   outputSchema: output({
     mode: z.enum(['standalone', 'channel']),
@@ -53,6 +52,9 @@ export const createCanvasTool = createTool({
       });
       if (!response.canvas_id) {
         throw new Error('Slack created the canvas without returning its id.');
+      }
+      if (ctx.threadId && !channelId) {
+        canvasThreads.set(response.canvas_id, ctx.threadId);
       }
       return {
         mode,

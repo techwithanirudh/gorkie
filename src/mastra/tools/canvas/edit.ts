@@ -11,7 +11,7 @@ import { canvasReadOnlyMessage, canvasWriteNeedsApproval } from './utils';
 export const editCanvasTool = createTool({
   id: 'edit_canvas',
   description:
-    'Edit a Slack canvas by applying ordered markdown changes: insert, replace, or delete sections. Use lookup_canvas_sections to find section ids first. Canvas mentions use ![](@USER_ID) and ![](#CHANNEL_ID), not <@U123>. Markdown tables work in inserts. A section id found by text inside a table is one cell: replace changes that cell, delete empties it but leaves the row, and insert next to it does nothing. To add, remove or rewrite table rows use update_canvas_table instead.',
+    'Edit a Slack canvas by applying ordered markdown changes: insert, replace, or delete sections. Use lookup_canvas_sections to find section ids first. Canvas mentions use ![](@USER_ID) and ![](#CHANNEL_ID); <@U123> renders as literal text. Markdown tables work in inserts. A section id found by text inside a table is one cell: replace changes that cell, delete empties it but leaves the row, and insert next to it does nothing. To add, remove or rewrite table rows use update_canvas_table instead.',
   inputSchema: input({
     canvasId: canvasIdSchema,
     changes: z.tuple([canvasChangeSchema]).rest(canvasChangeSchema),
@@ -51,9 +51,10 @@ export const editCanvasTool = createTool({
           if (index === 0) {
             throw error;
           }
-          throw new Error(`Slack refused change ${index + 1}.${applied}`, {
-            cause: error,
-          });
+          throw new Error(
+            `Change ${index + 1} failed: ${error instanceof Error ? error.message : String(error)}.${applied}`,
+            { cause: error }
+          );
         });
     }
     return { canvasId };

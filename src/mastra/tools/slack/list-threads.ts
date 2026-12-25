@@ -12,6 +12,11 @@ import {
   joinChannel,
 } from './utils';
 
+const threadRootSchema = z.looseObject({
+  reply_count: z.number().optional(),
+  latest_reply: z.string().optional(),
+});
+
 export const listThreadsTool = createTool({
   id: 'list_threads',
   description:
@@ -46,8 +51,8 @@ export const listThreadsTool = createTool({
     },
   },
   execute: async ({ channelId, limit, cursor }, context) => {
-    spendSlackCall(context?.requestContext);
-    const ctx = channelContext(context?.requestContext);
+    spendSlackCall(context.requestContext);
+    const ctx = channelContext(context.requestContext);
     const id = channelId ?? ctx.channelId;
     if (!id) {
       throw new Error('No channel to list threads from.');
@@ -60,16 +65,36 @@ export const listThreadsTool = createTool({
     });
     await joinChannel(chId);
 
-    const result = await slack.listThreads(chId, { limit, cursor });
+    // slack.listThreads drops every thread past `limit` on a page and still
+    // returns a cursor beyond them, so no later page would show them.
+    const page = await slack.fetchChannelMessages(chId, {
+      limit: Math.min(limit * 3, 200),
+      cursor,
+    });
+    const threads = page.messages
+      .flatMap((message) => {
+        const { reply_count: replyCount = 0, latest_reply: latestReply } =
+          threadRootSchema.parse(message.raw);
+        return replyCount > 0
+          ? [
+              {
+                id: message.threadId,
+                replyCount,
+                lastReplyAt:
+                  latestReply &&
+                  new Date(Number(latestReply) * 1000).toISOString(),
+                rootMessage: formatMessage(message),
+              },
+            ]
+          : [];
+      })
+      .reverse();
+    const shown = threads.slice(0, limit);
     return {
       channelId: chId,
-      threads: result.threads.map((thread) => ({
-        id: thread.id,
-        replyCount: thread.replyCount,
-        lastReplyAt: thread.lastReplyAt?.toISOString(),
-        rootMessage: formatMessage(thread.rootMessage),
-      })),
-      nextCursor: result.nextCursor,
+      threads: shown,
+      nextCursor:
+        threads.length > limit ? shown.at(-1)?.rootMessage.id : page.nextCursor,
     };
   },
 });

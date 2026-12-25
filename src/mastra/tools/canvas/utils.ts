@@ -57,7 +57,7 @@ export async function readCanvasHtml({
   currentThreadId?: string;
 }): Promise<{ html: string; title?: string }> {
   const file = await readableSlackFile({ currentThreadId, fileId: canvasId });
-  const url = file?.url_private_download ?? file?.url_private;
+  const url = file.url_private_download ?? file.url_private;
   if (!url) {
     throw new Error(
       `Could not resolve a content URL for canvas ${canvasId}. It may have been deleted, or the bot may not have access to it.`
@@ -74,5 +74,5 @@ export async function readCanvasHtml({
       '![]($1)'
     )
     .replaceAll(' class="line"', '');
-  return { html, ...(file?.title ? { title: file.title } : {}) };
+  return { html, ...(file.title ? { title: file.title } : {}) };
 }

@@ -1131,7 +1131,9 @@ read tool against it:
   shared externally, not a DM or private channel, id starts with `C`), so an
   adapter change moves every read gate with no type error.
 - A file or canvas is readable if it is shared in at least one readable
-  conversation (`readableSlackFile`).
+  conversation (`readableSlackFile`). A standalone canvas shared nowhere yet
+  can be opened only in the thread that created it, for 24 hours or until a
+  restart (`canvasThreads`).
 - Search results are re-checked per channel with the bot token.
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 
@@ -1180,10 +1182,12 @@ downloader. It was simplified once and restored, because large Slack files
 are often interrupted. Read its comments before changing it.
 
 - Files land in `/home/user/downloads/<fileId>-<name>`. A file already there
-  at the expected size is returned as is.
-- The body streams to `<path>.part`. A retry sends a `Range` request, writes
-  the rest to `.next`, then concatenates into `.merge` and moves it over
-  `.part` in the sandbox. A server that answers 200 to a range is refused.
+  at the expected size is returned as is. Under a name the caller chose, the
+  file is always downloaded again, because it may be a different one.
+- The body streams to `downloads/<fileId>.part`. A retry sends a `Range`
+  request, writes the rest to `.next`, then concatenates into `.merge` and
+  moves it over `.part` in the sandbox. If the server answers 200 to a range,
+  the whole file replaces `.part`.
 - The streaming write is not wrapped in `retryOnDead`: a stream is single-use,
   so a retry would re-pipe a locked stream. The next call resumes instead.
 - The final size is checked against Slack's `size` before `.part` is renamed.

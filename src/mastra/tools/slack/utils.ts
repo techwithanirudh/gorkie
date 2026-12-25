@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
+import { LRUCache } from 'lru-cache';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
@@ -43,6 +44,13 @@ export function fileChannels(
   ];
 }
 
+// A canvas shared nowhere has no channel to check. The thread that made it wrote
+// what is in it, so that thread alone may open it, and only for a while.
+export const canvasThreads = new LRUCache<string, string>({
+  max: 1000,
+  ttl: 24 * 60 * 60_000,
+});
+
 export async function readableSlackFile({
   currentThreadId,
   fileId,
@@ -52,7 +60,14 @@ export async function readableSlackFile({
 }) {
   const { file } = await slack.webClient.files.info({ file: fileId });
   const channelIds = fileChannels(file);
-  if (channelIds.length === 0) {
+  if (!file || channelIds.length === 0) {
+    if (
+      file &&
+      currentThreadId &&
+      canvasThreads.get(fileId) === currentThreadId
+    ) {
+      return file;
+    }
     throw new Error('This Slack resource is not associated with a channel.');
   }
 
@@ -131,7 +146,7 @@ export function assertCanPostTo({
   if (target.type === 'user') {
     if (!ctx.userId || rawId(target.id) !== rawId(ctx.userId)) {
       throw new Error(
-        'gorkie can only DM the person currently asking, not a third party on their behalf. Ask that person to message gorkie directly instead.'
+        'upload_file can only DM a file to the person currently asking, not to anyone else.'
       );
     }
     return;
@@ -148,12 +163,16 @@ export function assertCanPostTo({
   }
   if (rawId(destination) !== rawId(ctx.channelId)) {
     throw new Error(
-      'gorkie can only post into the channel this conversation is already in, not another channel. Ask someone in that channel to post there instead.'
+      'upload_file can only post in the channel this conversation is already in, not in another channel.'
     );
   }
 }
 
-const joinedChannels = new Set<string>();
+// Expires because nothing tells gorkie when it is removed from a channel.
+const joinedChannels = new LRUCache<string, true>({
+  max: 1000,
+  ttl: 10 * 60_000,
+});
 
 export async function joinChannel(channelId: string): Promise<void> {
   const id = rawId(channelId);
@@ -162,15 +181,9 @@ export async function joinChannel(channelId: string): Promise<void> {
   }
   try {
     await slack.webClient.conversations.join({ channel: id });
-    joinedChannels.add(id);
+    joinedChannels.set(id, true);
   } catch (error) {
-    // already_in_channel means the bot is already a member, the state we want,
-    // so remember it and stop re-calling join. Other failures may be transient,
-    // so do not cache and let a later call retry.
-    if (slackError(error) === 'already_in_channel') {
-      joinedChannels.add(id);
-      return;
-    }
+    // A failure may be transient, so it is not cached and a later call retries.
     logger.debug('[slack] could not join the channel', { channelId, error });
   }
 }
@@ -249,7 +262,7 @@ export async function channelLabel(
       const name =
         metadata.channelVisibility === 'workspace'
           ? // The Slack adapter already names a channel "#gorkie".
-            metadata.name && `#${metadata.name.replace(/^#/, '')}`
+            metadata.name
           : 'a private channel';
       if (name) {
         channelNames.set(id, name);

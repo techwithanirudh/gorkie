@@ -4,7 +4,6 @@ import { summarizer } from '../../agents/summarizer';
 import { slack } from '../../chat/client';
 import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
-import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import {
@@ -16,8 +15,7 @@ import {
 
 export const summarizeThreadTool = createTool({
   id: 'summarize_thread',
-  description:
-    'Summarize, or answer one question from, up to 2000 messages from one Slack thread without returning its full transcript to the caller. Defaults to the current thread. The current conversation is always readable; other threads must be in a public channel, which is joined automatically. Use read_conversation_history when exact wording or message metadata matters, and Slack code mode for exhaustive or cross-thread analysis.',
+  description: `Summarize, or answer one question from, up to ${threadReads.maxMessages} messages from one Slack thread without returning its full transcript to the caller. Defaults to the current thread. The current conversation is always readable; other threads must be in a public channel, which is joined automatically. Use read_conversation_history when exact wording or message metadata matters, and Slack code mode for exhaustive or cross-thread analysis.`,
   inputSchema: input({
     threadId: z
       .string()
@@ -49,18 +47,18 @@ export const summarizeThreadTool = createTool({
     },
   },
   execute: async ({ threadId, question, instructions }, context) => {
-    const ctx = channelContext(context?.requestContext);
+    const ctx = channelContext(context.requestContext);
     const suppliedThreadId = threadId ?? ctx.threadId;
     if (!suppliedThreadId) {
       throw new Error('No thread to summarize.');
     }
     const target = slackThreadId({ threadId: suppliedThreadId });
 
-    const channelId = chatChannelId(slack.channelIdFromThreadId(target));
+    const channelId = slack.channelIdFromThreadId(target);
     await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
     await joinChannel(channelId);
 
-    spendSlackCall(context?.requestContext);
+    spendSlackCall(context.requestContext);
     const { messages, nextCursor } = await slack.fetchMessages(target, {
       limit: threadReads.maxMessages,
       direction: 'backward',
