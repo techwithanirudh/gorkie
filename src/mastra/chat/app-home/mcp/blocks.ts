@@ -23,7 +23,6 @@ export function mcpServersBlocks(
           'None yet. Add a server to give Gorkie extra tools, just for you.'
         ),
       ],
-      trailing: [{ type: 'divider' }],
     };
   }
 
@@ -61,10 +60,5 @@ export function mcpServersBlocks(
         ],
       },
     ]),
-    overflow: (dropped) =>
-      section(
-        `_\u2026and ${dropped} more server${dropped === 1 ? '' : 's'}, hidden because the Home tab is full._`
-      ),
-    trailing: [{ type: 'divider' }],
   };
 }

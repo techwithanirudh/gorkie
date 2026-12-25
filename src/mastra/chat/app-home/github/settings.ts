@@ -13,7 +13,7 @@ import { publishHome, refreshHome } from '../view';
 import { polling } from './connect';
 import { ids } from './ids';
 import { configureView } from './views/configure';
-import { selectedPermission, viewOf } from './views/shared';
+import { viewOf } from './views/shared';
 
 export function registerSettings(): void {
   const bot = chat();
@@ -54,10 +54,9 @@ export function registerSettings(): void {
           view_id: view.id,
           view: configureView({
             permission: githubPermissionSchema.parse(
-              selectedPermission({
-                raw: event.raw,
-                renderedScope: threads ? 'dm' : 'threads',
-              })
+              view.state?.values[
+                `${ids.permission}_${threads ? 'dm' : 'threads'}`
+              ]?.[ids.permission]?.selected_option?.value
             ),
             threads,
           }),

@@ -16,7 +16,7 @@ export const connectView = ({
   close: { type: 'plain_text', text: 'Cancel' },
   blocks: [
     section(
-      `*1.* <${`https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`}|Choose which repositories Gorkie may use>. Pick "Only select repositories" to keep it narrow.`
+      `*1.* <https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new|Choose which repositories Gorkie may use>. Pick "Only select repositories" to keep it narrow.`
     ),
     section(
       `*2.* Open <${device.verificationUri}|${device.verificationUri}> and enter this code:`

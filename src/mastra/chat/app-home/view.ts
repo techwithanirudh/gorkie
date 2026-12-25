@@ -7,7 +7,7 @@ import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
 import { usage } from '../../lib/limits';
 import { logger } from '../../lib/logger';
-import type { GitHubCredential, HomeSection } from '../../types';
+import type { HomeSection } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
@@ -46,43 +46,28 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
       ],
     };
   }
-  const credentialResult: Promise<{
-    credential: GitHubCredential | undefined;
-    unreadable: boolean;
-  }> = getGitHubCredential(userId).then(
-    (credential) => ({ credential, unreadable: false }),
-    (error) => {
-      logger.error('[app-home] section failed to load', {
-        error,
+  const [instructions, mcpServers, stored, github, scheduled, usageRows] =
+    await Promise.all([
+      settled({ label: 'instructions', userId, work: getInstructions(userId) }),
+      settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
+      settled({
         label: 'github',
         userId,
-      });
-      return { credential: undefined, unreadable: true };
-    }
-  );
-
-  const [
-    instructions,
-    mcpServers,
-    { credential, unreadable },
-    github,
-    scheduled,
-    usageRows,
-  ] = await Promise.all([
-    settled({ label: 'instructions', userId, work: getInstructions(userId) }),
-    settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
-    credentialResult,
-    settled({ label: 'settings', userId, work: getGitHubSettings(userId) }),
-    settled({
-      label: 'scheduled',
-      userId,
-      work: scheduledTasksBlocks(userId),
-    }),
-    settled({ label: 'usage', userId, work: usage(userId) }),
-  ]);
+        work: getGitHubCredential(userId).then((credential) => ({
+          credential,
+        })),
+      }),
+      settled({ label: 'settings', userId, work: getGitHubSettings(userId) }),
+      settled({
+        label: 'scheduled',
+        userId,
+        work: scheduledTasksBlocks(userId),
+      }),
+      settled({ label: 'usage', userId, work: usage(userId) }),
+    ]);
   // The stored token lasts 8 hours and only githubAccessToken refreshes it, so
   // checking with it directly fails for anyone idle that long.
-  const token = credential
+  const token = stored?.credential
     ? await githubAccessToken(userId).catch((error: unknown) => {
         logger.warn('[app-home] could not refresh the GitHub token', {
           error,
@@ -109,17 +94,16 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
             ],
           })
         ),
-        { type: 'divider' },
       ],
     },
     ...(usageRows ? [usageBlocks(usageRows)] : []),
     customInstructionsBlocks(instructions),
     githubBlocks({
-      credential,
+      credential: stored?.credential,
       installations,
       permission: github?.permission ?? 'write',
       threads: github?.threads === true,
-      unreadable,
+      unreadable: stored === undefined,
     }),
     mcpServersBlocks(mcpServers ?? []),
     ...(scheduled ? [scheduled] : []),

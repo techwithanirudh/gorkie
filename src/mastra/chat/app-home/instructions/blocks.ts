@@ -48,6 +48,5 @@ export function customInstructionsBlocks(
         ],
       },
     ],
-    trailing: [{ type: 'divider' }],
   };
 }

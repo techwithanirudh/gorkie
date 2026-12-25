@@ -11,6 +11,5 @@ export function usageBlocks(
       section(usage.map(usageLine).join('\n')),
       note(limitResetNote),
     ],
-    trailing: [{ type: 'divider' }],
   };
 }

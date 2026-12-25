@@ -154,13 +154,10 @@ export function registerMCPServers(): void {
   bot.onModalSubmit(
     ids.configureModal,
     guarded(async (event) => {
-      const permission = toolPermissionSchema.safeParse(
-        event.values.permission
-      );
-      if (event.privateMetadata && permission.success) {
+      if (event.privateMetadata) {
         await setMCPServerPermission({
           name: event.privateMetadata,
-          permission: permission.data,
+          permission: toolPermissionSchema.parse(event.values.permission),
           userId: event.user.userId,
         });
       }

@@ -25,7 +25,6 @@ export async function scheduledTasksBlocks(
         header,
         note('None yet. Ask Gorkie to schedule one in any conversation.'),
       ],
-      trailing: [{ type: 'divider' }],
     };
   }
 
@@ -77,6 +76,5 @@ export async function scheduledTasksBlocks(
     }),
     overflow: (dropped) =>
       section(`_\u2026and ${dropped} more. Cancel one above to see the rest._`),
-    trailing: [{ type: 'divider' }],
   };
 }

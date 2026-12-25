@@ -145,7 +145,7 @@ async function openConnect({
 
 async function finishDeviceLogin(userId: string) {
   const pending = polling.get(userId);
-  if (pending?.device) {
+  if (pending) {
     return { action: 'update' as const, modal: pendingModal(pending.device) };
   }
   if (await getGitHubCredential(userId)) {
