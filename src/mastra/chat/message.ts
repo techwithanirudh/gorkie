@@ -24,6 +24,11 @@ export function isComment(message: Message): boolean {
   return !message.author.isMe && isCommentText(rawText(message));
 }
 
+// Slack's message ids are timestamps.
+export function newerMessage(id: string, other: string | undefined): string {
+  return other && Number(other) > Number(id) ? other : id;
+}
+
 export function neutralizeBroadcasts(text: string): string {
   return text
     .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/gi, '@\u200B$1')

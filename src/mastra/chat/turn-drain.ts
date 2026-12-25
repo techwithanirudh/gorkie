@@ -3,6 +3,7 @@ import type { Mastra } from '@mastra/core/mastra';
 import { agent as agentConfig, shutdown } from '../config';
 import { logger } from '../lib/logger';
 import { closeActivity, runContexts } from './status';
+import { dropAllWaiting } from './turn-line';
 
 async function pollWhile<T>({
   check,
@@ -61,6 +62,9 @@ export async function drainTurns({
     intervalMs: 1000,
     until: abortAt,
   });
+  await dropAllWaiting(
+    "I'm restarting before I got to your message, so please send it again in a minute."
+  );
   if (pending.length === 0) {
     return;
   }

@@ -107,6 +107,14 @@ The path of one message:
 6. **Detached turn.** `admitTurn` does not await `runTurn`. Channels holds the
    thread lock until the handler returns, so awaiting would queue `!stop`
    behind the run it should stop.
+   **One person per turn** (`chat/turn-line.ts`). A turn acts with its
+   person's permissions and connections, so only their own messages join it
+   while it runs. Anyone else's waits in line, in order, and then gets a turn
+   of its own. `tellWaiting` tells them privately. The line is what keeps the
+   wait orderly; `agents/thread-agent.ts` is what makes it safe, because it
+   also covers schedules, waits and subagent results: it lets Mastra deliver
+   into an active run only when the sender is the person that run is for
+   (`chat/state.ts` `runChannels`), and queues everything else as its own run.
 7. **History backfill** (`chat/history.ts` `withHistory`, not in DMs). It
    prepends the thread messages the bot has not seen yet: everything newer
    than `lastSeenMessage` (or the message an in-flight turn already has), at
@@ -197,7 +205,9 @@ forgotten on restart.
 
 | Where | What | Effect of a restart |
 |---|---|---|
-| `chat/handlers.ts` `runningTurns` | Turns running per thread | None once the turn is gone |
+| `chat/turn-line.ts` `turns`, `lines` | Who each thread's turn is for, and the messages waiting for theirs | A clean shutdown tells the people waiting to send it again; a crash loses the messages |
+| `chat/state.ts` `runChannels` | Who each run acts for | None once the runs are gone |
+| `chat/report-task.ts` `finished` | Subagent results held until the run's last one ends | The results are not reported |
 | `chat/state.ts` `answeredTurns`, `inFlightMessages` | Whether a turn answered, its newest message | The killed turn does not move the cursor |
 | `chat/state.ts` `cache` | A copy of `mastra_thread_state` rows | Read again from Postgres |
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
@@ -241,14 +251,14 @@ closes the plan itself through `runContexts` for that case.
 | Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
 | `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
-| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). Until then Mastra holds new messages for that run, and `heldForApproval` in `chat/handlers.ts` tells their senders. A message never answers the card |
+| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). Until then Mastra holds the requester's new messages for that run, everyone else's wait in line, and `heldForApproval` in `chat/handlers.ts` tells their senders. A message never answers the card |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
 | Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved. Nothing the model was about to write is posted, which is why the wrap-up warning below exists |
-| `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, kills sandbox jobs, closes the plan. `onAbort` charges tokens, waits for those kills, then pauses the sandbox |
+| `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, drops the messages waiting in line and tells their senders, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, kills sandbox jobs, closes the plan. `onAbort` charges tokens, waits for those kills, then pauses the sandbox |
 | Slack stop button | Plan closes | `onAgentSessionStopped`: same as `!stop`, no confirmation message |
 | Other abort | `_that turn stopped before I finished. ask again to pick it back up._` | `onAbort` posts this when the stop was not by a user |
 | Ended with no reply | `Something went wrong and I stopped before answering. Mention me again to retry.` | `turnFooter` posts it and logs `[turn-footer] turn ended without a reply`. `runTurn` throwing posts the same text and logs `[chat] turn failed` |
-| Shutdown | The abort notice above, for turns still running | `chat/turn-drain.ts` (see item 11) |
+| Shutdown | The abort notice above, for turns still running, and a private note to send it again for messages still waiting in line | `chat/turn-drain.ts` (see item 11) |
 
 **Files.** `processors/turn-footer.ts`, `agents/orchestrator.ts` (`onAbort`,
 `onError`, `formatError`, `stopWhen`), `chat/commands/stop.ts`,
@@ -740,7 +750,8 @@ key was live is unreadable after switching back.
   production (`config.ts` `shutdown.drainTimeoutMs`, 10 s in dev).
   Mastra's own `shutdown()` aborts running turns at once, so `mastra/index.ts`
   wraps it to call `drainTurns` (`chat/turn-drain.ts`) first. That waits for
-  running turns (it skips ones suspended for approval), aborts the rest 10 s before the deadline, and
+  running turns (it skips ones suspended for approval), tells everyone still
+  waiting in line to send their message again, aborts the rest 10 s before the deadline, and
   logs `[shutdown] waiting for turns to finish` and
   `[shutdown] aborting turns still running`. Mastra can spend the drain time
   twice, so the process manager's stop timeout must be more than 240 s, or
@@ -1423,7 +1434,9 @@ covers the rows marked yes.
 | `lib/memory.ts` | Finds a thread by metadata `channel_externalThreadId` | In a `.d.ts`, not documented | Yes |
 | `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
-| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
+| `agents/thread-agent.ts` | A finished run keeps its thread until its reply is posted, and Mastra hands what is sent meanwhile to that run, with its request context, unless the message has `scopes` set. Then it answers `scope-mismatch` | Documented for differing scopes, not for this use | Yes |
+| `agents/thread-agent.ts` | `ifIdle.streamOptions.runId` names the run a message starts, also from the queue; `queueMessage` and `queueSignal` never join an active run | Yes | No |
+| `chat/commands/stop.ts`, `chat/turn-drain.ts`, `chat/turn-line.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.payload.output` of background-task stream chunks, and that a task with a `resourceId` streams only to a caller that passes it | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `lib/error-handling.ts` | `modelSettings.timeout` in the step and first-chunk timeout error messages | No | Yes |
@@ -1456,6 +1469,8 @@ says what to look for.
 - [ ] Mention the bot in a channel: plan appears, answer streams, footer shows `done in ...` with thumbs.
 - [ ] DM the bot: same, with no history backfill.
 - [ ] Follow-up in a followed thread without a mention: the bot answers when addressed and stays quiet on chatter between people (`[chat] relevance check`).
+- [ ] A second person mentions the bot during a turn: they get a private note, and their own answer after the first one. The first person's own follow-up still steers their turn.
+- [ ] Two research subagents launched at once: one answer when both are done.
 - [ ] A message starting with `##` is ignored.
 - [ ] `!stop` during a long tool call: `_stopped the current turn..._`, plan closes, status clears, no "stopped before I finished" notice.
 - [ ] Slack's own stop button on a running turn: plan closes, the run stops.

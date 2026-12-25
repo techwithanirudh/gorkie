@@ -8,6 +8,7 @@ import { getMastra } from '../instance';
 import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';
+import { dropWaiting } from '../turn-line';
 
 export async function wasStoppedByUser({
   since,
@@ -40,9 +41,14 @@ async function cancelBackgroundTasks(
 async function stopThread(threadId: string): Promise<{
   aborted: boolean;
   cancelled: number;
+  dropped: number;
   failed: number;
   killed: number;
 }> {
+  const dropped = await dropWaiting({
+    threadId,
+    text: 'This thread was stopped before I got to your message. Send it again if you still want an answer.',
+  });
   const threadMemory = await memoryThread(threadId);
   let aborted = false;
   let cancels: PromiseSettledResult<unknown>[] = [];
@@ -56,8 +62,6 @@ async function stopThread(threadId: string): Promise<{
         return [];
       }
     );
-    // Also between turns: the open untilIdle stream starts a follow-up turn when a
-    // task ends, even a cancelled one, unless it is closed too.
     aborted = getMastra().getAgentById(agentConfig.id).abortThreadStream({
       threadId: threadMemory.id,
       resourceId: threadMemory.resourceId,
@@ -92,6 +96,7 @@ async function stopThread(threadId: string): Promise<{
   return {
     aborted,
     cancelled: stopped(cancels),
+    dropped,
     failed: failures.length,
     killed: stopped(kills),
   };
@@ -114,13 +119,16 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const { aborted, cancelled, failed, killed } = await stopThread(thread.id);
+  const { aborted, cancelled, dropped, failed, killed } = await stopThread(
+    thread.id
+  );
   const what = [
     aborted ? 'the current turn' : '',
     killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',
     cancelled > 0
       ? `${cancelled} background task${cancelled === 1 ? '' : 's'}`
       : '',
+    dropped > 0 ? `${dropped} waiting message${dropped === 1 ? '' : 's'}` : '',
   ].filter(Boolean);
   const outcome = [
     what.length > 0 ? `stopped ${what.join(', ')}.` : '',

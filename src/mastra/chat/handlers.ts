@@ -15,7 +15,7 @@ import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat, getMastra } from './instance';
-import { neutralizeBroadcasts } from './message';
+import { neutralizeBroadcasts, newerMessage } from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -30,6 +30,7 @@ import {
   turnKey,
 } from './state';
 import { liveStatus } from './status';
+import { activePerson, endTurn, hasTurn, takeTurn } from './turn-line';
 
 type DefaultHandler = (thread: Thread, message: Message) => Promise<void>;
 
@@ -37,11 +38,9 @@ function isFromBot(message: Message): boolean {
   return message.author.isBot === true || message.author.userId === 'USLACKBOT';
 }
 
-const runningTurns = new Map<string, number>();
-
 function restoreLiveStatus(thread: Thread): void {
   const text = liveStatus.get(thread.id);
-  if (text && runningTurns.has(thread.id)) {
+  if (text && hasTurn(thread.id)) {
     thread.startTyping(text).catch((error: unknown) => {
       logger.debug('[chat] could not restore the status', { error });
     });
@@ -51,16 +50,18 @@ function restoreLiveStatus(thread: Thread): void {
 async function runTurn({
   defaultHandler,
   message,
-  queued,
   skipped,
   thread,
 }: {
   defaultHandler: DefaultHandler;
   message: Message;
-  queued: boolean;
   skipped: readonly Message[];
   thread: Thread;
 }): Promise<void> {
+  const place = await takeTurn({ message, skipped, thread });
+  if (place === 'dropped') {
+    return;
+  }
   logger.info('[chat] turn started', {
     threadId: thread.id,
     author: message.author.userName,
@@ -80,9 +81,7 @@ async function runTurn({
 
   // Channels spends seconds on memory and setup before it sets a status itself.
   // A message that joins a running turn would replace that turn's live status.
-  const running = runningTurns.get(thread.id) ?? 0;
-  runningTurns.set(thread.id, running + 1);
-  if (running === 0 && !queued) {
+  if (place === 'started') {
     thread.startTyping('is thinking…').catch((error: unknown) => {
       logger.debug('[chat] could not set the first status', { error });
     });
@@ -97,17 +96,14 @@ async function runTurn({
       skipped,
       thread,
     });
-    inFlightMessages.set(thread.id, message.id);
+    newest = newerMessage(newest, inFlightMessages.get(thread.id));
+    inFlightMessages.set(thread.id, newest);
     await defaultHandler(thread, delivered);
   } finally {
     answered = answeredTurns.get(key) === true;
     answeredTurns.delete(key);
-    newest = inFlightMessages.get(thread.id) ?? newest;
-    const left = (runningTurns.get(thread.id) ?? 1) - 1;
-    if (left > 0) {
-      runningTurns.set(thread.id, left);
-    } else {
-      runningTurns.delete(thread.id);
+    newest = newerMessage(newest, inFlightMessages.get(thread.id));
+    if (endTurn(thread.id)) {
       inFlightMessages.delete(thread.id);
     }
   }
@@ -115,7 +111,12 @@ async function runTurn({
   // run keeps the cursor and the next turn sees the same backfill again. A
   // message sent mid-turn reaches the running run, so the cursor moves past it.
   if (answered && !thread.isDM) {
-    await setThreadState({ thread, patch: { lastSeenMessage: newest } });
+    // Someone who waited can be older than what the turn before them has seen.
+    const seen = (await threadState(thread))?.lastSeenMessage;
+    await setThreadState({
+      thread,
+      patch: { lastSeenMessage: newerMessage(newest, seen) },
+    });
   }
 }
 
@@ -217,8 +218,9 @@ async function rootMentionsBot({
   return following;
 }
 
-// Mastra holds messages while a run waits on an approval card, and hands them to
-// that run once the card is answered. A reply never answers the card itself.
+// While a run waits on an approval card, Mastra holds what its requester sends
+// and hands it over once the card is answered, and turn-line.ts holds everyone
+// else's. A reply never answers the card itself.
 async function heldForApproval({
   message,
   thread,
@@ -276,6 +278,27 @@ async function heldForApproval({
   }
 }
 
+async function tellWaiting({
+  message,
+  thread,
+}: {
+  message: Message;
+  thread: Thread;
+}): Promise<void> {
+  if (await heldForApproval({ message, thread })) {
+    return;
+  }
+  const active = activePerson(thread.id);
+  if (active && active !== message.author.userId) {
+    await notify({
+      messageId: message.id,
+      text: `I'm working on something for <@${active}> right now. I'll get to this when that's done.`,
+      thread,
+      user: message.author,
+    });
+  }
+}
+
 // The admission chain every message path shares: a ban refuses, someone not
 // opted in is offered it, a command or the usage limit consumes the message.
 async function admitTurn({
@@ -327,11 +350,11 @@ async function admitTurn({
   if (shouldStart && !(await shouldStart())) {
     return;
   }
-  const queued = await heldForApproval({ message, thread });
+  await tellWaiting({ message, thread });
   // Channels awaits the whole run in defaultHandler, and batching holds the thread
   // lock until this handler returns. Waiting would queue !stop behind the very run
   // it should stop.
-  runTurn({ defaultHandler, message, queued, skipped, thread })
+  runTurn({ defaultHandler, message, skipped, thread })
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: thread.id });
       return thread.post(stoppedBeforeAnswering);

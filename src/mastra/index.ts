@@ -39,7 +39,8 @@ export const mastra = new Mastra({
     globalConcurrency: backgroundTaskConfig.globalConcurrency,
     perAgentConcurrency: backgroundTaskConfig.perAgentConcurrency,
     defaultTimeoutMs: backgroundTaskConfig.timeoutMs,
-    untilIdleMaxIdleMs: backgroundTaskConfig.untilIdleMaxIdleMs,
+    // report-task.ts does it, as the person who launched the task.
+    notifyAgentOnFinish: false,
     cleanup: { cleanupIntervalMs: backgroundTaskConfig.cleanupIntervalMs },
   },
   schedules: { prepare: prepareScheduledFire },
