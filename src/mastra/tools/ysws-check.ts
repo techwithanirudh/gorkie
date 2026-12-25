@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { researchAgent } from '../agents/research';
 import { yswsCheck as config } from '../config';
 import { logger } from '../lib/logger';
+import { shareSlackBudget } from '../lib/slack-budget';
 import { yswsCheckPrompt } from '../prompts/agents/research';
 import { input, output } from '../types/tools/index';
 
@@ -39,6 +40,7 @@ export const yswsCheckTool = createTool({
     // this the checker's timeout would drop the parent turn's answer.
     const checkerContext = new RequestContext(requestContext.entries());
     checkerContext.delete(CHAT_CHANNEL_RENDER_CONTEXT_KEY);
+    shareSlackBudget({ from: requestContext, to: checkerContext });
     const started = Date.now();
     const timeout = AbortSignal.timeout(config.timeoutMs);
     try {
