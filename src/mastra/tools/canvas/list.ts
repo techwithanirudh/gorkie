@@ -46,7 +46,7 @@ export const listCanvasesTool = createTool({
       .describe(
         'Channel id (slack:C...) to use instead of the current channel. Only valid with channel scope.'
       ),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
     page: z.coerce.number().int().min(1).default(1),
   }).refine(({ scope, channelId }) => !(scope === 'workspace' && channelId), {
     message: 'channelId cannot be used with workspace scope.',

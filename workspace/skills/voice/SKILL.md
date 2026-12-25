@@ -12,6 +12,7 @@ Use this skill for speech-to-text and text-to-speech tasks in the sandbox. Keep 
 Use `gtts` to turn text into an MP3.
 
 ```bash
+mkdir -p /home/user/downloads
 python3 - <<'PY'
 from gtts import gTTS
 

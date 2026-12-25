@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
 import { LRUCache } from 'lru-cache';
+import pLimit from 'p-limit';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
@@ -52,6 +53,9 @@ export const canvasThreads = new LRUCache<string, string>({
   ttl: 24 * 60 * 60_000,
 });
 
+// Every thread shares one Slack client, and a rate limit pauses all of it.
+const lookups = pLimit(4);
+
 // One answer per file, in order. Each channel is looked up once, however many
 // of the files are shared in it.
 export async function fileAccess({
@@ -63,24 +67,29 @@ export async function fileAccess({
 }): Promise<('readable' | 'private' | 'unshared' | 'unchecked')[]> {
   const channels = new Map(
     await Promise.all(
-      [...new Set(files.flatMap(fileChannels))].map(async (channelId) => {
-        try {
-          await assertReadableChannel({ channelId, currentThreadId });
-          return [channelId, 'readable'] as const;
-        } catch (error) {
-          if (
-            (error instanceof Error && error.message === notReadable) ||
-            slackError(error) === 'channel_not_found'
-          ) {
-            return [channelId, 'private'] as const;
+      [...new Set(files.flatMap(fileChannels))].map((channelId) =>
+        lookups(async () => {
+          try {
+            await assertReadableChannel({ channelId, currentThreadId });
+            return [channelId, 'readable'] as const;
+          } catch (error) {
+            if (
+              (error instanceof Error && error.message === notReadable) ||
+              slackError(error) === 'channel_not_found'
+            ) {
+              return [channelId, 'private'] as const;
+            }
+            logger.warn(
+              '[slack] could not check whether a channel is readable',
+              {
+                channelId,
+                error,
+              }
+            );
+            return [channelId, 'unchecked'] as const;
           }
-          logger.warn('[slack] could not check whether a channel is readable', {
-            channelId,
-            error,
-          });
-          return [channelId, 'unchecked'] as const;
-        }
-      })
+        })
+      )
     )
   );
   return files.map((file) => {

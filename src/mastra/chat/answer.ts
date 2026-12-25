@@ -9,6 +9,7 @@ export const followUpActionPrefix = 'follow_up:';
 
 // A backtick after the opening run makes the line inline code, not a fence.
 const codeFence = /^\s*`{3,}[^`]*$/;
+const closingFence = /^\s*```[ \t]*(?:\n|$)/;
 
 // Strings reach Slack through props and through $state, so every string in a
 // patch is neutralized, whatever path it lands on.
@@ -88,6 +89,15 @@ export function answerStream({ thread }: { thread: Thread }) {
   };
   const write = (text: string) => {
     if (!text) {
+      return;
+    }
+    // endSegment already closed this block, so its own closing line would open
+    // an empty one.
+    const closed =
+      openFence && !segment ? closingFence.exec(text)?.[0] : undefined;
+    if (closed) {
+      openFence = undefined;
+      write(text.slice(closed.length));
       return;
     }
     // Slack refuses a message that is only an empty code block (`no_text`),

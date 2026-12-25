@@ -14,7 +14,6 @@ API is unauthenticated and accepts either `mode=67` or `mode=55`.
 
 Require:
 
-- API base URL, such as `https://67ify.vercel.app`.
 - Local input image path.
 - Local output GIF path.
 
@@ -33,16 +32,6 @@ Optional:
 
 ```bash
 curl --silent --show-error --fail \
-  --request POST '<api-base-url>/api/convert' \
-  --form 'image=@<input-image>' \
-  --form 'mode=<67|55>' \
-  --output <output.gif>
-```
-
-Example:
-
-```bash
-curl --silent --show-error --fail \
   --request POST 'https://67ify.vercel.app/api/convert' \
   --form 'image=@./input.png' \
   --form 'mode=67' \
@@ -50,11 +39,6 @@ curl --silent --show-error --fail \
 ```
 
 ## API Contract
-
-Multipart fields:
-
-- `image`: uploaded image file.
-- `mode`: `67` or `55`.
 
 Successful response:
 

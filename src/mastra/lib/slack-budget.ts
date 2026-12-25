@@ -65,3 +65,10 @@ export function spendUpload(requestContext?: RequestContext): void {
   }
   spent.uploads += 1;
 }
+
+// For a message Slack refused, which nobody saw.
+export function refundUpload(requestContext?: RequestContext): void {
+  if (requestContext) {
+    budget(requestContext).uploads -= 1;
+  }
+}

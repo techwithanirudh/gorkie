@@ -21,9 +21,11 @@ behind tool search, so search for them before saying they are unavailable.
 - **A channel:** call `list_threads` for recent threads (it returns each root
   message, reply count and last reply time), then `summarize_thread` on the few
   that carry the discussion. For "since Monday" or "this week", filter by
-  `lastReplyAt` and say what window you used. Its pages go by when a thread
-  started, so a `note` that older threads are not listed also covers old
-  threads with new replies.
+  `lastReplyAt` and say what window you used. `list_threads` leaves out messages
+  with no replies and pages by when a thread started, so for a time window also
+  read the channel with `read_conversation_history` (pass `channelId`) and run
+  one `search_slack` for `in:#channel after:<date>` to catch new replies in older
+  threads.
 - **Many threads or a whole channel's history:** use Slack code mode rather than
   dozens of separate calls.
 - Other channels must be public. You cannot read a private channel or a DM you
@@ -42,7 +44,7 @@ behind tool search, so search for them before saying they are unavailable.
 
 - **In the thread:** the normal reply. This is the default.
 - **Somewhere else:** `post_message`, only when asked. Another channel or
-  person gets a private preview the requester has to confirm.
+  person waits until the requester approves a card in this thread.
 - **Something that should stay put:** a canvas. `create_canvas` with
   `mode: channel` makes the channel's Canvas tab (fails if one exists; then use
   `edit_canvas` on it).
