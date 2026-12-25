@@ -255,6 +255,13 @@ async function readableResults({
       if (slackError(error) === 'channel_not_found') {
         return;
       }
+      const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+      if (wait !== undefined) {
+        throw new Error(
+          `The search ran, but Slack rate limited the check that its channels are public, so the results were held back. Run the same query again after ${wait} seconds, or answer from what you already have and say which points you could not cross-check in Slack.`,
+          { cause: error }
+        );
+      }
       throw searchFailure(error);
     }
   };

@@ -8,6 +8,7 @@ import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
 import { parseSlackId, rawId } from '../../lib/ids';
 import { assertWithinLimit, limitRefusal } from '../../lib/limits';
+import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
 import { type Target, targetSchema } from '../../types/target';
@@ -196,7 +197,13 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
       scheduled: isScheduledPostHere({ ctx, target }),
       threadTs: destination.threadTs,
     }).catch(async (error: unknown) => {
-      await refundUsage({ kind: 'send', userId: requesterId });
+      try {
+        await refundUsage({ kind: 'send', userId: requesterId });
+      } catch (refundError) {
+        logger.error('[post_message] could not refund the send', {
+          error: refundError,
+        });
+      }
       throw error;
     });
     return { status: 'sent' as const, destination: destination.label, link };

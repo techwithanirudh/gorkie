@@ -87,7 +87,7 @@ export const callSlackApiTool = createTool({
 - emoji.list: include_categories.
 Any other method or param is refused, and never pass a token. Channel params must be the current conversation or a public channel; slack: ids are accepted and converted. For loops, joins, or counting across several calls, use Slack code mode instead.
 
-A response too large to return whole is written in full to a file in the thread sandbox, and only a capped preview comes back. Read the file with read_file when the preview is truncated. If truncated is true and no path came back, the sandbox was unavailable, so narrow the request and call again.`,
+A response too large to return whole is written in full to a file in the thread sandbox, and only a capped preview comes back. When the preview is truncated, read the file with read_file, or report its path if you have no read_file. If truncated is true and no path came back, the sandbox was unavailable, so narrow the request and call again.`,
   inputSchema: z.strictObject({
     description: workDescriptionSchema,
     method: z.string().min(1).describe('Slack API method, e.g. "pins.list".'),
@@ -134,7 +134,12 @@ A response too large to return whole is written in full to a file in the thread 
 
     // apiCall throws on ok: false, so a returned body is always a success.
     const response = await slack.webClient.apiCall(method, args);
-    const body = JSON.stringify(redactSecrets(response), null, 2);
+    // emoji.list keys are emoji names, so :token: would lose its image.
+    const body = JSON.stringify(
+      method === 'emoji.list' ? response : redactSecrets(response),
+      null,
+      2
+    );
     const truncated = body.length > 16_384;
     let path: string | undefined;
     if (truncated) {
