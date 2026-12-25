@@ -78,6 +78,13 @@ const textChecks = [
     match: /\(modelSettings\.timeout\.totalMs\)/,
     dependent: 'src/mastra/agents/orchestrator.ts (formatError)',
   },
+  {
+    name: 'model timeout errors name modelSettings.timeout',
+    pkg: '@mastra/core',
+    match:
+      /\(modelSettings\.timeout\.firstChunkMs\).*\(modelSettings\.timeout\.stepMs\)/,
+    dependent: 'src/mastra/lib/error-handling.ts',
+  },
 ].map((check, index) =>
   selfTest && index === 0
     ? { ...check, match: new RegExp(`${check.match.source} gorkie-self-test`) }

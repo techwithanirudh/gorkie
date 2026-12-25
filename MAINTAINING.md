@@ -393,9 +393,9 @@ Rules that hold the ladder together:
 
 Retries (`lib/error-handling.ts`): `modelErrors` runs first and logs every
 provider failure. Then `StreamErrorRetryProcessor` retries unknown errors
-twice after 3 s, never retries "unknown model", "insufficient credits" or any
-HTTP 400 (those fall through to the next model), backs off on connection resets,
-and waits 3 s on upstream rate limits.
+twice after 3 s, never retries "unknown model", "insufficient credits", a model
+timeout (`agent.modelTimeout`) or any HTTP 400 (those fall through to the next
+model), backs off on connection resets, and waits 3 s on upstream rate limits.
 
 Stock Mastra advances to the next model only when the model call throws. An
 error delivered inside the stream returns normally, so the patch's fallback
@@ -811,7 +811,7 @@ hand.
 - the patch markers in `dist/run-registry-Bx06ZIN_.js`;
 - strings gorkie parses from upstream: the `(PID: ...)` text of a background
   command, `channel_externalThreadId`, the `tool_approve:` and `tool_deny:`
-  button ids, the `timeout.totalMs` error text;
+  button ids, the `modelSettings.timeout` error texts;
 - that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
 - that the Slack adapter's `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` matches
   `config.ts`;
@@ -1402,6 +1402,7 @@ covers the rows marked yes.
 | `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
+| `lib/error-handling.ts` | `modelSettings.timeout` in the step and first-chunk timeout error messages | No | Yes |
 | `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
 | `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
