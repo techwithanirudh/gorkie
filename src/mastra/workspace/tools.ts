@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Processor } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import { createWorkspaceTools } from '@mastra/core/workspace';
-import { sandbox as config } from '../config';
+import { sandbox as config, temporaryDeploy } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import {
@@ -21,6 +21,11 @@ const pidPattern = /PID: ([^)]+)\)/;
 const tailPipePattern = /[^|]\|\s*tail(?:\s[^|;&]*)?$/;
 
 const unresponsive = `The sandbox is not responding: starting a command took over ${config.spawnTimeoutMs / 1000} seconds, when it normally takes 2. Retrying will not help. Call kill_sandbox to replace it with an empty one, then tell the user and redo any setup you still need. Every file in it is lost, so work not already pushed or uploaded is gone.`;
+
+const unwatched =
+  'Nothing tells you when it ends. If the person is waiting for the outcome, call wait before this turn ends and check it when you wake, or it is never reported.';
+
+const temporarySite = `The *.workers.dev link from this deploy is temporary: it stops working at most ${temporaryDeploy.lifetimeMinutes} minutes from now, sooner if the account was reused. Whenever you share it, say when it stops working and give the claim link: opening that and signing in to Cloudflare before then keeps the site for good. You cannot make it permanent yourself, but you can send the files with upload_file or deploy again later under a new link. Wrangler prints the claim link and the time left ("Claim within"): if they are not above, run the deploy again without filtering its output.`;
 
 // Mastra can background a command but never does so by itself, so a hung
 // foreground command would block the turn until its timeout. Every command is
@@ -105,7 +110,7 @@ function runWithAutoBackground({
       timeoutMs: timeout * 1000,
     });
     if (parsed.background) {
-      return started;
+      return `${started}\n${unwatched}`;
     }
     const finished = await Promise.race([
       handle.wait({ abortSignal: context.abortSignal }).then(
@@ -118,10 +123,18 @@ function runWithAutoBackground({
       throw new Error('The command was stopped.');
     }
     if (finished) {
-      return await readOutput({ pid, tail: parsed.tail ?? 200 }, context);
+      const output = await readOutput(
+        { pid, tail: parsed.tail ?? 200 },
+        context
+      );
+      return typeof output === 'string' &&
+        (/\bwrangler\b.*\sdeploy\b.*\s--temporary\b/.test(command ?? '') ||
+          output.includes('/claim-preview?'))
+        ? `${output}\n\n${temporarySite}`
+        : output;
     }
     const soFar = await readOutput({ pid, tail: 30 }, context);
-    return `Still running after ${config.autoBackgroundMs / 60_000} minutes, so it moved to the background (PID: ${pid}). Check it with get_process_output or stop it with kill_process. Output so far:\n${soFar}`;
+    return `Still running after ${config.autoBackgroundMs / 60_000} minutes, so it moved to the background (PID: ${pid}). Check it with get_process_output or stop it with kill_process. ${unwatched} Output so far:\n${soFar}`;
   };
 }
 

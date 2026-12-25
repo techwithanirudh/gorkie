@@ -58,6 +58,7 @@ export const waitTool = createTool({
       agentId: agentConfig.id,
       runAt: Date.now() + seconds * 1000,
       prompt: `Your ${seconds}s wait is over (waiting for: ${reason}). Continue and respond in this same Slack conversation with the result.`,
+      name: reason,
       threadId,
       resourceId: memoryResourceId,
       signalType: 'notification',

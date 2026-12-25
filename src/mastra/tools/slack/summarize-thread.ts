@@ -10,6 +10,7 @@ import {
   assertReadableChannel,
   channelLabel,
   joinChannel,
+  slackDate,
   slackThreadId,
 } from './utils';
 
@@ -80,11 +81,17 @@ export const summarizeThreadTool = createTool({
         .join(' ');
       return `${index + 1}. [${message.metadata.dateSent.toISOString()}] ${author} (${message.author.userId}): ${message.text}${attachments ? ` ${attachments}` : ''}`;
     });
-    const fullTranscript = lines.join('\n');
-    const transcript = fullTranscript.slice(-threadReads.maxTranscriptChars);
+    let size = 0;
+    const fitting = [...lines].reverse().findIndex((line) => {
+      size += line.length + 1;
+      return size > threadReads.maxTranscriptChars;
+    });
+    const read = fitting < 0 ? lines : lines.slice(-fitting);
+    const transcript = read.join('\n');
+    const oldest = messages.at(-read.length);
     const note =
-      nextCursor || transcript.length < fullTranscript.length
-        ? 'This thread was too long to read whole, so only its newest messages were used.'
+      oldest && (nextCursor || read.length < lines.length)
+        ? `This thread was too long to read whole. Only its newest ${read.length} messages were used, back to ${slackDate(oldest.id)}, so tell the person that. Older ones: read_conversation_history with this thread and cursor ${oldest.id}.`
         : undefined;
 
     const focus = instructions
@@ -103,7 +110,7 @@ export const summarizeThreadTool = createTool({
         );
 
     return {
-      messageCount: messages.length,
+      messageCount: read.length,
       summary: text,
       note,
     };

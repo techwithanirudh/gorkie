@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Mastra } from '@mastra/core/mastra';
 import { agent as agentConfig, shutdown } from '../config';
 import { logger } from '../lib/logger';
+import { tellLostTasks, unfinishedTasks } from './lost-tasks';
 import { closeActivity, runContexts } from './status';
 import { dropAllWaiting } from './turn-line';
 
@@ -71,6 +72,15 @@ export async function drainTurns({
 
   logger.warn('[shutdown] aborting turns still running', {
     threads: pending.map(({ threadId }) => threadId),
+  });
+  // An aborted turn posts its own notice. A subagent whose turn has ended does
+  // not, and aborting it reads as a finished task.
+  const aborted = new Set(pending.map(({ threadId }) => threadId));
+  await tellLostTasks({
+    mastra,
+    tasks: (await unfinishedTasks(mastra)).filter(
+      ({ threadId }) => !(threadId && aborted.has(threadId))
+    ),
   });
   for (const run of pending) {
     orchestrator.abortThreadStream({

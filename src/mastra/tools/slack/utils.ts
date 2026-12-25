@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
 import { LRUCache } from 'lru-cache';
+import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
@@ -229,6 +230,23 @@ export function slackThreadId({
   return channel && root
     ? slack.encodeThreadId({ channel, threadTs: root })
     : threadId;
+}
+
+const threadRootSchema = z.looseObject({
+  reply_count: z.number().default(0),
+  latest_reply: z.string().optional(),
+});
+
+// Slack puts these on a thread's root message, never on its replies.
+export function threadReplies(message: Message) {
+  const { reply_count: count, latest_reply: latest } = threadRootSchema.parse(
+    message.raw
+  );
+  return { count, latestAt: latest && slackDate(latest) };
+}
+
+export function slackDate(ts: string): string {
+  return new Date(Number(ts) * 1000).toISOString();
 }
 
 export function formatMessage(message: Message) {

@@ -10,12 +10,9 @@ import {
   channelLabel,
   formatMessage,
   joinChannel,
+  slackDate,
+  threadReplies,
 } from './utils';
-
-const threadRootSchema = z.looseObject({
-  reply_count: z.number().optional(),
-  latest_reply: z.string().optional(),
-});
 
 export const listThreadsTool = createTool({
   id: 'list_threads',
@@ -42,6 +39,7 @@ export const listThreadsTool = createTool({
       })
     ),
     nextCursor: z.string().optional(),
+    note: z.string().optional(),
   }),
   transform: {
     display: {
@@ -73,16 +71,13 @@ export const listThreadsTool = createTool({
     });
     const threads = page.messages
       .flatMap((message) => {
-        const { reply_count: replyCount = 0, latest_reply: latestReply } =
-          threadRootSchema.parse(message.raw);
-        return replyCount > 0
+        const { count, latestAt } = threadReplies(message);
+        return count > 0
           ? [
               {
                 id: message.threadId,
-                replyCount,
-                lastReplyAt:
-                  latestReply &&
-                  new Date(Number(latestReply) * 1000).toISOString(),
+                replyCount: count,
+                lastReplyAt: latestAt,
                 rootMessage: formatMessage(message),
               },
             ]
@@ -90,11 +85,15 @@ export const listThreadsTool = createTool({
       })
       .reverse();
     const shown = threads.slice(0, limit);
+    const nextCursor =
+      threads.length > limit ? shown.at(-1)?.rootMessage.id : page.nextCursor;
     return {
       channelId: chId,
       threads: shown,
-      nextCursor:
-        threads.length > limit ? shown.at(-1)?.rootMessage.id : page.nextCursor,
+      nextCursor,
+      note: nextCursor
+        ? `Threads started before ${slackDate(nextCursor)} are not listed here, even ones with newer replies. Pass nextCursor to list them.`
+        : undefined,
     };
   },
 });

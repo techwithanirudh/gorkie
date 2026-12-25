@@ -12,6 +12,7 @@ import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
 import { setChat, setMastra } from './chat/instance';
+import { tellCrashedTasks } from './chat/lost-tasks';
 import { drainTurns } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
@@ -20,7 +21,13 @@ import { logger } from './lib/logger';
 import { selfCheck } from './lib/self-check';
 import { LangfuseFeedbackExporter } from './observability/langfuse-feedback';
 import { slackIdentity } from './observability/slack-identity';
-import { prepareScheduledFire } from './schedule-hooks';
+import {
+  prepareScheduledFire,
+  tellFailedFire,
+  tellParkedFire,
+} from './schedule-hooks';
+
+const startedAt = new Date();
 
 process.on('unhandledRejection', (err: unknown) => {
   logger.error('[process] unhandled rejection', { err });
@@ -43,7 +50,11 @@ export const mastra = new Mastra({
     notifyAgentOnFinish: false,
     cleanup: { cleanupIntervalMs: backgroundTaskConfig.cleanupIntervalMs },
   },
-  schedules: { prepare: prepareScheduledFire },
+  schedules: {
+    prepare: prepareScheduledFire,
+    onFinish: tellParkedFire,
+    onError: tellFailedFire,
+  },
   // Polls every 10s, so a schedule still fires if the wake sent when it was
   // created or changed is missed.
   scheduler: { enabled: true },
@@ -122,6 +133,7 @@ try {
   await selfCheck();
   registerEvents();
   await buildAllowlist();
+  await tellCrashedTasks({ mastra, startedAt });
   logger.info('[agent] online');
 } catch (err) {
   logger.error('[agent] initialization failed', { err });

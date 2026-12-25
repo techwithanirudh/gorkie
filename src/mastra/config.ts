@@ -16,6 +16,12 @@ export const sandbox = {
   workdir: '/home/user',
 };
 
+// Cloudflare deletes an account made by `wrangler deploy --temporary` after this
+// long unless someone claims it.
+export const temporaryDeploy = {
+  lifetimeMinutes: 60,
+};
+
 export const upload = {
   maxBytes: 1_000_000_000,
   maxFiles: 10,
