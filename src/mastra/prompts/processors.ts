@@ -4,6 +4,9 @@ export const nearLimitPrompt =
 export const runLimitPrompt =
   'This run has reached its limit. Stop working and write your final report now, as text for the agent that delegated to you, not for the user, from what you already have: what you found, how sure you are, and what is left undone. Do not call any more tools.';
 
+export const cutOffPrompt = (text: string) =>
+  `This subagent was cut off before it finished, so there is no report. Tell the user that part is not done; do not present it as finished. ${text.trim() ? `What it had written so far:\n${text}` : 'It had written nothing.'}`;
+
 export const turnNearLimitPrompt =
   'This turn is about to hit its time limit, and if it does, nothing more gets posted. Stop starting new work: no new commands, scans, delegations or repo changes. Finish the step you are on, then write your final answer as text from what you already have: what is done, any PR, branch or file links, and what is left undone.';
 

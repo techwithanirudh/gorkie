@@ -12,6 +12,7 @@ import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
 import { setChat, setMastra } from './chat/instance';
+import { tellCrashedTasks } from './chat/lost-tasks';
 import { drainTurns } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
@@ -25,6 +26,8 @@ import {
   tellFailedFire,
   tellParkedFire,
 } from './schedule-hooks';
+
+const startedAt = new Date();
 
 process.on('unhandledRejection', (err: unknown) => {
   logger.error('[process] unhandled rejection', { err });
@@ -129,6 +132,7 @@ try {
   await selfCheck();
   registerEvents();
   await buildAllowlist();
+  await tellCrashedTasks({ mastra, startedAt });
   logger.info('[agent] online');
 } catch (err) {
   logger.error('[agent] initialization failed', { err });

@@ -44,7 +44,11 @@ import { yswsVerify } from '../processors/ysws-verify';
 import { instructions } from '../prompts';
 import { contextPrompt } from '../prompts/context';
 import { githubPrompt } from '../prompts/github';
-import { turnLimitPrompt, turnNearLimitPrompt } from '../prompts/processors';
+import {
+  cutOffPrompt,
+  turnLimitPrompt,
+  turnNearLimitPrompt,
+} from '../prompts/processors';
 import { agentModel, summarizer as summarizerModel } from '../providers';
 import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
@@ -109,6 +113,12 @@ const orchestrator = new Agent({
     delegation: {
       messageFilter: ({ messages }) =>
         messages.filter(({ role }) => role === 'user').slice(-1),
+      // Mastra reports a subagent that hit its timeout or step limit as
+      // completed, with whatever text it had.
+      onDelegationComplete: ({ result: { finishReason, text }, success }) =>
+        success && (finishReason !== 'stop' || !text.trim())
+          ? { resultText: cutOffPrompt(text) }
+          : undefined,
     },
     maxSteps: config.maxSteps,
     stopWhen: [toolCall('skip'), toolCall('wait')],
