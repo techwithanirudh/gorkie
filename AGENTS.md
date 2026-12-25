@@ -7,7 +7,7 @@ plus Langfuse).
 
 ## CRITICAL: Load the `mastra` skill first
 
-Load the `mastra` skill BEFORE any Mastra work, and read the embedded docs/source in `node_modules/@mastra/*` rather than guessing. Mastra APIs change between versions; cached knowledge is usually wrong.
+Load the `mastra` skill BEFORE any Mastra work, and read the embedded docs/source in `node_modules/@mastra/*` (and `node_modules/ai/docs` for the AI SDK) rather than guessing. Mastra APIs change between versions; cached knowledge is usually wrong.
 
 ## Setup: use the `wizard` skill
 
@@ -41,30 +41,24 @@ is what is finished, and it is where the reasoning lives.
 One Mastra `Agent` (`orchestrator`) serves Slack through Mastra's built-in
 `channels`, delegating to `research` and `explore` for scoped subagent work.
 Channels owns Socket Mode, streaming, live tool widgets, typing
-status, thread-history backfill, and `MastraStateAdapter`.
+status, and `MastraStateAdapter`. Thread-history backfill is gorkie's own:
+`withHistory` in `src/mastra/chat/history.ts` prepends messages the thread has not seen.
+Channels' backfill is off (`threadContext.maxMessages: 0`), because it only
+runs on the first mention and turning it on would send history twice.
 
 The agent brain runs on the host. Code execution runs in a per-thread **E2B** sandbox (isolated cloud Linux VM). Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
 
 Storage is **Postgres** for agent memory and channel state. Long-term memory uses
 thread-scoped **Observational Memory**.
-Observability traces go to **Langfuse** (`@mastra/langfuse`), configured in
-`src/mastra/index.ts`. In development they are also written to a local DuckDB
-file (`observability.duckdb`, anchored to `env.PROJECT_ROOT` rather than cwd,
-wired via `MastraStorageExporter` on a `MastraCompositeStore` domain override).
-DuckDB is single-writer, so a running `mastra dev`/`mastra start` holds the
-lock; query it read-only while the server is stopped.
-
-`slackIdentity` (`src/mastra/observability/slack-identity.ts`) stamps the Slack
-identity onto the root span, so `sessionId` is the Slack thread and every turn
-of a conversation collapses into one Langfuse session. `LangfuseFeedbackExporter`
-forwards feedback as Langfuse scores, which `@mastra/langfuse` does not do
-itself because it implements no `onFeedbackEvent` handler.
+Traces go to **Langfuse**, and in development also to `observability.duckdb`,
+which can only be queried read-only while the server is stopped. To find or
+read a turn's trace, see section 7 of `MAINTAINING.md`.
 
 ## Boundaries
 
 - Never run user/agent code on the host. E2B sandbox only; nothing else touches our OS.
 - Never put secrets (model keys, Slack tokens, DB creds) into the sandbox.
-- Never hand-roll what channels already does (streaming, history fetch, multi-user prefixes). Control it through `handlers`, `threadContext`, and subscription state.
+- Never hand-roll what channels already does (streaming, multi-user prefixes). Control it through `handlers`, `threadContext`, and subscription state.
 - Never read `process.env` outside `src/env.ts`.
 - Ask first: dependency changes, schema-shape changes, destructive git operations.
 - Every model in `src/mastra/providers.ts` must hold at least 1M input tokens. The orchestrator, `research` and `explore` share one fallback ladder, so a short-context entry does not degrade one agent, it breaks whichever agent happens to fail over onto it mid-thread. Check the context window on models.dev before adding one. Separately, `agent.maxTokens.output` must stay under the smallest output cap in use (64,000, `alibaba/qwen3.7-flash` behind `vmc/gorkie`), which is also why Observational Memory overrides Mastra's 100,000 default.
@@ -97,7 +91,3 @@ After code changes:
 - [Mastra Documentation](https://mastra.ai/llms.txt)
 - [Skills Discovery](https://mastra.ai/.well-known/skills/index.json)
 - [Run and setup guide](./README.md)
-
-<!-- BEGIN @agent-native/skills -->
-When long-running or parallel work needs usage-limit checks, use the /stay-within-limits skill always.
-<!-- END @agent-native/skills -->

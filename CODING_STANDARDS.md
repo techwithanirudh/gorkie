@@ -110,8 +110,6 @@ the rest is judgment applied consistently.
 Clean by reducing jumps, not by adding architecture. Read the nearby source
 before renaming or splitting anything, never from vibes.
 
-- Collapse helpers that only wrap one line or have no real ownership; inline
-  them at the call site unless they hide a genuine boundary.
 - Split a file only when a module owns a coherent concept of its own (turn
   state, compaction, sandbox setup, Slack mention annotation, tool
   factories, task rendering), not just because a file got long.
@@ -120,9 +118,10 @@ before renaming or splitting anything, never from vibes.
 - Type ownership: a private, single-file shape stays inline. A shared or
   exported shape lives in the nearest clear owner's `types/` folder.
   Tool-owned shared shapes live under `types/tools/<tool>.ts`.
-- After a rename or file move, search for the old name across source,
-  prompts, and docs and update every reference before handoff. Stale
-  references in prompts are easy to miss and silently wrong at runtime.
+- After a rename, a file move, or a deleted export or public entry point,
+  search for the old name across `src/`, `workspace/`, prompts, and docs and
+  update every reference before handoff. Stale references in prompts are easy
+  to miss and silently wrong at runtime.
 
 **Smells to watch for in this codebase:**
 
@@ -131,13 +130,8 @@ before renaming or splitting anything, never from vibes.
   operation that could just be inlined.
 - Three optional fields on a type where a discriminated union would be
   clearer.
-- Long async closures inside tool factories or object literals (see
-  [Function design](#function-design)).
 - User-facing task or status names that describe internal implementation
   state instead of the action the user took.
-- Exported interfaces living in implementation files instead of an owned
-  `types/` folder.
-- Tool-owned shared types living outside `types/tools/`.
 
 ## Comments
 
@@ -169,22 +163,6 @@ before renaming or splitting anything, never from vibes.
   block) and imported as `env.WHATEVER` everywhere else.
 - Magic numbers or strings that could plausibly change per deployment
   belong in `src/mastra/config.ts`, not inlined at the call site.
-- Model keys, Slack tokens, and DB credentials never enter the E2B
-  sandbox. They live on the host only.
-
-## Architecture boundaries
-
-These come from [AGENTS.md](./AGENTS.md); repeated here because violating
-them is a correctness bug, not a style nit.
-
-- Never run user- or agent-generated code on the host. All execution goes
-  through the E2B sandbox.
-- Never hand-roll what Mastra `channels` already provides: streaming,
-  thread-history backfill, multi-user prefixing, typing status. Shape it
-  through `handlers`, `threadContext`, and subscription state instead of
-  reimplementing it.
-- Ask before: dependency changes, schema-shape changes, destructive git
-  operations.
 
 ## Slack modal conventions
 
@@ -215,10 +193,6 @@ them is a correctness bug, not a style nit.
 2. `bun run typecheck`
 3. `bun run check` and `bun run check:spelling`
 4. Ask the user to test their own running Slack instance when needed.
-
-For file moves, deleted exports, or public entry points, also `rg` for the
-old name across `src/`, `workspace/`, and prompts to catch stale
-references before handoff.
 
 If you can't exercise a change through the running bot (Slack-facing
 behavior, sandbox interaction), say so explicitly instead of claiming it
