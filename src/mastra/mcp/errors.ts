@@ -5,17 +5,18 @@ import {
 import { errorBodySchema, type MCPServerConfig } from '../types';
 import { findMCPUrlError } from './security';
 
-function upstreamMessage({ line }: { line: string }): {
+function upstreamMessage({ message }: { message: string }): {
   text: string;
   rpcCode?: number;
 } {
-  const brace = line.indexOf('{');
+  const [line = ''] = message.split('\n');
+  const brace = message.indexOf('{');
   if (brace === -1) {
     return { text: line };
   }
   let json: unknown;
   try {
-    json = JSON.parse(line.slice(brace));
+    json = JSON.parse(message.slice(brace));
   } catch {
     return { text: line };
   }
@@ -86,17 +87,18 @@ export async function describeMCPError({
   details: MCPDiscoveryErrorDetails;
 }): Promise<string> {
   const connectPrefix = `Failed to connect to MCP server ${server.name}: `;
-  const [firstLine = ''] = details.message.split('\n');
-  const phase = firstLine.startsWith(connectPrefix)
+  // A failed connect carries the stack trace after the message.
+  const [full = ''] = details.message.split(/\n\s+at /);
+  const phase = full.startsWith(connectPrefix)
     ? 'Connection failed during initialization'
     : 'Listing tools failed';
-  const line = firstLine
+  const message = full
     .replace(connectPrefix, '')
     .replace(` (HTTP ${details.httpStatus})`, '')
     .replace(/^(?:\w*Error: )+/, '')
     .replace('Error POSTing to endpoint: ', '')
     .trim();
-  const { text, rpcCode } = upstreamMessage({ line });
+  const { text, rpcCode } = upstreamMessage({ message });
   const clean = (
     server.token ? text.split(server.token).join('[redacted]') : text
   )
@@ -116,6 +118,6 @@ export async function describeMCPError({
   const status = details.httpStatus ? ` (HTTP ${details.httpStatus})` : '';
   const rpc = rpcCode === undefined ? '' : ` (MCP error ${rpcCode})`;
   const hint = await authHint({ server, status: details.httpStatus });
-  const message = `${phase}: ${upstream}${status}${rpc}.`;
-  return hint ? `${message} ${hint}` : message;
+  const summary = `${phase}: ${upstream}${status}${rpc}.`;
+  return hint ? `${summary} ${hint}` : summary;
 }

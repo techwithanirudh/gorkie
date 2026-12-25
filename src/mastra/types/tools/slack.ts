@@ -29,13 +29,9 @@ const contextMessageSchema = z
   .looseObject({
     channel_id: z.string().optional(),
     text: z.string().optional(),
-    ts: z.string().optional(),
-    user_id: z.string().optional(),
   })
   .transform((message) => ({
     text: message.text ?? '',
-    ts: message.ts,
-    userId: message.user_id,
     channelId: message.channel_id
       ? chatChannelId(message.channel_id)
       : undefined,
@@ -63,7 +59,6 @@ export const searchResponseSchema = z.looseObject({
                 })
                 .optional(),
               permalink: z.string().optional(),
-              team_id: z.string().optional(),
             })
             .transform((message) => ({
               author: message.author_name,
@@ -118,6 +113,13 @@ export const authTestSchema = z.looseObject({
 export const rateLimitSchema = z.looseObject({
   retryAfter: z.number().optional(),
 });
+
+export const emojiNameSchema = z
+  .string()
+  .regex(
+    /^[a-z0-9_+-]+$/,
+    'Emoji names are lowercase letters, numbers, dashes, and underscores only, no spaces or colons.'
+  );
 
 export const emojiSearchResponseSchema = z.object({
   results: z.array(

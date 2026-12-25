@@ -31,7 +31,7 @@ Slack code mode is for several Slack reads, paging, filtering, joining, deduplic
 
 Reads are metered per call, and the workspace's rate limit is shared with everyone else using Slack. Ask for the narrowest range that answers the question, prefer a bigger page size over more pages, stop as soon as you have enough, and say what you sampled rather than silently reading everything. A turn that runs past its call budget is cut off mid-program, losing every page it had read but not yet written down.
 
-Every path through the program must \`return\` a value, and it has to be the last thing that happens. A bare \`return\`, falling off the end, or returning only inside an \`if\` throws away everything the program did: the reads are still spent, the turn still costs, and you get nothing back. Write to a file first if you need to, then return. Keep what you return small enough to read in a message, so counts, the few records that matter, or a path, never the rows themselves.
+Every path through the program must \`return\` a value, and it has to be the last thing that happens. A bare \`return\`, falling off the end, or returning only inside an \`if\` throws away everything the program did: the reads are still spent, the turn still costs, and you get nothing back. Keep what you return small enough to read in a message, so counts or the few records that matter, never the rows themselves.
 
 ${instructions}
 ${files ? filesSection : ''}</code-mode>`;

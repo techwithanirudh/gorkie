@@ -22,8 +22,9 @@ runs commands and inspects files without touching the host machine.
   streamed as they generate, with a typing indicator.
 - Moderator bans: `/gorkie ban @user [90m|12h|7d|2w|perm] [reason]` (or `!ban` in a thread), `unban` and `bans`; `/gorkie help` or `!help` lists every command,
   limited to `MODERATORS`, logged as cards with an Unban button in the logs
-  channel (`LOGS_CHANNEL`). A banned person is turned away everywhere,
-  including tool approval buttons, App Home, and their scheduled tasks.
+  channel (`LOGS_CHANNEL`). A banned person is turned away in messages, tool
+  approval buttons, App Home, and their scheduled tasks. Slash commands such as
+  `/gorkie help` still answer.
 - Optional opt-in allowlist (`OPT_IN_CHANNEL`): gate access to members of one
   channel, with an in-Slack opt-in card for everyone else.
 - Per-thread [E2B][e2b] sandbox sessions: isolated cloud VMs, never the host.
@@ -39,12 +40,13 @@ runs commands and inspects files without touching the host machine.
 - Slack-native tools: read/summarize conversation history, list threads and
   channels, inspect channels and users, post to another thread/channel/DM,
   upload and download files, react, leave a thread. It reads only the current
-  conversation and public channels, and DMs only the person who asked.
+  conversation and public channels. A message to another person or channel needs
+  the requester's approval, except a scheduled task posting in its own channel.
 - Slack Canvas tools: create, list, read, edit, and look up sections.
 - Recurring scheduled tasks (cron-based, create/list/pause/resume/delete).
   Each run posts back into the conversation where it was scheduled.
 - AI image generation, uploaded back into the Slack thread as a file.
-- Most tools load on demand through tool search, so the base tool list and the
+- Less common tools load on demand through tool search, so the base tool list and the
   prompt stay small.
 - [Observational Memory][om] compresses a long conversation into an
   observation log instead of carrying the full raw history.
@@ -79,6 +81,7 @@ and model keys for both [Vercel AI Gateway][ai-gateway] and [Hack Club][hackclub
 ```bash
 # Clone this repository
 git clone https://github.com/techwithanirudh/gorkie.git
+cd gorkie
 
 # Install dependencies
 bun install
@@ -115,29 +118,9 @@ every start.
 
 ## Environment
 
-| Variable | Required | Description |
-|---|---|---|
-| `SLACK_BOT_TOKEN` | yes | Bot User OAuth token (`xoxb-…`) |
-| `SLACK_APP_TOKEN` | yes | App-level token with `connections:write` (`xapp-…`) |
-| `SLACK_USER_TOKEN` | yes | Slack user token, not the bot token, used for public-channel search. Mint it with `search:read.public` only; gorkie verifies the granted scopes on first use and refuses the token if it also carries `search:read.im`, `search:read.mpim`, or `search:read.private`. See [docs/slack-search.md](docs/slack-search.md) |
-| `OPT_IN_CHANNEL` | no | Slack channel id gating access to members only (opt-in allowlist); unset means everyone is allowed |
-| `LOGS_CHANNEL` | no | Slack channel id where ban and unban cards are posted (invite the bot); unset means no card is posted |
-| `MODERATORS` | no | Comma-separated Slack user ids allowed to `/gorkie ban` and `/gorkie unban`. Empty means nobody can ban |
-| `AI_GATEWAY_API_KEY` | yes | Vercel AI Gateway key, used for the `vmc/gorkie` model config |
-| `HACKCLUB_API_KEY` | yes | Hack Club AI proxy key, the fallback and the image model |
-| `DATABASE_URL` | yes | Postgres connection string |
-| `LANGFUSE_PUBLIC_KEY` | yes | Langfuse public key. Tracing is the only production exporter, so the agent refuses to start without it |
-| `LANGFUSE_SECRET_KEY` | yes | Langfuse secret key |
-| `LANGFUSE_BASE_URL` | no | Self-hosted Langfuse only; defaults to `https://cloud.langfuse.com` |
-| `E2B_API_KEY` | yes | E2B sandbox key (`e2b_…`) |
-| `CREDENTIALS_KEY` | yes | Encrypts connected GitHub and MCP tokens at rest (`openssl rand -base64 32`) |
-| `GITHUB_APP_SLUG` | yes | The app's URL slug, used to link people to the install page |
-| `GITHUB_APP_CLIENT_ID` | yes | GitHub App client id, for the App Home sign-in (see [docs/github-app.md](./docs/github-app.md)) |
-| `GITHUB_APP_CLIENT_SECRET` | yes | GitHub App client secret, used to refresh expiring user tokens |
-| `EXA_API_KEY` | yes | Exa key, powers `search_web`/`fetch_url` |
-| `AGENTMAIL_API_KEY` | no | Enables the host-side `agentmail_*` tools for `gorkie@agentmail.to`. The key never reaches the sandbox |
-
-See [`.env.example`](./.env.example) for the full annotated list.
+[`.env.example`](./.env.example) is the full annotated list. A variable is
+required unless its comment says it is optional or has a default. To create the
+GitHub App, see [docs/github-app.md](./docs/github-app.md).
 
 ## Project structure
 

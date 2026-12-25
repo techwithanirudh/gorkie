@@ -2,18 +2,25 @@ import { z } from 'zod';
 
 export const slackUserIdSchema = z.string().regex(/^[UW][A-Z0-9]+$/);
 
-export const profileFieldsSchema = z.record(
-  z.string(),
-  z.looseObject({ label: z.string().optional(), value: z.string().optional() })
-);
+// Slack sends an empty array when a profile has no custom fields.
+export const profileFieldsSchema = z.union([
+  z.array(z.never()).transform(() => ({})),
+  z.record(
+    z.string(),
+    z.looseObject({
+      label: z.string().optional(),
+      value: z.string().optional(),
+    })
+  ),
+]);
 export const userInfoSchema = z.looseObject({
   user: z
     .looseObject({
-      name: z.string().optional(),
-      real_name: z.string().optional(),
-      tz: z.string().optional(),
-      tz_label: z.string().optional(),
-      profile: z.looseObject({ email: z.string().optional() }).optional(),
+      name: z.string().nullish(),
+      real_name: z.string().nullish(),
+      tz: z.string().nullish(),
+      tz_label: z.string().nullish(),
+      profile: z.looseObject({ email: z.string().nullish() }).nullish(),
     })
     .optional(),
 });

@@ -40,27 +40,21 @@ export async function requireSandbox(
     );
   }
   const sandbox = await getSandbox(requestContext);
-  if (!sandbox) {
-    throw new Error('No sandbox available.');
-  }
   await sandbox.ensureRunning();
   return sandbox;
 }
 
 export async function getSandbox(
   requestContext: RequestContext
-): Promise<E2BSandbox | undefined> {
+): Promise<E2BSandbox> {
   const sandbox = await workspace.resolveSandbox({ requestContext });
   if (!(sandbox instanceof E2BSandbox)) {
-    return;
+    throw new Error('No sandbox available.');
   }
   reached.add(requestContext);
   return sandbox;
 }
 
-// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
-// `onAbort`/`onError` call this too, or the sandbox stays live until its own
-// timeout.
 export async function pauseSandbox(
   requestContext: RequestContext
 ): Promise<void> {
@@ -70,7 +64,7 @@ export async function pauseSandbox(
   const { threadId } = channelContext(requestContext);
   try {
     const sandbox = await getSandbox(requestContext);
-    await sandbox?.retryOnDead(() => sandbox.e2b.pause());
+    await sandbox.retryOnDead(() => sandbox.e2b.pause());
   } catch (error) {
     logger.debug('[sandbox] failed to pause', { error });
   }
@@ -83,12 +77,15 @@ export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
 
 // The dev server and the built bundle run from different directories.
-export const skillsPath =
-  [
-    resolve(process.cwd(), 'workspace/skills'),
-    resolve(process.cwd(), '../../../workspace/skills'),
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
-  ].find(existsSync) ?? resolve(process.cwd(), 'workspace/skills');
+const foundSkillsPath = [
+  resolve(process.cwd(), 'workspace/skills'),
+  resolve(process.cwd(), '../../../workspace/skills'),
+  resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
+].find(existsSync);
+if (!foundSkillsPath) {
+  throw new Error(`No workspace/skills folder found from ${process.cwd()}.`);
+}
+export const skillsPath = foundSkillsPath;
 
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',
@@ -102,11 +99,7 @@ export const workspace: Workspace = new Workspace({
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
-    if (!sandbox) {
-      throw new Error('No E2B sandbox available for filesystem.');
-    }
-
-    return new E2BFilesystem({ sandbox });
+    return new E2BFilesystem(sandbox);
   },
   sandboxCacheKey: ({ requestContext }) =>
     channelContext(requestContext).threadId ?? '__unscoped__',

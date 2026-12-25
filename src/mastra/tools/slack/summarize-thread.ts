@@ -4,20 +4,19 @@ import { summarizer } from '../../agents/summarizer';
 import { slack } from '../../chat/client';
 import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
-import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import {
   assertReadableChannel,
   channelLabel,
   joinChannel,
+  slackDate,
   slackThreadId,
 } from './utils';
 
 export const summarizeThreadTool = createTool({
   id: 'summarize_thread',
-  description:
-    'Summarize, or answer one question from, up to 2000 messages from one Slack thread without returning its full transcript to the caller. Defaults to the current thread. The current conversation is always readable; other threads must be in a public channel, which is joined automatically. Use read_conversation_history when exact wording or message metadata matters, and Slack code mode for exhaustive or cross-thread analysis.',
+  description: `Summarize, or answer one question from, up to ${threadReads.maxMessages} messages from one Slack thread without returning its full transcript to the caller. Defaults to the current thread. The current conversation is always readable; other threads must be in a public channel, which is joined automatically. Use read_conversation_history when exact wording or message metadata matters, and Slack code mode for exhaustive or cross-thread analysis.`,
   inputSchema: input({
     threadId: z
       .string()
@@ -49,18 +48,18 @@ export const summarizeThreadTool = createTool({
     },
   },
   execute: async ({ threadId, question, instructions }, context) => {
-    const ctx = channelContext(context?.requestContext);
+    const ctx = channelContext(context.requestContext);
     const suppliedThreadId = threadId ?? ctx.threadId;
     if (!suppliedThreadId) {
       throw new Error('No thread to summarize.');
     }
     const target = slackThreadId({ threadId: suppliedThreadId });
 
-    const channelId = chatChannelId(slack.channelIdFromThreadId(target));
+    const channelId = slack.channelIdFromThreadId(target);
     await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
     await joinChannel(channelId);
 
-    spendSlackCall(context?.requestContext);
+    spendSlackCall(context.requestContext);
     const { messages, nextCursor } = await slack.fetchMessages(target, {
       limit: threadReads.maxMessages,
       direction: 'backward',
@@ -82,11 +81,17 @@ export const summarizeThreadTool = createTool({
         .join(' ');
       return `${index + 1}. [${message.metadata.dateSent.toISOString()}] ${author} (${message.author.userId}): ${message.text}${attachments ? ` ${attachments}` : ''}`;
     });
-    const fullTranscript = lines.join('\n');
-    const transcript = fullTranscript.slice(-threadReads.maxTranscriptChars);
+    let size = 0;
+    const fitting = [...lines].reverse().findIndex((line) => {
+      size += line.length + 1;
+      return size > threadReads.maxTranscriptChars;
+    });
+    const read = fitting < 0 ? lines : lines.slice(-fitting);
+    const transcript = read.join('\n');
+    const oldest = messages.at(-read.length);
     const note =
-      nextCursor || transcript.length < fullTranscript.length
-        ? 'This thread was too long to read whole, so only its newest messages were used.'
+      oldest && (nextCursor || read.length < lines.length)
+        ? `This thread was too long to read whole. Only its newest ${read.length} messages were used, back to ${slackDate(oldest.id)}, so tell the person that. Older ones: read_conversation_history with this thread and cursor ${oldest.id}.`
         : undefined;
 
     const focus = instructions
@@ -105,7 +110,7 @@ export const summarizeThreadTool = createTool({
         );
 
     return {
-      messageCount: messages.length,
+      messageCount: read.length,
       summary: text,
       note,
     };

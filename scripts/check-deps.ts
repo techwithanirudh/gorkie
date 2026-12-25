@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -7,25 +7,28 @@ const selfTest = args.includes('--self-test');
 // postbuild runs this from .mastra/output with '.', so the packages checked are
 // the ones the built server installs, not the repo's.
 const root = resolve(args.find((arg) => !arg.startsWith('--')) ?? '.');
-const repo = join(import.meta.dir, '..');
 
 const patchMarkers = [
-  'pendingActivity',
   'await toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter })',
-  'const completeActivity = () =>',
   'gorkieActivity',
   'type: "activity_end"',
   'render.abortActivity = async () =>',
   'get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()',
   'typingGate.transientActivity',
   'advanceFallbackModel',
-  'rendersToolsInPlan || toolDisplayFn',
   'stepIsContinued',
   "gorkie's activity display throttles and dedupes its own edits",
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
   '"__mastra_chat_channel_render"',
   'title: `Requesting approval: ',
+  'requestContext?.set(CHAT_CHANNEL_RENDER_CONTEXT_KEY, rebuilt)',
+  'fallbackStreamingPlaceholderText: chat._fallbackStreamingPlaceholderText',
+  'sweepExpired() {',
+  'const previousStep = steps.at(-1);',
+  'const previousStep = self.#bufferedSteps.at(-1);',
+  'ref = new WeakRef(this);',
+  'indexOf(this.#findSchedulerWorker()), 0, asw)',
 ];
 
 const sources = new Map<string, string>();
@@ -76,10 +79,24 @@ const textChecks = [
     dependent: 'src/mastra/chat/approval-card.ts, src/mastra/chat/handlers.ts',
   },
   {
+    name: 'a message with scopes is refused by a finished run, not handed to it',
+    pkg: '@mastra/core',
+    match:
+      /if \(winnerRunId && messageScopes !== void 0\) return \{\s*action: "blocked",\s*reason: "scope-mismatch"/,
+    dependent: 'src/mastra/agents/thread-agent.ts',
+  },
+  {
     name: 'run timeout error names timeout.totalMs',
     pkg: '@mastra/core',
     match: /\(modelSettings\.timeout\.totalMs\)/,
     dependent: 'src/mastra/agents/orchestrator.ts (formatError)',
+  },
+  {
+    name: 'model timeout errors name modelSettings.timeout',
+    pkg: '@mastra/core',
+    match:
+      /\(modelSettings\.timeout\.firstChunkMs\).*\(modelSettings\.timeout\.stepMs\)/,
+    dependent: 'src/mastra/lib/error-handling.ts',
   },
 ].map((check, index) =>
   selfTest && index === 0
@@ -116,18 +133,9 @@ const checks: {
     name: '@mastra/core patch markers',
     dependent: 'patches/@mastra+core@1.86.0.patch, src/mastra/chat/activity.ts',
     run: () => {
-      const file = join(
-        root,
-        'node_modules/@mastra/core/dist/run-registry-Bx06ZIN_.js'
-      );
-      if (!existsSync(file)) {
-        return 'run-registry-Bx06ZIN_.js not found, rebuild the patch for the new @mastra/core version';
-      }
-      const source = readFileSync(file, 'utf8');
+      const source = packageSource('@mastra/core');
       const missing = patchMarkers.filter((marker) => !source.includes(marker));
-      return missing.length > 0
-        ? `missing in run-registry-Bx06ZIN_.js: ${missing.join(' | ')}`
-        : undefined;
+      return missing.length > 0 ? `missing: ${missing.join(' | ')}` : undefined;
     },
   },
   ...textChecks.map((check) => ({
@@ -140,8 +148,7 @@ const checks: {
   })),
   {
     name: '@mastra/core/channels exports CHAT_CHANNEL_RENDER_CONTEXT_KEY',
-    dependent:
-      'src/mastra/observability/slack-identity.ts, src/mastra/chat/status/index.ts',
+    dependent: 'src/mastra/chat/status/index.ts',
     run: async () =>
       z
         .object({ CHAT_CHANNEL_RENDER_CONTEXT_KEY: z.string() })
@@ -150,21 +157,25 @@ const checks: {
         : 'the export is missing or no longer a string',
   },
   {
-    name: 'Slack adapter stream segment age matches config',
-    dependent: 'src/mastra/config.ts (activity.streamSegmentMaxAgeMs)',
-    run: () => {
-      const upstream = /DEFAULT_STREAM_SEGMENT_MAX_AGE_MS = ([\d.e_]+);/.exec(
-        packageSource('@chat-adapter/slack')
-      )?.[1];
-      const ours = /streamSegmentMaxAgeMs: ([\d_]+),/.exec(
-        readFileSync(join(repo, 'src/mastra/config.ts'), 'utf8')
-      )?.[1];
-      if (!(upstream && ours)) {
-        return `could not read the value (adapter: ${upstream}, config: ${ours})`;
-      }
-      return Number(upstream) === Number(ours.replaceAll('_', ''))
+    // The render context holds the Slack adapter and with it both Slack tokens.
+    name: 'spans leave out the channel render context',
+    dependent: 'src/mastra/observability/slack-identity.ts',
+    run: async () => {
+      const { RequestContext } = z
+        .object({
+          RequestContext: z.custom<
+            new (
+              entries: [string, unknown][]
+            ) => { serializeForSpan: () => unknown }
+          >((value) => typeof value === 'function'),
+        })
+        .parse(await importInstalled('@mastra/core/request-context'));
+      const span = new RequestContext([
+        ['__mastra_chat_channel_render', { adapter: 'live' }],
+      ]).serializeForSpan();
+      return JSON.stringify(span) === '{}'
         ? undefined
-        : `adapter uses ${Number(upstream)}, config.ts has ${ours}`;
+        : 'serializeForSpan exports it, so Slack tokens would reach Langfuse';
     },
   },
   {

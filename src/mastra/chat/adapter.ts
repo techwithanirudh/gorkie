@@ -14,7 +14,7 @@ import pThrottle from 'p-throttle';
 import { z } from 'zod';
 import { activity } from '../config';
 import { activityPlanMarkerSchema } from '../types/progress';
-import { withoutLeadingMentions } from './message';
+import { isCommentText } from './message';
 import { watchSocket, withSocketTimeout } from './socket';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
@@ -24,6 +24,10 @@ const slackEdit = pThrottle(activity.slackEdits)(
 );
 
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
+
+// [ \t] and not \s, which crosses lines and takes seconds on a run of blank ones.
+const tableSeparator =
+  /^[ \t]*(?:\|[ \t]*)?:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+(?:\|[ \t]*)?$/m;
 
 export class SlackAgentAdapter extends SlackAdapter {
   // The adapter keeps both members private and has no option for either.
@@ -56,8 +60,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (
       !mentionsBot &&
       (/^\s*(?:<>|&lt;&gt;)/.test(text) ||
-        (event.channel_type !== 'im' &&
-          /^\s*##/.test(withoutLeadingMentions(text))))
+        (event.channel_type !== 'im' && isCommentText(text)))
     ) {
       return;
     }
@@ -114,9 +117,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     const lookup = this.lookupLimit(async () => {
       try {
         const user = await super.lookupUser(userId);
-        if (user) {
-          this.unresolved.delete(userId);
-        } else {
+        if (!user) {
           this.unresolved.set(userId, true);
         }
         return user;
@@ -171,9 +172,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (
       typeof message !== 'object' ||
       !('markdown' in message) ||
-      !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(
-        message.markdown
-      )
+      !tableSeparator.test(message.markdown)
     ) {
       return message;
     }
@@ -181,7 +180,12 @@ export class SlackAgentAdapter extends SlackAdapter {
     tree.children = tree.children.map((node) =>
       isTableNode(node) ? codeBlock(tableToAscii(node)) : node
     );
-    return { ...message, markdown: stringifyMarkdown(tree) };
+    const markdown = stringifyMarkdown(tree);
+    // Aligning pads every row to the widest cell, which can push an answer past
+    // the length Slack accepts. Raw pipes read better than a rejected message.
+    return markdown.length > activity.maxMarkdownChars
+      ? message
+      : { ...message, markdown };
   }
 
   // The base adapter turns any bare @name in a reply into a real <@USER_ID>

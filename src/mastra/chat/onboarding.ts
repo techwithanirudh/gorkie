@@ -12,13 +12,13 @@ import { env } from '@/env';
 import { addAllowedUser } from '../lib/allowed-users';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
-import { slack } from './client';
+import { slack, webClientOptions } from './client';
 import { notify } from './notify';
 
 export const optInIds = { accept: 'opt_in_accept' };
 
 const inviter = env.OPT_IN_INVITER_TOKEN
-  ? new WebClient(env.OPT_IN_INVITER_TOKEN)
+  ? new WebClient(env.OPT_IN_INVITER_TOKEN, webClientOptions)
   : slack.webClient;
 
 export async function offerOptIn({
@@ -28,9 +28,6 @@ export async function offerOptIn({
   thread: Thread<unknown>;
   user: Author;
 }): Promise<void> {
-  if (!env.OPT_IN_CHANNEL) {
-    return;
-  }
   try {
     await thread.post(
       Card({
@@ -67,7 +64,6 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     thread,
   } = event;
   try {
-    await addAllowedUser(userId);
     if (env.OPT_IN_CHANNEL) {
       await inviter.conversations
         .invite({ channel: env.OPT_IN_CHANNEL, users: userId })
@@ -77,13 +73,12 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
           }
         });
     }
+    addAllowedUser(userId);
   } catch (error) {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
       messageId: event.messageId,
-      text: env.OPT_IN_CHANNEL
-        ? `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`
-        : "I couldn't opt you in just now. Try the button again in a minute.",
+      text: `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`,
       thread,
       user,
     });

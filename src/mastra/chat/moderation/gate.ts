@@ -22,7 +22,11 @@ export function guarded<Event extends { user: Author }, Result>(
   handler: (event: Event) => Promise<Result> | Result
 ) {
   return async (event: Event): Promise<Result | undefined> => {
-    if ((await banStatus(event.user.userId)).status !== 'clear') {
+    const { status } = await banStatus(event.user.userId);
+    if (status === 'lookup-failed') {
+      throw new Error('Could not check whether this person is banned.');
+    }
+    if (status === 'banned') {
       logger.info('[moderation] ignored a banned user', {
         userId: event.user.userId,
       });

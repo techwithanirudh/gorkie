@@ -1,8 +1,7 @@
-import { stringifyMarkdown, toPlainText } from 'chat';
+import { type Root, stringifyMarkdown, toPlainText } from 'chat';
 import type { Element, ElementContent, RootContent, Text } from 'hast';
 import { fromHtml } from 'hast-util-from-html';
 import { defaultHandlers, type Options, toMdast } from 'hast-util-to-mdast';
-import type { Root } from 'mdast';
 import type { CanvasBlock, CanvasTableBlock } from '../../types/tools/canvas';
 
 const headingLevels: Record<string, 1 | 2 | 3> = { h1: 1, h2: 2, h3: 3 };

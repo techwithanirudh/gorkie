@@ -14,13 +14,19 @@ export function withoutLeadingMentions(text: string): string {
   return text.replace(/^\s*(?:<@[A-Z0-9][A-Z0-9._-]*(?:\|[^>]+)?>\s*)+/, '');
 }
 
-export function isComment(message: Message): boolean {
-  const [first] = rawText(message)
-    .split('\n')
-    .filter((line) => line.trim());
-  const start = first ? withoutLeadingMentions(first).trimStart() : '';
+export function isCommentText(text: string): boolean {
   // Slack autocorrects `--` to an em dash as people type it.
-  return ['##', '--', '\u2014'].some((marker) => start.startsWith(marker));
+  return /^\s*(?:##|--|\u2014)/.test(withoutLeadingMentions(text));
+}
+
+// gorkie's own answers can open with a heading or a dash.
+export function isComment(message: Message): boolean {
+  return !message.author.isMe && isCommentText(rawText(message));
+}
+
+// Slack's message ids are timestamps.
+export function newerMessage(id: string, other: string | undefined): string {
+  return other && Number(other) > Number(id) ? other : id;
 }
 
 export function neutralizeBroadcasts(text: string): string {

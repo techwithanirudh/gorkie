@@ -26,13 +26,13 @@ flowchart LR
 ### Rounded Rectangle
 ```mermaid
 flowchart LR
-    B([Rounded process])
+    B(Rounded process)
 ```
 
 ### Stadium/Pill Shape
 ```mermaid
 flowchart LR
-    C(Start or End)
+    C([Start or End])
 ```
 
 ### Subroutine (Double Border)
@@ -243,36 +243,6 @@ flowchart TD
     style SaveDB fill:#FFD700,stroke:#333,stroke-width:2px
 ```
 
-## Algorithm Example: Binary Search
-
-```mermaid
-flowchart TD
-    Start([Start Binary Search]) --> Init[Set low = 0, high = array.length - 1]
-    Init --> Check{low <= high?}
-    
-    Check -->|No| NotFound[Return -1: Not found]
-    NotFound --> End([End])
-    
-    Check -->|Yes| CalcMid[mid = low + (high - low) / 2]
-    CalcMid --> Compare{array[mid] == target?}
-    
-    Compare -->|Yes| Found[Return mid: Found]
-    Found --> End
-    
-    Compare -->|No| CheckLess{array[mid] < target?}
-    
-    CheckLess -->|Yes| MoveLow[low = mid + 1]
-    MoveLow --> Check
-    
-    CheckLess -->|No| MoveHigh[high = mid - 1]
-    MoveHigh --> Check
-    
-    style Start fill:#90EE90
-    style End fill:#90EE90
-    style Found fill:#FFD700
-    style NotFound fill:#FF6B6B
-```
-
 ## CI/CD Pipeline
 
 ```mermaid
@@ -311,94 +281,6 @@ flowchart LR
     NotifyDev --> FixIssues
 ```
 
-## E-Commerce Checkout Flow
-
-```mermaid
-flowchart TD
-    Start([User clicks Checkout]) --> Auth{Authenticated?}
-    
-    Auth -->|No| Login[Redirect to login]
-    Login --> Auth
-    
-    Auth -->|Yes| Cart{Cart empty?}
-    Cart -->|Yes| EmptyCart[Show empty cart message]
-    EmptyCart --> Browse[Redirect to products]
-    
-    Cart -->|No| Address[Show shipping address form]
-    Address --> ValidateAddr{Valid address?}
-    ValidateAddr -->|No| Address
-    ValidateAddr -->|Yes| Shipping[Select shipping method]
-    
-    Shipping --> Payment[Enter payment details]
-    Payment --> ValidatePayment{Valid payment info?}
-    ValidatePayment -->|No| Payment
-    
-    ValidatePayment -->|Yes| Review[Show order review]
-    Review --> Confirm{Confirm order?}
-    
-    Confirm -->|No| Edit{Edit what?}
-    Edit -->|Address| Address
-    Edit -->|Shipping| Shipping
-    Edit -->|Payment| Payment
-    
-    Confirm -->|Yes| ProcessPayment[Process payment]
-    ProcessPayment --> PaymentResult{Payment successful?}
-    
-    PaymentResult -->|No| PaymentError[Show payment error]
-    PaymentError --> RetryPayment{Retry?}
-    RetryPayment -->|Yes| Payment
-    RetryPayment -->|No| Cancel([Order cancelled])
-    
-    PaymentResult -->|Yes| CreateOrder[(Create order record)]
-    CreateOrder --> ReduceStock[Reduce inventory]
-    ReduceStock --> SendConfirmation[Send confirmation email]
-    SendConfirmation --> Success([Order complete - Show confirmation])
-    
-    style Start fill:#90EE90
-    style Success fill:#90EE90
-    style Cancel fill:#FF6B6B
-    style CreateOrder fill:#FFD700
-```
-
-## Decision Matrix Example
-
-```mermaid
-flowchart TD
-    Start([Select deployment strategy]) --> Env{Environment?}
-    
-    Env -->|Development| DevDecision{Automated tests?}
-    DevDecision -->|Pass| DevDeploy[Auto-deploy to dev]
-    DevDecision -->|Fail| Block[Block deployment]
-    
-    Env -->|Staging| StageDecision{All checks pass?}
-    StageDecision -->|Yes| StageDeploy[Deploy to staging]
-    StageDecision -->|No| Block
-    
-    Env -->|Production| ProdDecision{Change type?}
-    
-    ProdDecision -->|Hotfix| Urgent{Critical bug?}
-    Urgent -->|Yes| FastTrack[Emergency approval + deploy]
-    Urgent -->|No| NormalProcess
-    
-    ProdDecision -->|Feature| NormalProcess{Approval status?}
-    NormalProcess -->|Approved| Schedule{Deploy window?}
-    NormalProcess -->|Pending| Wait[Wait for approval]
-    NormalProcess -->|Rejected| Block
-    
-    Schedule -->|Now| ImmediateDeploy[Deploy immediately]
-    Schedule -->|Scheduled| QueueDeploy[Queue for deploy window]
-    
-    DevDeploy --> Monitor[Monitor metrics]
-    StageDeploy --> Monitor
-    FastTrack --> Monitor
-    ImmediateDeploy --> Monitor
-    QueueDeploy --> Monitor
-    
-    Monitor --> End([Deployment complete])
-    Block --> End
-    Wait --> End
-```
-
 ## Best Practices
 
 1. **Use meaningful labels** - Node text should be clear and action-oriented
@@ -409,42 +291,3 @@ flowchart TD
 6. **Group related steps** - Use subgraphs for logical groupings
 7. **Color code** - Use colors to highlight different types of actions
 8. **Minimize crossing lines** - Reorganize for clarity
-9. **Keep it focused** - One process per diagram
-
-## Common Patterns
-
-### Simple Linear Flow
-```mermaid
-flowchart LR
-    A[Step 1] --> B[Step 2] --> C[Step 3] --> D[Step 4]
-```
-
-### Branching Decision
-```mermaid
-flowchart TD
-    A[Input] --> B{Condition?}
-    B -->|True| C[Path 1]
-    B -->|False| D[Path 2]
-    C --> E[Merge]
-    D --> E
-```
-
-### Loop Pattern
-```mermaid
-flowchart TD
-    A[Initialize] --> B[Process]
-    B --> C{Continue?}
-    C -->|Yes| B
-    C -->|No| D[Exit]
-```
-
-### Error Handling
-```mermaid
-flowchart TD
-    A[Try operation] --> B{Success?}
-    B -->|Yes| C[Continue]
-    B -->|No| D[Handle error]
-    D --> E{Retry?}
-    E -->|Yes| A
-    E -->|No| F[Abort]
-```

@@ -4,11 +4,8 @@ import { BaseExporter } from '@mastra/observability';
 import { env } from '@/env';
 import { logger } from '../lib/logger';
 
-// `@mastra/langfuse` implements `_exportTracingEvent` and `onScoreEvent` but
-// not `onFeedbackEvent`, and its `submitScore` is private, so feedback emitted
-// through `observability.addFeedback` was fanned out to exporters that all
-// ignored it and silently dropped. Neither the Slack thumbs nor the
-// `submit_feedback` tool ever left the process.
+// `@mastra/langfuse` has no `onFeedbackEvent` and its `submitScore` is private,
+// so without this exporter feedback never reaches Langfuse.
 export class LangfuseFeedbackExporter extends BaseExporter {
   name = 'langfuse-feedback';
 
@@ -21,6 +18,9 @@ export class LangfuseFeedbackExporter extends BaseExporter {
   async onFeedbackEvent(event: FeedbackEvent): Promise<void> {
     const { feedback } = event;
     if (!feedback.traceId) {
+      logger.warn('[feedback] dropped a rating that has no trace', {
+        feedbackType: feedback.feedbackType,
+      });
       return;
     }
     const numeric = typeof feedback.value === 'number';
@@ -30,21 +30,17 @@ export class LangfuseFeedbackExporter extends BaseExporter {
       dataType: numeric ? 'NUMERIC' : 'CATEGORICAL',
       // Traces carry NODE_ENV; without it scores land in `default`.
       environment: env.NODE_ENV,
-      id: `${feedback.traceId}:${user}:${feedback.feedbackType}`,
+      // A repeated thumbs click replaces the last one. Written reports are kept.
+      id: numeric
+        ? `${feedback.traceId}:${user}:${feedback.feedbackType}`
+        : feedback.feedbackId,
       metadata: feedback.metadata,
       name: feedback.feedbackType,
       observationId: feedback.spanId,
       traceId: feedback.traceId,
       value: feedback.value,
     });
-    try {
-      await this.langfuse.score.flush();
-    } catch (error) {
-      logger.warn('[feedback] failed to flush score to langfuse', {
-        error,
-        traceId: feedback.traceId,
-      });
-    }
+    await this.langfuse.score.flush();
   }
 
   protected _exportTracingEvent(_event: TracingEvent): Promise<void> {

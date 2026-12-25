@@ -1,7 +1,13 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
-import { isComment, rawText, withoutLeadingMentions } from './message';
+import {
+  isComment,
+  newerMessage,
+  rawText,
+  withoutLeadingMentions,
+} from './message';
 import { inFlightMessages, threadState } from './state';
+import { waitingIds } from './turn-line';
 
 export async function withHistory({
   message,
@@ -22,39 +28,46 @@ export async function withHistory({
     );
 
   const inBatch = new Set([...skipped, message].map(({ id }) => id));
-  const state = await threadState(thread);
-  const inFlight = inFlightMessages.get(thread.id);
+  const seen = newerMessage(
+    inFlightMessages.get(thread.id) ?? '0',
+    (await threadState(thread))?.lastSeenMessage
+  );
+  const waiting = waitingIds(thread.id);
   const lines: string[] = [];
   let scanned = 0;
   let comments = 0;
   let truncated = false;
   for await (const previous of thread.messages) {
-    if (previous.id === state?.lastSeenMessage || previous.id === inFlight) {
+    if (newerMessage(seen, previous.id) === seen) {
       break;
+    }
+    // Posted while this message waited for its turn, so it is for a later one.
+    if (newerMessage(message.id, previous.id) !== message.id) {
+      continue;
     }
     if (scanned >= 60) {
       truncated = true;
       break;
     }
     scanned++;
-    if (isComment(previous)) {
-      comments++;
+    if (inBatch.has(previous.id) || previous.author.isMe) {
       continue;
     }
-    if (!(inBatch.has(previous.id) || previous.author.isMe)) {
+    if (isComment(previous)) {
+      comments++;
+    } else {
       const mention = thread.mentionUser(previous.author.userId);
       const author = previous.author.fullName || previous.author.userName;
       const bot = previous.author.isBot === true ? ' (bot)' : '';
-      const text = previous.formatted
-        ? stringifyMarkdown(previous.formatted).trim()
-        : previous.text;
+      const text = waiting.has(previous.id)
+        ? '(asked you for something else, which you will answer in a turn of its own after this one. Leave it alone here. Read it with read_conversation_history only if the message you are answering refers to it.)'
+        : stringifyMarkdown(previous.formatted).trim();
       const files =
         previous.attachments.length > 0
           ? ` [${previous.attachments.length} attachment${previous.attachments.length === 1 ? '' : 's'}: ${previous.attachments
               .map((file) => {
-                const url = file.url ?? file.fetchMetadata?.url;
-                const id = url?.match(/\bF[A-Z0-9]{6,}\b/)?.[0];
-                return [file.name ?? file.type, id ?? url]
+                const id = file.url?.match(/\bF[A-Z0-9]{6,}\b/)?.[0];
+                return [file.name ?? file.type, id ?? file.url]
                   .filter(Boolean)
                   .join(' ');
               })
@@ -88,7 +101,7 @@ export async function withHistory({
       : []),
     ...(comments > 0
       ? [
-          `[${comments} ${comments === 1 ? 'message' : 'messages'} starting with ## were left out. They are side comments nobody addressed to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
+          `[${comments} side ${comments === 1 ? 'comment' : 'comments'} left out. Nobody addressed them to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
         ]
       : []),
     ...(barePing
@@ -97,6 +110,7 @@ export async function withHistory({
         ]
       : []),
     '',
+    `[The message to answer, from ${message.author.fullName || message.author.userName} (${thread.mentionUser(message.author.userId)})]`,
     message.text,
   ].join('\n');
   message.text = text;

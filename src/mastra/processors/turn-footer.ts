@@ -10,6 +10,7 @@ import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { formatDuration } from '../lib/utils';
+import { rejectedInput } from '../types';
 
 export const turnFooter = {
   id: 'turn-footer',
@@ -27,9 +28,10 @@ export const turnFooter = {
     const { messageId, threadId } = channelContext(args.requestContext);
     const sentAt = messageId ? Number(messageId) * 1000 : undefined;
     const runStart =
-      typeof args.state.startTime === 'number' ? args.state.startTime : sentAt;
-    const waited =
-      sentAt !== undefined && runStart !== undefined ? runStart - sentAt : 0;
+      typeof args.state.startTime === 'number'
+        ? args.state.startTime
+        : (sentAt ?? Date.now());
+    const waited = sentAt === undefined ? 0 : runStart - sentAt;
     const startTime =
       waited > 0 && waited <= 60_000 && sentAt !== undefined
         ? sentAt
@@ -45,13 +47,16 @@ export const turnFooter = {
     const failed =
       args.result.finishReason === 'aborted' ||
       args.result.finishReason === 'error';
-    const endedSilently = steps.some(
-      (step) =>
-        (step.pendingToolCalls?.length ?? 0) > 0 ||
-        step.toolCalls.some(({ payload }) =>
-          ['skip', 'wait', 'react'].includes(payload.toolName)
-        )
-    );
+    // Only the last tool calls can explain a silent ending: a reaction followed
+    // by real work still owes an answer, and so does a skip or wait that failed.
+    const last = steps.filter(({ toolCalls }) => toolCalls.length > 0).at(-1);
+    const endedSilently =
+      last?.toolCalls.some(({ payload }) => payload.toolName === 'react') ||
+      last?.toolResults.some(
+        ({ payload }) =>
+          ['skip', 'wait'].includes(payload.toolName) &&
+          !rejectedInput.safeParse(payload.result).success
+      );
     const key = turnKey({ messageId, threadId });
     if (
       !failed &&
@@ -66,7 +71,7 @@ export const turnFooter = {
         failed ||
         endedSilently ||
         (await wasStoppedByUser({
-          since: startTime ?? Date.now(),
+          since: startTime,
           threadId,
         }));
       if (!endedOnPurpose) {
@@ -88,9 +93,6 @@ export const turnFooter = {
     }
     if (failed) {
       await slack.startTyping(threadId, '');
-      return args.messages;
-    }
-    if (typeof startTime !== 'number') {
       return args.messages;
     }
 

@@ -15,7 +15,7 @@ export const yswsEventSchema = z.object({
 // Hand-verified program facts (workspace/skills/ysws/references/programs.json).
 // The events API misses open programs and keeps ended ones as ongoing, so
 // these override its status and dates.
-export const yswsVerifiedProgramSchema = z.object({
+const yswsVerifiedProgramSchema = z.object({
   name: z.string(),
   apiSlug: z.string().nullish(),
   status: z.enum([
@@ -110,14 +110,12 @@ export const ttyRateSchema = z.object({ rate: z.number().positive() });
 // unofficial #embassy-tracker-not-official bot's messages.
 export const slackHistoryPageSchema = z.object({
   messages: z.array(z.object({ text: z.string().optional() })).default([]),
-  response_metadata: z
-    .object({ next_cursor: z.string().optional() })
-    .optional(),
 });
 
 export interface YswsItem {
-  allowedIn: string[];
-  blockedIn: string[];
+  // Both unset when the shop publishes no shipping limits.
+  allowedIn?: string[];
+  blockedIn?: string[];
   description: string;
   // Set when the shop prices in hours; otherwise `price` is in its currency.
   hours?: number;
@@ -132,10 +130,4 @@ export interface YswsItem {
   regionalHours?: Record<string, number>;
   usdPerHour?: number;
   verifiedOnly?: boolean;
-}
-
-export interface YswsShop {
-  items: YswsItem[];
-  program: string;
-  source: string;
 }

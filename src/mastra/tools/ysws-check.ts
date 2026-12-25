@@ -1,8 +1,11 @@
+import { CHAT_CHANNEL_RENDER_CONTEXT_KEY } from '@mastra/core/channels';
+import { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { researchAgent } from '../agents/research';
 import { yswsCheck as config } from '../config';
 import { logger } from '../lib/logger';
+import { shareSlackBudget } from '../lib/slack-budget';
 import { yswsCheckPrompt } from '../prompts/agents/research';
 import { input, output } from '../types/tools/index';
 
@@ -12,7 +15,7 @@ import { input, output } from '../types/tools/index';
 export const yswsCheckTool = createTool({
   id: 'ysws_check',
   description:
-    'Fact-check a YSWS answer before sending it. Required once per turn after ysws_lookup, and the turn cannot answer until it has run. Pass the question, your draft and every claim in it with its source. A research agent rechecks each claim and returns it as confirmed, wrong or unverifiable, in this turn. Answer from its result.',
+    'Fact-check a YSWS answer before sending it. Required once per turn after ysws_lookup, and the turn cannot answer until it has run. Pass the question, your draft and every claim in it with its source. A research agent rechecks each claim and returns it as confirmed, wrong, conflicting or unverifiable, in this turn. Answer from its result.',
   inputSchema: input({
     question: z.string().min(1).describe('What the person asked.'),
     draft: z.string().min(1).describe('Your draft answer, exactly as written.'),
@@ -33,18 +36,32 @@ export const yswsCheckTool = createTool({
     { claims, draft, question },
     { abortSignal, requestContext }
   ) => {
+    // An aborted run closes the Slack stream its context points at, so without
+    // this the checker's timeout would drop the parent turn's answer.
+    const checkerContext = new RequestContext(requestContext.entries());
+    checkerContext.delete(CHAT_CHANNEL_RENDER_CONTEXT_KEY);
+    shareSlackBudget({ from: requestContext, to: checkerContext });
+    const started = Date.now();
     const timeout = AbortSignal.timeout(config.timeoutMs);
     try {
-      const { text } = await researchAgent.generate(
+      const { finishReason, text } = await researchAgent.generate(
         yswsCheckPrompt({ claims, draft, question }),
         {
-          requestContext,
+          requestContext: checkerContext,
           maxSteps: config.maxSteps,
+          prepareStep: () =>
+            Date.now() - started > config.reportAfterMs
+              ? { toolChoice: 'none' }
+              : undefined,
           abortSignal: abortSignal
             ? AbortSignal.any([abortSignal, timeout])
             : timeout,
         }
       );
+      // An aborted run resolves with the text of its finished steps.
+      if (finishReason === 'aborted') {
+        throw new Error('The checker was stopped before it finished.');
+      }
       return {
         report:
           text.trim() ||

@@ -4,6 +4,9 @@ export const nearLimitPrompt =
 export const runLimitPrompt =
   'This run has reached its limit. Stop working and write your final report now, as text for the agent that delegated to you, not for the user, from what you already have: what you found, how sure you are, and what is left undone. Do not call any more tools.';
 
+export const cutOffPrompt = (text: string) =>
+  `This subagent was cut off before it finished, so there is no report. Tell the user that part is not done; do not present it as finished. ${text.trim() ? `What it had written so far:\n${text}` : 'It had written nothing.'}`;
+
 export const turnNearLimitPrompt =
   'This turn is about to hit its time limit, and if it does, nothing more gets posted. Stop starting new work: no new commands, scans, delegations or repo changes. Finish the step you are on, then write your final answer as text from what you already have: what is done, any PR, branch or file links, and what is left undone.';
 
@@ -26,10 +29,10 @@ export const mcpUpPrompt =
   "<mcps>All of the user's MCP servers are connected again.</mcps>";
 
 export const yswsVerifyPrompt =
-  '<ysws_verify>\nYou looked up YSWS data this turn, so you cannot answer yet, and skip, wait and delegation are off until you do. Finish the ysws steps (several lookups with synonyms, the hidden shops, each program confirmed open), then call ysws_check with the question, your draft answer and every claim in it (program open for new ships, deadline, item, price or hours with the sum, rate, what the grant covers, any "none exists" with what you searched) with the source you used. Put the draft only in ysws_check, not in your reply text. It runs in this turn and returns each claim as confirmed, wrong or unverifiable.\n</ysws_verify>';
+  '<ysws_verify>\nYou looked up YSWS data this turn, so you cannot answer yet, and skip, wait and delegation are off until you do. Finish the ysws steps (several lookups with synonyms, the hidden shops, each program confirmed open), then call ysws_check with the question, your draft answer and every claim in it (program open for new ships, deadline, item, price or hours with the sum, rate, what the grant covers, any "none exists" with what you searched) with the source you used. Put the draft only in ysws_check, not in your reply text. It runs in this turn and returns each claim as confirmed, wrong, conflicting or unverifiable.\n</ysws_verify>';
 
 export const yswsCheckedPrompt =
-  '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
+  '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, use the newest value where it found a conflict, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
 
 export const yswsVerifiedPrompt =
-  '<ysws_verify>\nThe YSWS answer was checked and sent. This note no longer applies.\n</ysws_verify>';
+  '<ysws_verify>\nAny earlier YSWS note was for a previous run and no longer applies.\n</ysws_verify>';

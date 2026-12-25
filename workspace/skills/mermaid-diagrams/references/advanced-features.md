@@ -40,42 +40,6 @@ config:
 - `neutral` - Grayscale professional
 - `base` - Minimal base theme for customization
 
-### Theme Examples
-
-**Default Theme:**
-```mermaid
----
-config:
-  theme: default
----
-flowchart LR
-    A[Start] --> B[Process]
-    B --> C{Decision}
-    C -->|Yes| D[Action 1]
-    C -->|No| E[Action 2]
-```
-
-**Dark Theme:**
-```mermaid
----
-config:
-  theme: dark
----
-flowchart LR
-    A[Start] --> B[Process]
-    B --> C{Decision}
-```
-
-**Forest Theme:**
-```mermaid
----
-config:
-  theme: forest
----
-flowchart LR
-    A[Start] --> B[Process]
-```
-
 ## Custom Theme Variables
 
 Override specific colors:
@@ -104,17 +68,6 @@ flowchart TD
 
 ## Layout Options
 
-### Dagre Layout (Default)
-
-```mermaid
----
-config:
-  layout: dagre
----
-flowchart TD
-    A --> B
-```
-
 ### ELK Layout (Advanced)
 
 For complex diagrams with better automatic layout:
@@ -138,19 +91,6 @@ flowchart TD
 - `BRANDES_KOEPF` - Balanced (default)
 
 ## Look Options
-
-### Classic Look
-
-Traditional Mermaid appearance:
-
-```mermaid
----
-config:
-  look: classic
----
-flowchart LR
-    A --> B --> C
-```
 
 ### Hand-Drawn Look
 
@@ -269,21 +209,6 @@ classDiagram
     %%{init: {'theme':'dark'}}%%
 ```
 
-## Directional Hints
-
-Control layout direction for specific nodes:
-
-```mermaid
-flowchart TB
-    A --> B
-    B --> C
-    B --> D
-    C --> E
-    D --> E
-    
-    %% This is a comment - helps organize complex diagrams
-```
-
 ## Click Events and Links
 
 Add interactive elements:
@@ -299,22 +224,6 @@ flowchart LR
     click C "https://mermaid.live" "Try Live Editor"
     
     A --> B --> C
-```
-
-## Tooltips
-
-Add hover information:
-
-```mermaid
-flowchart LR
-    A[Service A]
-    B[Service B]
-    
-    A -.->|REST API| B
-    
-    %% Tooltips are defined with links
-    link A: API Documentation @ https://api.example.com
-    link B: Service Dashboard @ https://dashboard.example.com
 ```
 
 ## Subgraph Styling
@@ -405,19 +314,6 @@ flowchart TB
     linkStyle 4,5,6,7,8,9 stroke:#ff9800,stroke-width:1px
 ```
 
-## Responsive Sizing
-
-Use CSS to make diagrams responsive:
-
-```html
-<div style="max-width: 100%; overflow: auto;">
-    <pre class="mermaid">
-        flowchart LR
-            A --> B --> C
-    </pre>
-</div>
-```
-
 ## SVG Export Options
 
 When exporting to SVG:
@@ -495,17 +391,6 @@ flowchart TD
 
 ## Integration Examples
 
-### Markdown Files
-
-````markdown
-# System Architecture
-
-```mermaid
-flowchart LR
-    A --> B
-```
-````
-
 ### HTML Files
 
 ```html
@@ -513,7 +398,7 @@ flowchart LR
 <html>
 <head>
     <script type="module">
-        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
         mermaid.initialize({ 
             startOnLoad: true,
             theme: 'dark',
@@ -528,29 +413,4 @@ flowchart LR
     </pre>
 </body>
 </html>
-```
-
-### React Components
-
-```jsx
-import React from 'react';
-import mermaid from 'mermaid';
-
-mermaid.initialize({
-    startOnLoad: true,
-    theme: 'forest'
-});
-
-function DiagramComponent() {
-    React.useEffect(() => {
-        mermaid.contentLoaded();
-    }, []);
-    
-    return (
-        <div className="mermaid">
-            flowchart LR
-                A --> B
-        </div>
-    );
-}
 ```

@@ -4,7 +4,7 @@ import type {
 } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import { getMastra } from '../chat/instance';
-import { agent as agentConfig, sandbox as sandboxConfig } from '../config';
+import { sandbox as sandboxConfig } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { memoryThread } from '../lib/memory';
@@ -25,10 +25,7 @@ async function hasRunningBackgroundTask(
     return false;
   }
   try {
-    const thread = await memoryThread({
-      agent: getMastra().getAgentById(agentConfig.id),
-      externalThreadId: threadId,
-    });
+    const thread = await memoryThread(threadId);
     if (!thread) {
       return false;
     }
@@ -40,6 +37,20 @@ async function hasRunningBackgroundTask(
   } catch (error) {
     logger.warn('[sandbox] could not check background tasks', { error });
     return true;
+  }
+}
+
+// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
+// `onAbort`/`onError` call this too, or the sandbox stays live until its own
+// timeout.
+export async function pauseIdleSandbox(
+  requestContext: RequestContext
+): Promise<void> {
+  if (
+    runningJobCount(channelContext(requestContext).threadId) === 0 &&
+    !(await hasRunningBackgroundTask(requestContext))
+  ) {
+    await pauseSandbox(requestContext);
   }
 }
 
@@ -58,7 +69,7 @@ export const sandbox = {
     }
     try {
       const sandbox = await getSandbox(requestContext);
-      await sandbox?.retryOnDead(() =>
+      await sandbox.retryOnDead(() =>
         sandbox.e2b.setTimeout(sandboxConfig.timeout)
       );
     } catch (error) {
@@ -75,12 +86,8 @@ export const sandbox = {
     if (live && threadId) {
       await restoreJobs({ sandbox: live, threadId });
     }
-    if (
-      requestContext &&
-      runningJobCount(threadId) === 0 &&
-      !(await hasRunningBackgroundTask(requestContext))
-    ) {
-      await pauseSandbox(requestContext);
+    if (requestContext) {
+      await pauseIdleSandbox(requestContext);
     }
     return messages;
   },

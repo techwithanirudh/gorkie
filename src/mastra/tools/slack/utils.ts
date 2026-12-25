@@ -1,5 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
+import { LRUCache } from 'lru-cache';
+import pLimit from 'p-limit';
+import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
@@ -43,6 +46,68 @@ export function fileChannels(
   ];
 }
 
+// A canvas shared nowhere has no channel to check. The thread that made it wrote
+// what is in it, so that thread alone may open it, and only for a while.
+export const canvasThreads = new LRUCache<string, string>({
+  max: 1000,
+  ttl: 24 * 60 * 60_000,
+});
+
+// Every thread shares one Slack client, and a rate limit pauses all of it.
+const lookups = pLimit(4);
+
+// One answer per file, in order. Each channel is looked up once, however many
+// of the files are shared in it.
+export async function fileAccess({
+  currentThreadId,
+  files,
+}: {
+  currentThreadId?: string;
+  files: (Parameters<typeof fileChannels>[0] & { id?: string })[];
+}): Promise<('readable' | 'private' | 'unshared' | 'unchecked')[]> {
+  const channels = new Map(
+    await Promise.all(
+      [...new Set(files.flatMap(fileChannels))].map((channelId) =>
+        lookups(async () => {
+          try {
+            await assertReadableChannel({ channelId, currentThreadId });
+            return [channelId, 'readable'] as const;
+          } catch (error) {
+            if (
+              (error instanceof Error && error.message === notReadable) ||
+              slackError(error) === 'channel_not_found'
+            ) {
+              return [channelId, 'private'] as const;
+            }
+            logger.warn(
+              '[slack] could not check whether a channel is readable',
+              {
+                channelId,
+                error,
+              }
+            );
+            return [channelId, 'unchecked'] as const;
+          }
+        })
+      )
+    )
+  );
+  return files.map((file) => {
+    const shared = fileChannels(file).map((id) => channels.get(id));
+    if (shared.length === 0) {
+      return file.id &&
+        currentThreadId &&
+        canvasThreads.get(file.id) === currentThreadId
+        ? 'readable'
+        : 'unshared';
+    }
+    if (shared.includes('readable')) {
+      return 'readable';
+    }
+    return shared.includes('unchecked') ? 'unchecked' : 'private';
+  });
+}
+
 export async function readableSlackFile({
   currentThreadId,
   fileId,
@@ -51,36 +116,23 @@ export async function readableSlackFile({
   fileId: string;
 }) {
   const { file } = await slack.webClient.files.info({ file: fileId });
-  const channelIds = fileChannels(file);
-  if (channelIds.length === 0) {
-    throw new Error('This Slack resource is not associated with a channel.');
-  }
-
-  const checks = await Promise.allSettled(
-    channelIds.map((channelId) =>
-      assertReadableChannel({ channelId, currentThreadId })
-    )
-  );
-  if (checks.some((check) => check.status === 'fulfilled')) {
+  const [access] = file
+    ? await fileAccess({ currentThreadId, files: [{ ...file, id: fileId }] })
+    : [];
+  if (file && access === 'readable') {
     return file;
   }
-
-  const failed = checks.find(
-    (check) =>
-      check.status === 'rejected' &&
-      check.reason?.message !== notReadable &&
-      slackError(check.reason) !== 'channel_not_found'
-  );
-  if (failed?.status === 'rejected') {
+  if (access === 'unchecked') {
     throw new Error(
-      'Could not check whether this Slack resource is readable, so it was not opened. This says nothing about whether it is private. Retry before concluding anything.',
-      { cause: failed.reason }
+      'Could not check whether this Slack resource is readable, so it was not opened. This says nothing about whether it is private. Retry before concluding anything.'
     );
   }
-
-  throw new Error(
-    'Reading or editing Slack resources from another private conversation is not allowed.'
-  );
+  if (access === 'private') {
+    throw new Error(
+      'Reading or editing Slack resources from another private conversation is not allowed.'
+    );
+  }
+  throw new Error('This Slack resource is not associated with a channel.');
 }
 
 export function slackDestination(target: Target): {
@@ -131,7 +183,7 @@ export function assertCanPostTo({
   if (target.type === 'user') {
     if (!ctx.userId || rawId(target.id) !== rawId(ctx.userId)) {
       throw new Error(
-        'gorkie can only DM the person currently asking, not a third party on their behalf. Ask that person to message gorkie directly instead.'
+        'upload_file can only DM a file to the person currently asking, not to anyone else.'
       );
     }
     return;
@@ -148,12 +200,16 @@ export function assertCanPostTo({
   }
   if (rawId(destination) !== rawId(ctx.channelId)) {
     throw new Error(
-      'gorkie can only post into the channel this conversation is already in, not another channel. Ask someone in that channel to post there instead.'
+      'upload_file can only post in the channel this conversation is already in, not in another channel.'
     );
   }
 }
 
-const joinedChannels = new Set<string>();
+// Expires because nothing tells gorkie when it is removed from a channel.
+const joinedChannels = new LRUCache<string, true>({
+  max: 1000,
+  ttl: 10 * 60_000,
+});
 
 export async function joinChannel(channelId: string): Promise<void> {
   const id = rawId(channelId);
@@ -162,15 +218,9 @@ export async function joinChannel(channelId: string): Promise<void> {
   }
   try {
     await slack.webClient.conversations.join({ channel: id });
-    joinedChannels.add(id);
+    joinedChannels.set(id, true);
   } catch (error) {
-    // already_in_channel means the bot is already a member, the state we want,
-    // so remember it and stop re-calling join. Other failures may be transient,
-    // so do not cache and let a later call retry.
-    if (slackError(error) === 'already_in_channel') {
-      joinedChannels.add(id);
-      return;
-    }
+    // A failure may be transient, so it is not cached and a later call retries.
     logger.debug('[slack] could not join the channel', { channelId, error });
   }
 }
@@ -189,6 +239,23 @@ export function slackThreadId({
   return channel && root
     ? slack.encodeThreadId({ channel, threadTs: root })
     : threadId;
+}
+
+const threadRootSchema = z.looseObject({
+  reply_count: z.number().default(0),
+  latest_reply: z.string().optional(),
+});
+
+// Slack puts these on a thread's root message, never on its replies.
+export function threadReplies(message: Message) {
+  const { reply_count: count, latest_reply: latest } = threadRootSchema.parse(
+    message.raw
+  );
+  return { count, latestAt: latest && slackDate(latest) };
+}
+
+export function slackDate(ts: string): string {
+  return new Date(Number(ts) * 1000).toISOString();
 }
 
 export function formatMessage(message: Message) {
@@ -249,7 +316,7 @@ export async function channelLabel(
       const name =
         metadata.channelVisibility === 'workspace'
           ? // The Slack adapter already names a channel "#gorkie".
-            metadata.name && `#${metadata.name.replace(/^#/, '')}`
+            metadata.name
           : 'a private channel';
       if (name) {
         channelNames.set(id, name);

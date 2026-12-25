@@ -1,5 +1,6 @@
 import type { Message } from 'chat';
 import { parseMarkdown } from 'chat';
+import { formatBytes } from '../lib/media';
 
 export function attachments(message: Message): Message {
   if (message.attachments.length === 0) {
@@ -8,20 +9,17 @@ export function attachments(message: Message): Message {
 
   const text = [
     message.text,
-    'Slack attachments, not downloaded yet:',
+    'Slack attachments:',
     ...message.attachments.map((attachment, i) => {
-      const size = attachment.size
-        ? `${Math.ceil(attachment.size / 1024 / 1024)} MB`
-        : undefined;
       const details = [
         attachment.name ?? `file-${i + 1}`,
         attachment.mimeType,
-        size,
-        attachment.url ?? attachment.fetchMetadata?.url,
+        attachment.size ? formatBytes(attachment.size) : undefined,
+        attachment.url,
       ].filter(Boolean);
       return `- ${details.join(', ')}`;
     }),
-    'Call get_slack_file with a Slack file id to download it into the workspace.',
+    'If a file is not already shown or saved in this message, or you need it in the sandbox, call get_slack_file with its Slack file id or URL.',
   ]
     .filter(Boolean)
     .join('\n\n');

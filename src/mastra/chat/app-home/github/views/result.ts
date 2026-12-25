@@ -7,6 +7,8 @@ export const failedModal = (reason: string) => {
     {
       expired_token: 'The code ran out before GitHub confirmed.',
       interrupted: 'Gorkie restarted while waiting, losing track of this code.',
+      unknown: 'Gorkie could not finish the sign-in.',
+      unreachable: 'Gorkie could not reach GitHub.',
     }[reason] ?? `GitHub stopped the sign-in: ${reason}.`;
   // Chat SDK always draws a submit button. No handler takes this callback, so
   // Done just closes, instead of rerunning the sign-in check that sent it here.
@@ -17,7 +19,7 @@ export const failedModal = (reason: string) => {
     closeLabel: 'Close',
     children: [
       CardText(`:warning: ${explained}`),
-      CardText('Press Reconnect for a new code.'),
+      CardText('Connect again from the Home tab for a new code.'),
     ],
   });
 };

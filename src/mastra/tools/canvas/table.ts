@@ -35,6 +35,11 @@ function headingAbove({
   return '';
 }
 
+// Cells are read back as markdown, so a plain # arrives as \#.
+function plain(cell: string): string {
+  return cell.replace(/\\(?=[^\p{L}\p{N}\s])/gu, '').trim();
+}
+
 function findTable({
   blocks,
   match,
@@ -59,21 +64,27 @@ function findTable({
   }
 
   const key = (table: { block: CanvasTableBlock; index: number }) =>
-    match.by === 'section'
-      ? headingAbove({ blocks, index: table.index })
-      : table.block.rows[0]?.[0];
-  const wanted = (match.by === 'section' ? match.header : match.text)
-    .trim()
-    .toLowerCase();
-  const target = tables.find(
-    (table) => key(table)?.trim().toLowerCase() === wanted
-  );
+    plain(
+      match.by === 'section'
+        ? headingAbove({ blocks, index: table.index })
+        : (table.block.rows[0]?.[0] ?? '')
+    );
+  const wanted = plain(
+    match.by === 'section' ? match.header : match.text
+  ).toLowerCase();
+  const matches = tables.filter((table) => key(table).toLowerCase() === wanted);
+  const [target] = matches;
   if (!target) {
     const found = tables.map(key).filter(Boolean).join(', ');
     throw new Error(
       match.by === 'section'
         ? `No table sits under a heading called "${match.header}". Tables sit under: ${found || 'no headings at all'}.`
         : `No table starts with the first cell "${match.text}". Tables start with: ${found || 'no data rows at all'}.`
+    );
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `${matches.length} tables match that ${match.by === 'section' ? 'heading' : 'first cell'}, so nothing was changed. Match by index instead, one of: ${matches.map((table) => tables.indexOf(table)).join(', ')}.`
     );
   }
   return target;
@@ -118,7 +129,8 @@ async function assertTableWritten({
   }
   const written = tables.find(
     (table) =>
-      table.block.header.join('\u0000') === expected.header.join('\u0000') &&
+      table.block.header.map(plain).join('\u0000') ===
+        expected.header.map(plain).join('\u0000') &&
       table.block.rows.length === expected.rows.length
   );
   if (!written) {
@@ -158,7 +170,8 @@ export const updateCanvasTableTool = createTool({
     rowCount: z.number().int(),
     markdown: z.string().optional(),
   }),
-  requireApproval: ({ canvasId }, ctx) =>
+  requireApproval: ({ canvasId, dryRun }, ctx) =>
+    !dryRun &&
     canvasWriteNeedsApproval({
       canvasId,
       requestContext: ctx?.requestContext,
@@ -185,21 +198,17 @@ export const updateCanvasTableTool = createTool({
         ? parsed.slice(1)
         : parsed;
     const tables = tableBlocks(blocks);
-    const { block: current, index: tableIndex } = findTable({
-      blocks,
-      match,
-      tables,
-    });
+    const target = findTable({ blocks, match, tables });
 
-    const next = patchTable({ table: current, header, rows });
+    const next = patchTable({ table: target.block, header, rows });
     const markdown = blocksToMarkdown(
-      blocks.map((block, index) => (index === tableIndex ? next : block))
+      blocks.map((block, index) => (index === target.index ? next : block))
     );
     const result = {
       canvasId,
       header: next.header,
       rowCount: next.rows.length,
-      tableIndex,
+      tableIndex: tables.indexOf(target),
     };
 
     if (dryRun) {

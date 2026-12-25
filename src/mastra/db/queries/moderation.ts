@@ -33,9 +33,6 @@ export async function recordDecision(
   row: NewModerationEvent
 ): Promise<ModerationEvent> {
   const [event] = await db.insert(moderationEvents).values(row).returning();
-  if (!event) {
-    throw new Error(`Could not record the ${row.action}.`);
-  }
   return event;
 }
 

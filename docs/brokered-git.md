@@ -1,24 +1,14 @@
 # Brokered git credentials in the sandbox
 
-The sandbox holds no GitHub token. `github_checkout` and `github_push_branch` borrow one at the E2B firewall for the length of a single git command: the rule injects `Authorization: Basic base64(x-access-token:TOKEN)` on egress to `github.com`, so the remote URL stays clean and nothing lands in `.git/config`.
+The sandbox holds no GitHub token. `github_checkout` and `github_push_branch` borrow one at the E2B firewall for the length of one checkout or push, which may run several git commands. A checkout of a repository known to be public borrows none. The rule injects `Authorization: Basic base64(x-access-token:TOKEN)` on egress to `github.com`, so the remote URL stays clean and nothing lands in `.git/config`.
 
 Ported from [`vercel-labs/eve-software-factory-template`](https://github.com/vercel-labs/eve-software-factory-template) at commit `0d630a2`.
 
-## Code
+The code is `tools/github/git.ts` (`withCredential`, the credential window), `checkout.ts` and `push.ts` beside it. Paths here are relative to `src/mastra/`.
 
-| gorkie | eve |
-| --- | --- |
-| `tools/github/git.ts` (`withCredential`, the credential window) | `agent/lib/github/git-remote.ts` |
-| `tools/github/checkout.ts` | `agent/subagents/*/tools/checkout_branch.ts` |
-| `tools/github/push.ts` | `agent/subagents/implementer/tools/push_branch.ts` |
-| `lib/github/access.ts` and `asksBefore` in `types/approval.ts` | `agent/lib/github/approval.ts` |
-| `tools/github/index.ts` | `agent/extensions/github.ts` |
+Two deliberate differences. eve clones once at template build so its checkout tool only fetches; gorkie has no bootstrap step, so `github_checkout` clones or fetches and is safe to re-run. eve serves one repository from one directory; gorkie derives `/home/user/<owner>__<repo>` (lower case) per repository.
 
-Paths are relative to `src/mastra/`. `tools/github/allowlist.ts` (which SDK tools are exposed) and `tools/github/handoff.ts` (the plan a shared thread gets instead of a tool call) have no eve counterpart.
-
-Two deliberate differences. eve clones once at template build so its checkout tool only fetches; gorkie has no bootstrap step, so `github_checkout` clones or fetches and is safe to re-run. eve serves one repository from one directory; gorkie derives `/home/user/<repo>` per repository.
-
-eve's approval policies key on trusted, autonomous, and schedule callers, which gorkie has no equivalent of: every turn is one attended person acting with their own credential, so the only axis is their App Home preset.
+eve's approval policies key on trusted, autonomous, and schedule callers, which gorkie has no equivalent of. A turn, including an unattended scheduled one, acts with the credential of the person behind it. Approval depends on their App Home preset, on whether the turn is in a DM, and for a checkout on whether the repository is private.
 
 ## Verified
 

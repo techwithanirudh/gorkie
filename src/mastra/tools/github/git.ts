@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { E2BSandbox } from '@mastra/e2b';
 import { sandbox as sandboxConfig } from '../../config';
 import { githubAccessToken } from '../../lib/github';
@@ -64,6 +65,44 @@ const serialize = async <T>({
   }
 };
 
+// E2B rate limits every sandbox call together, so retries wait it out.
+const retryDelayMs = (attempt: number): number => attempt * 2000;
+
+// Errors that mean E2B turned a request away without applying it.
+const refusals = new Set(['AuthenticationError', 'RateLimitError']);
+
+// A failed drop leaves the token injected for everything in the sandbox, which
+// is keyed on the thread and outlives this turn.
+const closeWindow = async (sandbox: E2BSandbox): Promise<void> => {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: retries are sequential
+      await sandbox.e2b.updateNetwork({ rules: {} });
+      return;
+    } catch (error) {
+      logger.error('[github] failed to drop the credential', {
+        attempt,
+        error,
+        sandboxId: sandbox.e2b.sandboxId,
+      });
+      if (attempt < 3) {
+        await sleep(retryDelayMs(attempt));
+      }
+    }
+  }
+  // Killing is the only way left to close the window; the next turn gets a
+  // fresh sandbox under the same id.
+  await sandbox.e2b.kill().catch((error: unknown) => {
+    logger.error('[github] failed to kill a credentialed sandbox', {
+      error,
+      sandboxId: sandbox.e2b.sandboxId,
+    });
+  });
+  throw new Error(
+    'Could not close the GitHub credential window, so the sandbox was discarded. Files in it are gone; check out the repository again.'
+  );
+};
+
 export const withCredential = async <T>({
   operation,
   sandbox,
@@ -78,9 +117,10 @@ export const withCredential = async <T>({
     throw new Error('GitHub is not connected. Ask them to sign in again.');
   }
   return await serialize({
-    key: sandbox.e2b.sandboxId,
+    key: sandbox.id,
     work: () =>
       sandbox.retryOnDead(async () => {
+        let mayBeOpen = false;
         // Most open failures are transient and pass on a retry.
         for (let attempt = 1; ; attempt++) {
           try {
@@ -104,21 +144,6 @@ export const withCredential = async <T>({
               attempt,
               kind: error instanceof Error ? error.name : typeof error,
             });
-            if (attempt < 3) {
-              continue;
-            }
-            // An attempt that timed out may still have applied, so the rules
-            // are dropped before giving up.
-            await sandbox.e2b
-              .updateNetwork({ rules: {} })
-              .catch((dropError: unknown) => {
-                logger.warn('[github] failed to drop after a failed open', {
-                  kind:
-                    dropError instanceof Error
-                      ? dropError.name
-                      : typeof dropError,
-                });
-              });
             // retryOnDead must see a dead sandbox to restart it, and that
             // error carries only the sandbox id. Any other error could echo
             // the request, which holds the token, so it is not passed on.
@@ -128,6 +153,15 @@ export const withCredential = async <T>({
             ) {
               throw error;
             }
+            mayBeOpen ||= !(error instanceof Error && refusals.has(error.name));
+            if (attempt < 3) {
+              await sleep(retryDelayMs(attempt));
+              continue;
+            }
+            // An attempt that timed out may still have applied.
+            if (mayBeOpen) {
+              await closeWindow(sandbox);
+            }
             // biome-ignore lint/style/useErrorCause: dropping the cause is the point; it can carry the token
             throw new Error('Could not open the GitHub credential window.');
           }
@@ -136,35 +170,7 @@ export const withCredential = async <T>({
           (value) => ({ ok: true as const, value }),
           (error: unknown) => ({ ok: false as const, error })
         );
-        // A failed drop leaves the token injected for everything in the
-        // sandbox, which is keyed on the thread and outlives this turn.
-        let dropped = false;
-        for (let attempt = 1; attempt <= 3 && !dropped; attempt++) {
-          try {
-            // biome-ignore lint/performance/noAwaitInLoops: retries are sequential
-            await sandbox.e2b.updateNetwork({ rules: {} });
-            dropped = true;
-          } catch (error) {
-            logger.error('[github] failed to drop the credential', {
-              attempt,
-              error,
-              sandboxId: sandbox.e2b.sandboxId,
-            });
-          }
-        }
-        if (!dropped) {
-          // Killing is the only way left to close the window; the next turn
-          // gets a fresh sandbox under the same id.
-          await sandbox.e2b.kill().catch((error: unknown) => {
-            logger.error('[github] failed to kill a credentialed sandbox', {
-              error,
-              sandboxId: sandbox.e2b.sandboxId,
-            });
-          });
-          throw new Error(
-            'Could not close the GitHub credential window, so the sandbox was discarded. Files in it are gone; check out the repository again.'
-          );
-        }
+        await closeWindow(sandbox);
         if (!outcome.ok) {
           throw outcome.error;
         }

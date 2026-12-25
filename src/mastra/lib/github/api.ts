@@ -17,11 +17,16 @@ async function githubApi({
     });
     return { data: response.data };
   } catch (error) {
-    const status = z.object({ status: z.number() }).safeParse(error)
-      .data?.status;
-    return {
-      error: status ? `GitHub returned ${status}.` : "Couldn't reach GitHub.",
-    };
+    // Octokit gives a network failure or timeout status 500 too, so only a
+    // `response` means that GitHub answered.
+    const status = z
+      .object({ response: z.object({ status: z.number() }) })
+      .safeParse(error).data?.response.status;
+    const reason = status
+      ? `GitHub returned ${status}.`
+      : "Couldn't reach GitHub.";
+    logger.warn('[github] request failed', { path, reason });
+    return { error: reason };
   }
 }
 
@@ -44,9 +49,6 @@ export async function countInstallations(
 ): Promise<number | undefined> {
   const body = await githubApi({ path: '/user/installations', token });
   if ('error' in body) {
-    logger.warn('[github] could not count installations', {
-      error: body.error,
-    });
     return;
   }
   return z.object({ total_count: z.number() }).safeParse(body.data).data
@@ -56,20 +58,20 @@ export async function countInstallations(
 // A user token from a GitHub App writes only where the App is installed, while
 // `permissions.push` on the repo reflects the user alone. An installation
 // covers only its own account's repositories, so only that one is checked.
-async function installationCovers({
+async function appPush({
   repository,
   token,
 }: {
   repository: string;
   token: string;
-}): Promise<boolean> {
+}): Promise<RepoPush> {
   const [owner = '', name = ''] = repository.toLowerCase().split('/');
   const installations = await githubApi({
     path: '/user/installations?per_page=100',
     token,
   });
   if ('error' in installations) {
-    return false;
+    return 'unknown';
   }
   const installation = z
     .object({
@@ -86,10 +88,10 @@ async function installationCovers({
       (entry) => entry.account?.login.toLowerCase() === owner
     );
   if (!installation) {
-    return false;
+    return 'not-installed';
   }
   if (installation.repository_selection === 'all') {
-    return true;
+    return 'allowed';
   }
   for (let page = 1; ; page++) {
     // biome-ignore lint/performance/noAwaitInLoops: pages are sequential
@@ -97,20 +99,18 @@ async function installationCovers({
       path: `/user/installations/${installation.id}/repositories?per_page=100&page=${page}`,
       token,
     });
-    const repositories =
-      'error' in body
-        ? undefined
-        : z
-            .object({ repositories: z.array(z.object({ name: z.string() })) })
-            .safeParse(body.data).data?.repositories;
-    if (!repositories?.length) {
-      return false;
+    if ('error' in body) {
+      return 'unknown';
     }
+    const repositories =
+      z
+        .object({ repositories: z.array(z.object({ name: z.string() })) })
+        .safeParse(body.data).data?.repositories ?? [];
     if (repositories.some((entry) => entry.name.toLowerCase() === name)) {
-      return true;
+      return 'allowed';
     }
     if (repositories.length < 100) {
-      return false;
+      return 'not-installed';
     }
   }
 }
@@ -132,11 +132,10 @@ export async function repoAccess({
       permissions: z.object({ push: z.boolean() }).optional(),
     })
     .safeParse(body.data).data;
-  let push: RepoPush = 'denied';
-  if (parsed?.permissions?.push === true) {
-    push = (await installationCovers({ repository, token }))
-      ? 'allowed'
-      : 'not-installed';
-  }
-  return { private: parsed?.private !== false, push };
+  return {
+    private: parsed?.private !== false,
+    push: parsed?.permissions?.push
+      ? await appPush({ repository, token })
+      : 'denied',
+  };
 }

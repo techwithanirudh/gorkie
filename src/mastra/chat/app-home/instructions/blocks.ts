@@ -1,5 +1,5 @@
 import type { HomeSection } from '../../../types';
-import { heading, note, section } from '../blocks';
+import { button, heading, note, section } from '../blocks';
 import { ids } from './ids';
 
 export function customInstructionsBlocks(
@@ -21,33 +21,23 @@ export function customInstructionsBlocks(
       {
         type: 'actions',
         elements: [
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: instructions ? 'Edit' : 'Add' },
-            action_id: ids.edit,
-          },
+          button({ id: ids.edit, label: instructions ? 'Edit' : 'Add' }),
           ...(instructions
             ? [
-                {
-                  type: 'button',
-                  text: { type: 'plain_text', text: 'Clear' },
-                  action_id: ids.clear,
-                  style: 'danger',
+                button({
+                  id: ids.clear,
+                  label: 'Clear',
                   confirm: {
-                    title: { type: 'plain_text', text: 'Clear instructions?' },
-                    text: {
-                      type: 'mrkdwn',
-                      text: 'This removes your custom instructions. Gorkie goes back to its default personality for you.',
-                    },
-                    confirm: { type: 'plain_text', text: 'Clear' },
-                    deny: { type: 'plain_text', text: 'Cancel' },
+                    title: 'Clear instructions?',
+                    text: 'This removes your custom instructions. Gorkie goes back to its default personality for you.',
+                    yes: 'Clear',
+                    no: 'Cancel',
                   },
-                },
+                }),
               ]
             : []),
         ],
       },
     ],
-    trailing: [{ type: 'divider' }],
   };
 }

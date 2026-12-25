@@ -1,6 +1,6 @@
 import type { Processor } from '@mastra/core/processors';
 import { z } from 'zod';
-import { setThreadState, threadState } from '../chat/state';
+import { runChannels, setThreadState, threadState } from '../chat/state';
 import {
   addAction,
   liveStatus,
@@ -80,8 +80,16 @@ export const progress = {
     'Groups tool activity into temporary work steps in the reply stream.',
   processDataParts: true,
   async processOutputStream({ agent, part, requestContext, state }) {
-    if (!channelContext(requestContext).threadId) {
-      return Promise.resolve(part);
+    const channel = channelContext(requestContext);
+    const { threadId, userId } = channel;
+    if (!(requestContext && threadId)) {
+      return part;
+    }
+    // Only the run's own steps count. A subagent's tool calls pass through here
+    // under its own run id, and it can outlast the turn: recorded as this
+    // person's, it would hold up everyone else in the thread.
+    if (part.type === 'step-start') {
+      runChannels.set(part.runId, channel);
     }
     const turn: Turn = turns.get(state) ?? {
       phases: [],
@@ -176,7 +184,7 @@ export const progress = {
           toolName: ownName,
         });
         if (label === null) {
-          return Promise.resolve(part);
+          return part;
         }
         const phase =
           delegatedPhase ??
@@ -236,8 +244,7 @@ export const progress = {
     if (part.type === 'tool-call-approval') {
       advance({ title: 'waiting for your approval', automatic: false });
       turn.outcome = 'Asked for approval';
-      const { threadId, userId } = channelContext(requestContext);
-      if (threadId && userId) {
+      if (userId) {
         const requesters = (await threadState({ id: threadId }))
           ?.approvalRequesters;
         await setThreadState({
@@ -259,50 +266,40 @@ export const progress = {
     if (part.type === 'text-end' && turn.replied) {
       turn.textEnded = true;
     }
-    if (
-      part.type === 'text-delta' &&
-      turn.textEnded &&
-      part.payload.text.trim()
-    ) {
-      turn.textEnded = false;
-      part.payload.text = `\n\n${part.payload.text}`;
-    }
-    if (
-      part.type === 'text-delta' &&
-      part.payload.text.trim() &&
-      !turn.replied
-    ) {
-      turn.replied = true;
+    if (part.type === 'text-delta' && part.payload.text.trim()) {
       turn.outcome = 'Completed';
-      turn.calls.clear();
-      for (const phase of [...turn.phases, ...turn.delegations.values()]) {
-        phase.current = false;
-        chunks.push(taskUpdate({ phase, calls: turn.calls }));
+      if (turn.textEnded) {
+        turn.textEnded = false;
+        part.payload.text = `\n\n${part.payload.text}`;
+      }
+      if (!turn.replied) {
+        turn.replied = true;
+        turn.calls.clear();
+        for (const phase of [...turn.phases, ...turn.delegations.values()]) {
+          phase.current = false;
+          chunks.push(taskUpdate({ phase, calls: turn.calls }));
+        }
       }
     }
-    const { threadId } = channelContext(requestContext);
     const status = current()?.title || 'working';
     if (['finish', 'error', 'abort'].includes(part.type)) {
       endTurn({ state, threadId });
-    } else if (threadId) {
+    } else {
       liveStatus.set(threadId, statusText(status));
-      if (requestContext) {
-        runContexts.set(threadId, requestContext);
-      }
+      runContexts.set(threadId, requestContext);
     }
-    return Promise.resolve({
+    return {
       ...part,
       metadata: {
         ...part.metadata,
         gorkieActivity: {
           chunks,
-          replied: turn.replied,
           outcome: turn.outcome,
           startedAt: turn.startedAt,
           status,
         },
       },
-    });
+    };
   },
   processOutputResult({ messages, requestContext, state }) {
     endTurn({ state, threadId: channelContext(requestContext).threadId });

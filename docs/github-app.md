@@ -96,10 +96,11 @@ does not install the app or grant repository access.
 ## Report back
 - `GITHUB_APP_CLIENT_ID` = the Client ID
 - `GITHUB_APP_CLIENT_SECRET` = the client secret
+- `GITHUB_APP_SLUG` = the last part of the app's `https://github.com/apps/<slug>` URL
 - Which account/org it was installed on, and how many repositories
 - Confirm Device Flow is enabled and webhooks are off
 
-These two values go in Gorkie's `.env`. Both are required; the bot will not
+These three values go in Gorkie's `.env`. All are required; the bot will not
 start without them.
 ````
 
@@ -131,7 +132,7 @@ something each person does once.
 
 **No private key.** A private key mints installation tokens, which act as
 `gorkie[bot]` rather than as a person. Gorkie uses user access tokens so actions
-carry the name of whoever asked. Only the client id and secret are read.
+carry the name of whoever asked.
 
 **No webhooks.** Those are for an app that reacts to GitHub events, which would
 need a public HTTPS endpoint. Gorkie is driven from Slack.
@@ -144,13 +145,14 @@ with credentials that live forever.
 
 ## After it exists
 
-Set both values in `.env`:
+Set the three values in `.env`:
 
 ```bash
 GITHUB_APP_CLIENT_ID="Iv23li..."
 GITHUB_APP_CLIENT_SECRET="..."
+GITHUB_APP_SLUG="..."
 ```
 
-Anyone in Slack can then open Gorkie's Home tab and click **Sign in with
-GitHub**. To change which repositories are shared later, they go to
+Anyone in Slack can then open Gorkie's Home tab and click **Connect** under
+GitHub. To change which repositories are shared later, they go to
 <https://github.com/settings/installations> without touching Slack.

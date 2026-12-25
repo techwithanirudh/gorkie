@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { Modal, TextInput } from 'chat';
 import {
   listMCPServers,
@@ -12,6 +13,7 @@ import { findMCPConnectionError } from '../../../mcp/user-servers';
 import { mcpServerSchema, toolPermissionSchema } from '../../../types';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
+import { guardedSave } from '../save';
 import { publishHome, refreshHome } from '../view';
 import { ids, MAX_SERVERS } from './ids';
 import { configureModal } from './views';
@@ -48,7 +50,11 @@ async function addServer({
       errors: isGitHub ? { url: message } : { name: message },
     };
   }
-  const urlError = await findMCPUrlError(parsed.data.url);
+  // Slack needs the ack within 3 seconds, and a dead nameserver takes longer.
+  const urlError = await Promise.race([
+    findMCPUrlError(parsed.data.url),
+    delay(2000, "Couldn't resolve that hostname."),
+  ]);
   if (urlError) {
     return { action: 'errors', errors: { url: urlError } };
   }
@@ -73,10 +79,10 @@ async function addServer({
         name: server.name,
         error: connectionError ?? null,
       });
-      await publishHome(userId);
+      refreshHome(userId);
     })
     .catch((error: unknown) => {
-      logger.debug('[mcp] background connection probe failed', {
+      logger.warn('[mcp] could not record the connection check', {
         error,
         name: server.name,
         userId,
@@ -153,28 +159,27 @@ export function registerMCPServers(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    guarded(async (event) => {
-      const permission = toolPermissionSchema.safeParse(
-        event.values.permission
-      );
-      if (event.privateMetadata && permission.success) {
-        await setMCPServerPermission({
-          name: event.privateMetadata,
-          permission: permission.data,
-          userId: event.user.userId,
-        });
-      }
-      refreshHome(event.user.userId);
+    guardedSave({
+      field: 'permission',
+      save: async (event) => {
+        if (event.privateMetadata) {
+          await setMCPServerPermission({
+            name: event.privateMetadata,
+            permission: toolPermissionSchema.parse(event.values.permission),
+            userId: event.user.userId,
+          });
+        }
+        refreshHome(event.user.userId);
+      },
     })
   );
 
   bot.onModalSubmit(
     ids.modal,
-    guarded((event) =>
-      addServer({
-        userId: event.user.userId,
-        values: event.values,
-      })
-    )
+    guardedSave({
+      field: 'name',
+      save: (event) =>
+        addServer({ userId: event.user.userId, values: event.values }),
+    })
   );
 }

@@ -31,10 +31,18 @@ const timedOut = z.object({
   }),
 });
 
-function capResult(outcome: unknown): unknown {
-  const size = JSON.stringify(outcome ?? null)?.length ?? 0;
-  if (size <= 60_000) {
+function capResult(outcome: object): object {
+  if (JSON.stringify(outcome).length <= 60_000) {
     return outcome;
+  }
+  // Long logs must not hide a short result or the program's real error.
+  const withoutLogs = {
+    ...outcome,
+    logs: ['Logs dropped: the output was over the 60000 character limit.'],
+  };
+  const size = JSON.stringify(withoutLogs).length;
+  if (size <= 60_000) {
+    return withoutLogs;
   }
   return {
     success: false,

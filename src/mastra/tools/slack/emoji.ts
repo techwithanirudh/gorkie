@@ -89,7 +89,6 @@ export async function downloadEmoji({
   });
   const path = sandboxPath('downloads', savedName);
   await sandbox.retryOnDead(async () => {
-    await sandbox.e2b.files.makeDir(sandboxPath('downloads'));
     await sandbox.e2b.files.write(path, new Uint8Array(bytes).buffer, {
       signal,
     });

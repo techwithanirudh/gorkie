@@ -16,8 +16,17 @@ export const sandbox = {
   workdir: '/home/user',
 };
 
+// Cloudflare deletes an account made by `wrangler deploy --temporary` after this
+// long unless someone claims it.
+export const temporaryDeploy = {
+  lifetimeMinutes: 60,
+};
+
 export const upload = {
   maxBytes: 1_000_000_000,
+  maxFiles: 10,
+  // Messages with files, not files.
+  maxPerTurn: 5,
 };
 
 export const file = {
@@ -39,7 +48,7 @@ export const image = {
 
 export const agentmail = {
   inbox: 'gorkie@agentmail.to',
-  // Attachments travel base64-encoded inside one MCP request, a third larger.
+  // Attachments travel base64-encoded inside one API request, a third larger.
   maxAttachmentBytes: 10 * 1024 * 1024,
 };
 
@@ -54,6 +63,11 @@ export const agent = {
   maxSteps: 1000,
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
   turnTimeoutMs: 45 * 60 * 1000,
+  // How often a message held back by someone else's turn checks for its own.
+  turnPollMs: 250,
+  // A thread refuses a message while an answer is still being posted, or for the
+  // 15 seconds an expired run keeps its lease.
+  refusedSendMs: 5 * 60_000,
 };
 
 // A YSWS turn cannot answer until ysws_check has run. The checker runs inline,
@@ -61,6 +75,8 @@ export const agent = {
 // a turn that keeps calling tools still ends with a written answer.
 export const yswsCheck = {
   timeoutMs: 4 * 60 * 1000,
+  // The checker loses its tools here, so it writes its report before the timeout.
+  reportAfterMs: 3 * 60 * 1000,
   maxSteps: 25,
   // Tool steps after the first ysws_lookup before the check is forced.
   stepsBeforeCheck: 15,
@@ -149,7 +165,8 @@ export const backgroundTasks = {
   globalConcurrency: 10,
   perAgentConcurrency: 5,
   timeoutMs: taskTimeoutMs,
-  untilIdleMaxIdleMs: taskTimeoutMs + 5 * 60 * 1000,
+  // How long an activity card follows a task before it calls it failed.
+  followTimeoutMs: taskTimeoutMs + 5 * 60 * 1000,
   cleanupIntervalMs: 60 * 60 * 1000,
 };
 
@@ -171,9 +188,6 @@ export const activity = {
   // every thread, so edits share one limiter at 40 a minute, smoothed.
   editIntervalMs: 2000,
   slackEdits: { limit: 2, interval: 3000 },
-  // The Slack adapter's DEFAULT_STREAM_SEGMENT_MAX_AGE_MS: a native stream
-  // older than this is continued in a new message.
-  streamSegmentMaxAgeMs: 240_000,
   maxPhases: 8,
   maxTools: 32,
   taskPollMs: 5000,

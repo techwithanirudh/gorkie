@@ -30,6 +30,12 @@ export function defaultErrorProcessors() {
             ),
           maxRetries: 0,
         },
+        // A hung model has already cost the whole step limit, so the next model
+        // answers instead of waiting that long again.
+        {
+          match: (error) => /modelSettings\.timeout/.test(errorMessage(error)),
+          maxRetries: 0,
+        },
         // A 400 is deterministic, so fall through to the next model instead.
         { match: isBadRequestError, maxRetries: 0 },
         {

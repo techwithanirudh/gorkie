@@ -10,7 +10,7 @@ import type {
   WriteOptions,
 } from '@mastra/core/workspace';
 import { PermissionError } from '@mastra/core/workspace';
-import { type E2BSandbox, E2BSandboxFilesystem } from '@mastra/e2b';
+import { E2BSandboxFilesystem } from '@mastra/e2b';
 import { sandbox as config, file as fileLimits } from '../config';
 
 // Mastra's E2B filesystem resolves relative paths against "/", confines
@@ -18,10 +18,6 @@ import { sandbox as config, file as fileLimits } from '../config';
 // directory and /tmp, and refuses reads that could exhaust host memory.
 export class E2BFilesystem extends E2BSandboxFilesystem {
   readonly basePath = config.workdir;
-
-  constructor({ sandbox }: { sandbox: E2BSandbox }) {
-    super(sandbox);
-  }
 
   override async readFile(
     path: string,

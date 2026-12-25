@@ -14,7 +14,7 @@ export interface GitHubCredential {
   token: string;
 }
 
-export type RepoPush = 'allowed' | 'denied' | 'not-installed';
+export type RepoPush = 'allowed' | 'denied' | 'not-installed' | 'unknown';
 
 export type GitHubPermission = (typeof GITHUB_PERMISSIONS)[number];
 
@@ -31,16 +31,14 @@ export const repositorySchema = z
     'Expected "owner/repo".'
   );
 
+// What `git check-ref-format --branch` refuses, plus a leading `+`, which would
+// make a fetch of the name a forced one.
+const INVALID_BRANCH =
+  /^[-+/.]|^@?$|[\s\p{Cc}~^:?*[\\]|\.\.|\/[/.]|@\{|\.lock(?:\/|$)|[/.]$/u;
+
 export const branchSchema = z
   .string()
-  .regex(
-    /^[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?$/,
-    'Not a valid branch name.'
-  )
-  .refine(
-    (value) => !(value.includes('..') || value.includes('//')),
-    'Not a valid branch name.'
-  )
+  .refine((value) => !INVALID_BRANCH.test(value), 'Not a valid branch name.')
   .refine(
     (value) => !(value.startsWith('refs/') || value === 'HEAD'),
     'Pass the branch name without a refs/ prefix.'

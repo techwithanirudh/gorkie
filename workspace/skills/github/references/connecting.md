@@ -27,9 +27,9 @@ Picking "All repositories" at step 3 hands over every repo on the account, which
 
 ## Settings in the Home tab
 
-**Configure** holds two settings per connection, GitHub's own and one for each MCP server they have added.
+GitHub's **Configure** holds two settings. Each MCP server they have added has its own **Configure** with only the first.
 
-The first is when Gorkie stops and asks. The default asks before writing or deleting; the alternatives are asking for every call, or never asking. Someone who finds the prompts tiring should change that setting rather than be talked out of caring.
+The first is when Gorkie stops and asks. GitHub starts at asking for everything, reads included; the alternatives are asking before writing or deleting, or never asking, which is offered only while GitHub is limited to DMs. An MCP server starts at asking before writing or deleting; the alternatives are asking for everything, or only before deleting. Someone who finds the prompts tiring should change that setting rather than be talked out of caring.
 
 The second is where GitHub tools may run. By default they run only in a DM, and in a shared thread they hand back a plan to send instead, because a thread is shared and the account is one person's. The other option lets them run in shared threads too, and says plainly what that costs.
 

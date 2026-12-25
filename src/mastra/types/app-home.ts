@@ -4,5 +4,4 @@ export interface HomeSection {
   fixed: Block[];
   overflow?: (dropped: number) => Block;
   rows?: Block[][];
-  trailing?: Block[];
 }

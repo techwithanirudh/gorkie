@@ -3,12 +3,14 @@ import type {
   ProcessInputStepArgs,
   Processor,
 } from '@mastra/core/processors';
-import { yswsCheck as config } from '../config';
+import { agent, yswsCheck as config, wrapUp } from '../config';
+import { toolCall } from '../lib/tools';
 import {
   yswsCheckedPrompt,
   yswsVerifiedPrompt,
   yswsVerifyPrompt,
 } from '../prompts/processors';
+import { subagentToolNames } from '../types/progress';
 
 // A turn that looked something up in ysws_lookup has to end with a written,
 // checked answer. Delegating the check to background agent-research let the
@@ -19,13 +21,7 @@ import {
 // tool steps that tool is ysws_check. After it, the model may make
 // stepsAfterCheck more tool calls and then has to write.
 const CHECK = 'ysws_check';
-const hidden = new Set([
-  'skip',
-  'wait',
-  'post_message',
-  'agent-research',
-  'agent-explore',
-]);
+const hidden = new Set(['skip', 'wait', 'post_message', ...subagentToolNames]);
 
 type Stage =
   | { kind: 'none' }
@@ -37,14 +33,15 @@ type Stage =
 function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
   // A step that ended without tool calls (text only, or a failed model call
   // before the fallback) has no toolCalls array.
-  const calls = (steps ?? []).map(({ toolCalls }) =>
+  const calls = steps.map(({ toolCalls }) =>
     (toolCalls ?? []).map(({ toolName }) => toolName)
   );
   const looked = calls.findIndex((names) => names.includes('ysws_lookup'));
   if (looked === -1) {
     return { kind: 'none' };
   }
-  const checked = calls.findIndex((names) => names.includes(CHECK));
+  // Rejected input is a failed call, so the check still has to run.
+  const checked = steps.findIndex((step) => toolCall(CHECK)({ steps: [step] }));
   return checked === -1
     ? { kind: 'unchecked', steps: calls.length - looked }
     : { kind: 'checked', steps: calls.length - 1 - checked };
@@ -60,9 +57,14 @@ export const yswsVerify = {
   name: 'YSWS Verify',
   description:
     'Makes a YSWS turn check its claims with ysws_check and end with a written answer.',
-  processInputStep: ({ steps, tools }: ProcessInputStepArgs) => {
+  processInputStep: ({ state, steps, tools }: ProcessInputStepArgs) => {
+    state.startedAt ??= Date.now();
+    // wrapUp tells the model to answer without tools from this point on.
+    const outOfTime =
+      Date.now() - Number(state.startedAt) >=
+      agent.turnTimeoutMs - wrapUp.orchestrator.stopBeforeMs;
     const current = stage({ steps });
-    if (current.kind === 'none') {
+    if (current.kind === 'none' || outOfTime) {
       return;
     }
     if (current.kind === 'unchecked') {

@@ -1,6 +1,7 @@
 import type { Thread } from 'chat';
 import { LRUCache } from 'lru-cache';
 import { logger } from '../lib/logger';
+import type { ChannelContext } from '../types';
 import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
 
@@ -25,6 +26,10 @@ export const answeredTurns = new Map<string, boolean>();
 // ends answered moves lastSeenMessage up to it.
 export const inFlightMessages = new Map<string, string>();
 
+// Who each recent run acts for and where, by run id. A run that is missing here
+// counts as someone else's.
+export const runChannels = new LRUCache<string, ChannelContext>({ max: 1000 });
+
 export function turnKey({
   messageId,
   threadId,
@@ -48,6 +53,11 @@ async function loadState(threadId: string): Promise<ThreadState> {
   }
   const store = await stateStore();
   const stored = await store.getState({ threadId, type: 'gorkie:chat' });
+  // A save can finish while this read is on its way back, and it is newer.
+  const saved = cache.get(threadId);
+  if (saved) {
+    return saved;
+  }
   const state = threadStateSchema.safeParse(stored ?? {}).data ?? {};
   cache.set(threadId, state);
   return state;
