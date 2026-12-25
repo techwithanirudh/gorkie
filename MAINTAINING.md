@@ -711,7 +711,8 @@ key was live is unreadable after switching back.
   The lockfile copy exists because the output's install once resolved newer
   Mastra packages than dev and crash-looped (`scripts/postbuild.ts`).
 - **Paths.** Migrations are read from `PROJECT_ROOT/drizzle`; `PROJECT_ROOT`
-  defaults to the working directory. Workspace skills are found in
+  defaults to the working directory, and the `dev` script sets it to the repo
+  root because `mastra dev` runs in `src/mastra/public`. Workspace skills are found in
   `workspace/skills` relative to the working directory or two levels above
   the bundle, so the output has to stay inside the repo checkout.
   `src/env.ts` loads `.env` from the working directory (`dotenv/config`), so

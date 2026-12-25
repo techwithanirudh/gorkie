@@ -15,7 +15,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "dev": "mastra dev --request-context-presets ./studio/request-context.json",
+    "dev": "PROJECT_ROOT=$PWD mastra dev --request-context-presets ./studio/request-context.json",
     "fix": "ultracite fix .",
     "postinstall": "bun scripts/check-deps.ts",
     "postbuild": "bun run scripts/postbuild.ts && cd .mastra/output && bun install && bun run ../../scripts/check-deps.ts .",
