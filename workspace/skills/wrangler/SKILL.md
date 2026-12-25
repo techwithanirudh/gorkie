@@ -20,7 +20,7 @@ wrangler deploy --temporary
 ```
 
 - The account is created automatically, no signup or token. Wrangler returns a public `*.workers.dev` URL and a `https://dash.cloudflare.com/claim-preview?claimToken=...` link.
-- **Always share BOTH** with the user: the live URL (to view) and the claim URL (to keep it permanently, including any bindings/databases). Unclaimed accounts auto-delete after 60 minutes.
+- **Always share BOTH** with the user: the live URL (to view) and the claim URL (to keep it permanently, including any bindings/databases), and say when the live URL stops working. Unclaimed accounts auto-delete after 60 minutes.
 - To iterate, edit the code and re-run `wrangler deploy --temporary` within the 60-minute window: it reuses the same temporary account.
 - A fresh `*.workers.dev` subdomain may take a minute or two to get its TLS cert; a brief `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` right after deploy is normal, retry shortly.
 - Temporary accounts only support Workers, Workers Static Assets, Workers KV, D1, Durable Objects, Hyperdrive, Queues, and SSL/TLS certificates. Don't reach for R2, Vectorize, Workers AI, Containers, Workflows, Pipelines, or Secrets Store: they need a real account and will fail.
