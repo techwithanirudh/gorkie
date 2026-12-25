@@ -15,6 +15,8 @@ The branch a pull request merges into is not always `main`. Ask which one they w
 
 `github_checkout`, then edit and commit on a feature branch. Never `main` or `master`: `github_push_branch` refuses both, so a change committed on a default branch has to be moved before it can go anywhere.
 
+`github_checkout` creates a new branch from the default branch. When the base from step 1 is another branch, check that one out first, then run `git checkout -b <feature-branch>` in the sandbox.
+
 ## 3. Run what CI runs, before pushing
 
 Read `.github/workflows/` and run those exact commands, not an approximation of them. The lockfile names the package manager; `package.json` scripts and any `Makefile` name the tasks.
@@ -50,6 +52,8 @@ Read the failure before changing anything. A test that fails on your change and 
 ## 6. Answer every comment
 
 `github_get_pull_request_context` for the review state, `github_list_pull_request_reviews` and `github_list_issue_comments` for what people wrote.
+
+No tool returns comments left on specific lines, and a review with an empty body usually means there are some. On a public repository read them in the sandbox with `curl -s https://api.github.com/repos/<owner>/<repo>/pulls/<number>/comments`. On a private one, say you cannot see line comments and ask the person to paste them. Never say every comment is answered while some are unread.
 
 Every comment gets one of two responses: a commit that addresses it, or a reply with `github_add_pull_request_comment` explaining why not. Silence is not a response. There is no tool that resolves a review thread, so say what you changed and let the reviewer resolve it.
 
