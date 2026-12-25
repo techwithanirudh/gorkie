@@ -103,7 +103,9 @@ export function runningJobCount(threadId: string | undefined): number {
   return threadId ? (jobs.get(threadId)?.size ?? 0) : 0;
 }
 
-export async function killJobs(threadId: string): Promise<number> {
+export async function killJobs(
+  threadId: string
+): Promise<PromiseSettledResult<unknown>[]> {
   // Only a sandbox that is already running is attached to: listing processes
   // would resume a paused one, or create one for a thread that never had it.
   if (!restored.has(threadId)) {
@@ -121,17 +123,12 @@ export async function killJobs(threadId: string): Promise<number> {
       await restoreJobs({ sandbox, threadId });
     }
   }
-  const running = threadJobs(threadId);
-  const killed = await Promise.allSettled(
-    running.map((job) => {
+  return Promise.allSettled(
+    threadJobs(threadId).map((job) => {
       job.stopped = true;
       return job.handle.kill();
     })
   );
-  if (killed.some(({ status }) => status === 'rejected')) {
-    logger.warn('[sandbox] some jobs failed to stop', { threadId });
-  }
-  return running.length;
 }
 
 export function forgetJobs(threadId: string): void {

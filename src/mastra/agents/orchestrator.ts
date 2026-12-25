@@ -9,7 +9,7 @@ import { skillResultRedactor } from '@mastra/memory/hooks';
 import { toolDisplay } from '../chat/activity';
 import { slack } from '../chat/client';
 import { onSlashCommand } from '../chat/commands/slash';
-import { wasStoppedByUser } from '../chat/commands/stop';
+import { killing, wasStoppedByUser } from '../chat/commands/stop';
 import {
   onAction,
   onDirectMessage,
@@ -138,6 +138,8 @@ const orchestrator = new Agent({
             })
           );
       }
+      // Pausing first would freeze the commands !stop is still killing.
+      await Promise.allSettled([threadId && killing.get(threadId)]);
       await pauseSandbox(requestContext);
     },
     onError: async () => {

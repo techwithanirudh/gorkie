@@ -20,68 +20,80 @@ export async function wasStoppedByUser({
   return (state?.dropMessagesBefore ?? 0) >= since;
 }
 
-async function cancelBackgroundTasks(threadId: string): Promise<number> {
+// The kills !stop is still making, per Slack thread.
+export const killing = new Map<string, Promise<unknown>>();
+
+async function cancelBackgroundTasks(
+  threadId: string
+): Promise<PromiseSettledResult<unknown>[]> {
   const manager = getMastra().backgroundTaskManager;
   if (!manager) {
-    return 0;
+    return [];
   }
   const { tasks } = await manager.listTasks({
     status: ['pending', 'running', 'suspended'],
     threadId,
   });
-  const cancelled = await Promise.allSettled(
-    tasks.map((task) => manager.cancel(task.id))
-  );
-  if (cancelled.some(({ status }) => status === 'rejected')) {
-    logger.warn('[commands] some background tasks failed to stop', {
-      threadId,
-    });
-  }
-  return tasks.length;
+  return Promise.allSettled(tasks.map((task) => manager.cancel(task.id)));
 }
 
 async function stopThread(threadId: string): Promise<{
-  outcome: 'aborted' | 'cancelled' | 'idle';
-  killed: number;
+  aborted: boolean;
   cancelled: number;
+  failed: number;
+  killed: number;
 }> {
-  const orchestrator = getMastra().getAgentById(agentConfig.id);
-  const killed = await killJobs(threadId);
   const threadMemory = await memoryThread(threadId);
-  if (!threadMemory) {
-    return { outcome: killed > 0 ? 'cancelled' : 'idle', killed, cancelled: 0 };
-  }
-  const scope = {
-    threadId: threadMemory.id,
-    resourceId: threadMemory.resourceId,
-  };
-  const cancelled = await cancelBackgroundTasks(threadMemory.id).catch(
-    (error: unknown) => {
-      logger.warn('[commands] failed to stop background tasks', {
-        error,
-        threadId,
-      });
-      return 0;
-    }
-  );
-  // Also between turns: the open untilIdle stream starts a follow-up turn when a
-  // task ends, even a cancelled one, unless it is closed too.
-  const aborted = orchestrator.abortThreadStream({
-    ...scope,
-    clearPendingSignals: true,
-  });
-  if (aborted) {
-    const context = runContexts.get(threadId);
-    runContexts.delete(threadId);
-    await closeActivity(context).catch((error: unknown) => {
-      logger.warn('[commands] could not close the plan', { error, threadId });
+  let aborted = false;
+  let cancels: PromiseSettledResult<unknown>[] = [];
+  if (threadMemory) {
+    cancels = await cancelBackgroundTasks(threadMemory.id).catch(
+      (error: unknown) => {
+        logger.warn('[commands] failed to stop background tasks', {
+          error,
+          threadId,
+        });
+        return [];
+      }
+    );
+    // Also between turns: the open untilIdle stream starts a follow-up turn when a
+    // task ends, even a cancelled one, unless it is closed too.
+    aborted = getMastra().getAgentById(agentConfig.id).abortThreadStream({
+      threadId: threadMemory.id,
+      resourceId: threadMemory.resourceId,
+      clearPendingSignals: true,
     });
-    return { outcome: 'aborted', killed, cancelled };
   }
+  // After the abort, because a hung sandbox takes up to a minute to answer.
+  const kill = killJobs(threadId).finally(() => killing.delete(threadId));
+  killing.set(threadId, kill);
+  const context = runContexts.get(threadId);
+  if (aborted) {
+    runContexts.delete(threadId);
+  }
+  const [kills] = await Promise.all([
+    kill,
+    aborted &&
+      closeActivity(context).catch((error: unknown) => {
+        logger.warn('[commands] could not close the plan', { error, threadId });
+      }),
+  ]);
+  const failures = [...cancels, ...kills].filter(
+    (result) => result.status === 'rejected'
+  );
+  for (const { reason } of failures) {
+    logger.warn('[commands] could not stop a command or background task', {
+      error: reason,
+      threadId,
+    });
+  }
+  const stopped = (results: PromiseSettledResult<unknown>[]) =>
+    results.filter(({ status }) => status === 'fulfilled').length;
   return {
-    outcome: cancelled > 0 || killed > 0 ? 'cancelled' : 'idle',
-    killed,
-    cancelled,
+    aborted,
+    cancelled: stopped(cancels),
+    failed: failures.length,
+    killed: stopped(kills),
   };
 }
 
@@ -102,23 +114,27 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const { outcome, killed, cancelled } = await stopThread(thread.id);
-  if (outcome !== 'idle') {
-    const what = [
-      outcome === 'aborted' ? 'the current turn' : '',
-      killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',
-      cancelled > 0
-        ? `${cancelled} background task${cancelled === 1 ? '' : 's'}`
-        : '',
-    ].filter(Boolean);
-    await thread
-      .post(`_stopped ${what.join(', ')}._`)
-      .catch((error: unknown) => {
-        logger.warn('[commands] Failed to post stop confirmation', {
-          error,
-          threadId: thread.id,
-        });
+  const { aborted, cancelled, failed, killed } = await stopThread(thread.id);
+  const what = [
+    aborted ? 'the current turn' : '',
+    killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',
+    cancelled > 0
+      ? `${cancelled} background task${cancelled === 1 ? '' : 's'}`
+      : '',
+  ].filter(Boolean);
+  const outcome = [
+    what.length > 0 ? `stopped ${what.join(', ')}.` : '',
+    failed > 0
+      ? `couldn't stop ${failed} command${failed === 1 ? '' : 's'} or background task${failed === 1 ? '' : 's'}, so try !stop again.`
+      : '',
+  ].filter(Boolean);
+  if (outcome.length > 0) {
+    await thread.post(`_${outcome.join(' ')}_`).catch((error: unknown) => {
+      logger.warn('[commands] Failed to post stop confirmation', {
+        error,
+        threadId: thread.id,
       });
+    });
     return;
   }
   await notify({
