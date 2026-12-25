@@ -1155,6 +1155,9 @@ read tool against it:
 - Search results are re-checked per channel with the bot token.
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 
+- `list_canvases` with workspace scope drops every canvas `read_canvas` would
+  refuse, so no title or link of a private one is shown (`fileAccess`). It says
+  so in `note` when a check failed.
 Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
 
 ### Write policy

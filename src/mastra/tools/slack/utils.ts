@@ -51,6 +51,53 @@ export const canvasThreads = new LRUCache<string, string>({
   ttl: 24 * 60 * 60_000,
 });
 
+// One answer per file, in order. Each channel is looked up once, however many
+// of the files are shared in it.
+export async function fileAccess({
+  currentThreadId,
+  files,
+}: {
+  currentThreadId?: string;
+  files: (Parameters<typeof fileChannels>[0] & { id?: string })[];
+}): Promise<('readable' | 'private' | 'unshared' | 'unchecked')[]> {
+  const channels = new Map(
+    await Promise.all(
+      [...new Set(files.flatMap(fileChannels))].map(async (channelId) => {
+        try {
+          await assertReadableChannel({ channelId, currentThreadId });
+          return [channelId, 'readable'] as const;
+        } catch (error) {
+          if (
+            (error instanceof Error && error.message === notReadable) ||
+            slackError(error) === 'channel_not_found'
+          ) {
+            return [channelId, 'private'] as const;
+          }
+          logger.warn('[slack] could not check whether a channel is readable', {
+            channelId,
+            error,
+          });
+          return [channelId, 'unchecked'] as const;
+        }
+      })
+    )
+  );
+  return files.map((file) => {
+    const shared = fileChannels(file).map((id) => channels.get(id));
+    if (shared.length === 0) {
+      return file.id &&
+        currentThreadId &&
+        canvasThreads.get(file.id) === currentThreadId
+        ? 'readable'
+        : 'unshared';
+    }
+    if (shared.includes('readable')) {
+      return 'readable';
+    }
+    return shared.includes('unchecked') ? 'unchecked' : 'private';
+  });
+}
+
 export async function readableSlackFile({
   currentThreadId,
   fileId,
@@ -59,43 +106,23 @@ export async function readableSlackFile({
   fileId: string;
 }) {
   const { file } = await slack.webClient.files.info({ file: fileId });
-  const channelIds = fileChannels(file);
-  if (!file || channelIds.length === 0) {
-    if (
-      file &&
-      currentThreadId &&
-      canvasThreads.get(fileId) === currentThreadId
-    ) {
-      return file;
-    }
-    throw new Error('This Slack resource is not associated with a channel.');
-  }
-
-  const checks = await Promise.allSettled(
-    channelIds.map((channelId) =>
-      assertReadableChannel({ channelId, currentThreadId })
-    )
-  );
-  if (checks.some((check) => check.status === 'fulfilled')) {
+  const [access] = file
+    ? await fileAccess({ currentThreadId, files: [{ ...file, id: fileId }] })
+    : [];
+  if (file && access === 'readable') {
     return file;
   }
-
-  const failed = checks.find(
-    (check) =>
-      check.status === 'rejected' &&
-      check.reason?.message !== notReadable &&
-      slackError(check.reason) !== 'channel_not_found'
-  );
-  if (failed?.status === 'rejected') {
+  if (access === 'unchecked') {
     throw new Error(
-      'Could not check whether this Slack resource is readable, so it was not opened. This says nothing about whether it is private. Retry before concluding anything.',
-      { cause: failed.reason }
+      'Could not check whether this Slack resource is readable, so it was not opened. This says nothing about whether it is private. Retry before concluding anything.'
     );
   }
-
-  throw new Error(
-    'Reading or editing Slack resources from another private conversation is not allowed.'
-  );
+  if (access === 'private') {
+    throw new Error(
+      'Reading or editing Slack resources from another private conversation is not allowed.'
+    );
+  }
+  throw new Error('This Slack resource is not associated with a channel.');
 }
 
 export function slackDestination(target: Target): {
