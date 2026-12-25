@@ -11,7 +11,7 @@ import type { HomeSection } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
-import { heading, note } from './blocks';
+import { heading, note, unavailable } from './blocks';
 import { githubBlocks } from './github';
 import { customInstructionsBlocks } from './instructions';
 import { fitHome } from './limit';
@@ -46,18 +46,22 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
       ],
     };
   }
-  const [instructions, mcpServers, stored, github, scheduled, usageRows] =
+  const [instructions, mcpServers, github, scheduled, usageRows] =
     await Promise.all([
-      settled({ label: 'instructions', userId, work: getInstructions(userId) }),
+      settled({
+        label: 'instructions',
+        userId,
+        work: getInstructions(userId).then((text) => ({ text })),
+      }),
       settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
       settled({
         label: 'github',
         userId,
-        work: getGitHubCredential(userId).then((credential) => ({
-          credential,
-        })),
+        work: Promise.all([
+          getGitHubCredential(userId),
+          getGitHubSettings(userId),
+        ]).then(([credential, settings]) => ({ credential, ...settings })),
       }),
-      settled({ label: 'settings', userId, work: getGitHubSettings(userId) }),
       settled({
         label: 'scheduled',
         userId,
@@ -67,7 +71,7 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
     ]);
   // The stored token lasts 8 hours and only githubAccessToken refreshes it, so
   // checking with it directly fails for anyone idle that long.
-  const token = stored?.credential
+  const token = github?.credential
     ? await githubAccessToken(userId).catch((error: unknown) => {
         logger.warn('[app-home] could not refresh the GitHub token', {
           error,
@@ -97,15 +101,11 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
       ],
     },
     ...(usageRows ? [usageBlocks(usageRows)] : []),
-    customInstructionsBlocks(instructions),
-    githubBlocks({
-      credential: stored?.credential,
-      installations,
-      permission: github?.permission ?? 'write',
-      threads: github?.threads === true,
-      unreadable: stored === undefined,
-    }),
-    mcpServersBlocks(mcpServers ?? []),
+    instructions
+      ? customInstructionsBlocks(instructions.text)
+      : unavailable('Custom Instructions'),
+    githubBlocks({ github, installations }),
+    mcpServers ? mcpServersBlocks(mcpServers) : unavailable('MCP Servers'),
     ...(scheduled ? [scheduled] : []),
   ];
 

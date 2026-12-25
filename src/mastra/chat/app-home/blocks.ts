@@ -1,3 +1,5 @@
+import type { HomeSection } from '../../types';
+
 export const section = (text: string) => ({
   type: 'section' as const,
   text: { type: 'mrkdwn' as const, text },
@@ -8,6 +10,13 @@ export const heading = (title: string) => section(`*${title}*`);
 export const note = (text: string) => ({
   type: 'context',
   elements: [{ type: 'mrkdwn', text }],
+});
+
+export const unavailable = (title: string): HomeSection => ({
+  fixed: [
+    heading(title),
+    note('Could not load this just now. Open the Home tab again in a minute.'),
+  ],
 });
 
 export const button = ({

@@ -1245,17 +1245,18 @@ called from `registerEvents` after Slack connects.
   notice); then instructions, MCP servers, GitHub credential, GitHub
   settings, schedules and usage in parallel; then a GitHub token refresh and
   an installation count.
-- A section that fails to load is left out or shown empty, and logs
+- A section that fails to load is left out or says it could not load, and logs
   `[app-home] section failed to load` with a `label` (`instructions`, `mcp`,
-  `github`, `settings`, `scheduled`, `usage`). Start there when someone says
-  their Home tab is missing something. A failed MCP load renders as "None
-  yet", the same as having no servers.
+  `github`, `scheduled`, `usage`). Start there when someone says their Home
+  tab is missing something.
 - Section order is the `sections` array in `view.ts`. To add a section, write
   `<name>/blocks.ts` returning a `HomeSection` (`types/app-home.ts`), add it
   to that array, and register its actions in `index.ts`.
 - 100-block cap: `limit.ts` keeps every section's `fixed` blocks and
   drops whole `rows` from the end of a section when the budget
   runs out, adding that section's `overflow` note.
+- Wrap a modal submit that saves in `guardedSave` (`save.ts`), so a failed
+  save keeps the modal open with an error.
 - A modal submit handler must not `await publishHome`. Slack drops a
   submission not acknowledged within 3 seconds. Use `refreshHome`.
 - Every handler is wrapped in `guarded`, so a banned person's clicks do
