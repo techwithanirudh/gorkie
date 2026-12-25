@@ -16,7 +16,7 @@ Run `agent-browser skills list` to see the other guides, such as `dogfood` for e
 
 ## Show the work
 
-- That guide discourages screenshots nobody asked for. Here, still send them with `upload_file` at key steps, and before and after submitting a form, a payment or a deletion.
+- That guide discourages screenshots nobody asked for. Here, still send them with `upload_file`, several in one call, for key steps and for before and after submitting a form, a payment or a deletion.
 - When the task is a multi-step flow the user will want to trust or replay, record the session (agent-browser supports video recording) and upload the recording.
 
 ## Known bug: hung sessions
