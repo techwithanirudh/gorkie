@@ -963,9 +963,10 @@ update the manifest in the same commit.
   `metadata.kind = 'wait'`, and deletes this thread's earlier waits that have
   already fired.
 - Both wake the thread with `ifIdle: { behavior: 'wake' }` and the original
-  channel context. If a turn is running, a single run from
-  `create_scheduled_task` joins it; a repeating task or a `wait` is only saved
-  to the thread and starts no run.
+  channel context. If a turn is running, `prepareScheduledFire` decides: a
+  single run or a `wait` joins it when it is the creator's own turn and gets a
+  turn of its own otherwise. A repeating task is only saved to the thread and
+  starts no run.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
   `index.ts`), so a wake that gets lost only delays a fire. A schedule that came
   due while the server was down fires at the next start. `index.ts` must not

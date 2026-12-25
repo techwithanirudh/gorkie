@@ -1,5 +1,8 @@
 import type { Mastra } from '@mastra/core/mastra';
-import type { SchedulePrepareContext } from '@mastra/core/schedules';
+import type {
+  SchedulePrepareContext,
+  SchedulePrepareResult,
+} from '@mastra/core/schedules';
 import { slack } from './chat/client';
 import { banStatus } from './chat/moderation/gate';
 import { isChannelMember } from './chat/send';
@@ -10,11 +13,11 @@ import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
 import { scheduleCreator } from './tools/scheduled-tasks/queries';
 
-// Only `null` skips a fire; `undefined` fires it with the row's defaults.
+// `null` skips a fire, and an object is laid over the row's own settings.
 export async function prepareScheduledFire({
   mastra,
   schedule,
-}: SchedulePrepareContext<Mastra>): Promise<null | undefined> {
+}: SchedulePrepareContext<Mastra>): Promise<SchedulePrepareResult | null> {
   const current = await mastra.schedules.get(schedule.id);
   if (!current) {
     return null;
@@ -28,6 +31,10 @@ export async function prepareScheduledFire({
     await mastra.schedules.delete(schedule.id);
   }
   const oneShot = legacyOneShot || current.runAt !== undefined;
+  // A fire that is only saved starts no run, and a one-shot has no later one.
+  const fire = {
+    ifActive: { behavior: oneShot ? 'deliver' : 'persist' },
+  } satisfies SchedulePrepareResult;
   const context = channelContext(
     'ifIdle' in current
       ? current.ifIdle?.streamOptions?.requestContext
@@ -65,7 +72,7 @@ export async function prepareScheduledFire({
   }
   const channel = context.channelId && rawId(context.channelId);
   if (!channel || channel.startsWith('D')) {
-    return;
+    return fire;
   }
   const member = await slack.webClient.conversations
     .info({ channel })
@@ -92,4 +99,5 @@ export async function prepareScheduledFire({
     });
     return null;
   }
+  return fire;
 }
