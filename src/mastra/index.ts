@@ -44,9 +44,8 @@ export const mastra = new Mastra({
     cleanup: { cleanupIntervalMs: backgroundTaskConfig.cleanupIntervalMs },
   },
   schedules: { prepare: prepareScheduledFire },
-  // Polls every 10s. Left to sleep until the next known fire, a schedule
-  // created while the server runs is missed until a restart, because the
-  // wake that create() publishes never reaches the running scheduler.
+  // Polls every 10s, so a schedule still fires if the wake sent when it was
+  // created or changed is missed.
   scheduler: { enabled: true },
   storage:
     env.NODE_ENV === 'production'
@@ -98,28 +97,25 @@ export const mastra = new Mastra({
   logger,
 });
 
-await runMigrations();
-setMastra(mastra);
-
-const channels = orchestrator.getChannels();
-if (!channels) {
-  throw new Error('The orchestrator has no Slack channels configured.');
+// Mastra's server starts the workers as soon as this module has loaded, so the
+// chat client and the opt-in list have to be ready before then.
+try {
+  await runMigrations();
+  setMastra(mastra);
+  const channels = orchestrator.getChannels();
+  if (!channels) {
+    throw new Error('The orchestrator has no Slack channels configured.');
+  }
+  await channels.initialize(mastra);
+  if (!channels.sdk) {
+    throw new Error('Channels initialized without a chat instance.');
+  }
+  setChat(channels.sdk);
+  await selfCheck();
+  registerEvents();
+  await buildAllowlist();
+  logger.info('[agent] online');
+} catch (err) {
+  logger.error('[agent] initialization failed', { err });
+  process.exit(1);
 }
-channels
-  .initialize(mastra)
-  .then(async () => {
-    const { sdk } = channels;
-    if (!sdk) {
-      throw new Error('Channels initialized without a chat instance.');
-    }
-    setChat(sdk);
-    await selfCheck();
-    registerEvents();
-    await buildAllowlist();
-    await mastra.startWorkers();
-    logger.info('[agent] online');
-  })
-  .catch((err: unknown) => {
-    logger.error('[agent] initialization failed', { err });
-    process.exit(1);
-  });

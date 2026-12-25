@@ -13,13 +13,6 @@ const rootPkg = packageJsonSchema.parse(
   JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 );
 
-if (!rootPkg.patchedDependencies) {
-  console.log(
-    '[postbuild] No patchedDependencies in package.json, nothing to do.'
-  );
-  process.exit(0);
-}
-
 if (!existsSync(outputDir)) {
   console.error(
     '[postbuild] .mastra/output not found; run `mastra build` first.'

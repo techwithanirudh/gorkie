@@ -25,7 +25,9 @@ export function subagentOptions() {
     model: agentModel,
     errorProcessors: defaultErrorProcessors(),
     maxProcessorRetries: config.maxProcessorRetries,
-    memory: new Memory({ storage: new InMemoryStore() }),
+    // Each delegation is a new thread that nothing reads again, so a shared
+    // store would keep every transcript until a restart.
+    memory: () => new Memory({ storage: new InMemoryStore() }),
     inputProcessors: [
       wrapUp({
         ...wrapUpConfig.subagent,
@@ -52,7 +54,6 @@ export function subagentOptions() {
         timeout: config.modelTimeout,
       },
       maxSteps: subagent.maxSteps,
-      autoResumeSuspendedTools: true,
       // tokenUsage leaves an aborted run to this.
       onAbort: ({ steps }: { steps: unknown[] }) =>
         chargeSteps({ requestContext, steps }),

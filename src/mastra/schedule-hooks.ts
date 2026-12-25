@@ -40,9 +40,15 @@ export async function prepareScheduledFire({
     });
     return null;
   }
-  if ((await banStatus(creator)).status !== 'clear') {
-    logger.info("[schedules] skipped a banned user's fire", {
+  let { status } = await banStatus(creator);
+  if (oneShot && status === 'lookup-failed') {
+    // A one-shot has no later fire, so a single failed query must not drop it.
+    ({ status } = await banStatus(creator));
+  }
+  if (status !== 'clear') {
+    logger.info('[schedules] skipped a fire for moderation', {
       scheduleId: schedule.id,
+      status,
       userId: creator,
     });
     return null;

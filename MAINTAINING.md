@@ -385,14 +385,20 @@ Rules that hold the ladder together:
 
 Retries (`lib/error-handling.ts`): `modelErrors` runs first and logs every
 provider failure. Then `StreamErrorRetryProcessor` retries unknown errors
-twice after 3 s, never retries "unknown model", "insufficient credits" or any
-HTTP 400 (those fall through to the next model), backs off on connection resets,
-and waits 3 s on upstream rate limits.
+twice after 3 s, never retries "unknown model", "insufficient credits", a model
+timeout (`agent.modelTimeout`) or any HTTP 400 (those fall through to the next
+model), backs off on connection resets, and waits 3 s on upstream rate limits.
 
 Stock Mastra advances to the next model only when the model call throws. An
 error delivered inside the stream returns normally, so the patch's fallback
 hunk (item 12) makes it advance with a fresh retry budget. Without that hunk,
 gateway errors delivered in-stream never reach Hack Club.
+
+A reply never waits for Observational Memory. `observation.blockAfter` and
+`reflection.blockAfter` sit at the input limit, so summaries always run in the
+background, and each summary model gets `agent.modelTimeout` before the next one
+takes over. Mastra's defaults make the reply wait from 36,000 unobserved
+tokens, and limit only silence, not the length of a call.
 
 `formatError` turns "budget exceeded", "insufficient credits" or "quota" into
 `*I can't answer right now.* My model provider is out of credit.`
@@ -797,20 +803,20 @@ that touch what changed, and watch Langfuse for errors for an hour.
 
 **What to know.** `bun.lock` records the exact installed versions, so
 `bun install --frozen-lockfile` reproduces them. `@mastra/core` 1.86.0 carries a local patch,
-`patches/@mastra+core@1.86.0.patch`, listed in `patchedDependencies`. Bun loads
-only the ESM bundles, so `.cjs` files need no patch. The patch never applies to
-a new version, because it edits bundle files whose names carry a content hash.
-It has to be re-ported by hand.
+`patches/@mastra+core@1.86.0.patch` (about 400 lines, ESM bundle only), listed
+in `patchedDependencies`. The patch never applies to a new version, because it
+edits bundle files whose names carry a content hash. It has to be re-ported by
+hand.
 
 `scripts/check-deps.ts` (`bun run check-deps`) is the guard. It runs on
 `postinstall`, after `postbuild` against `.mastra/output`, and in CI (the
 "Mastra patch" job in `.github/workflows/ci.yml`). It checks:
 
-- the patch markers in `dist/run-registry-Bx06ZIN_.js`;
+- one marker or more for each patch hunk, anywhere in the ESM bundle;
 - strings gorkie parses from upstream: the `(PID: ...)` text of a background
   command, `channel_externalThreadId`, the `tool_approve:` and `tool_deny:`
-  button ids, the `timeout.totalMs` error text, and where the Slack adapter
-  sets `socketClient`;
+  button ids, the `modelSettings.timeout` error texts, and where the Slack
+  adapter sets `socketClient`;
 - that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
 - that span export leaves out the channel render context, which holds the Slack
   tokens;
@@ -823,39 +829,39 @@ confirms the script reports it.
 
 ### The patch, hunk by hunk
 
-The hunks are in `dist/run-registry-<hash>.js` (now
-`run-registry-Bx06ZIN_.js`) unless the row names another file. Find each place
-by the function name, not the line number.
+Unless the row says otherwise, a hunk is in `dist/run-registry-<hash>.js` (now
+`run-registry-Bx06ZIN_.js`). Find each place by the function name, not the
+line number.
 
 | # | Function to find | Change | Why |
 |---|---|---|---|
-| 1 | `async function runStreamingDriver(` (from `src/channels`) | Add activity state: `transientActivity`, `activityTitle`, `activityStartedAt`, `sentActivityTitle`, `pendingActivity` and `activityTasks` maps, `activityReplied`, `activityOutcome` | The activity card (item 4) |
+| 1 | `async function runStreamingDriver(` (from `src/channels`) | Add activity state: `transientActivity`, `sentActivityTitle`, `activityOutcome` | The activity card (item 4) |
 | 2 | `openSession` inside `runStreamingDriver` | Track `finalText` from string pieces. In `done`, when `transientActivity && toolDisplayFn?.activity`, call `toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter })` and return instead of `chatThread.post(postable)`. The fallback uses `finalText`. In `finally`, clear the typing status | Hands the piece stream to `showActivity` |
-| 3 | `closeSession` inside `runStreamingDriver` | Take `{ completed, outcome }`; call `completeActivity` and `flushActivity`; push `{ type: "activity_end", outcome }`; reset activity state | Outcome titles |
-| 4 | After `pushToSession` | Add `flushActivity` (push pending task updates, then a `plan_update` when the title changed) and `completeActivity` (mark open tasks complete once the answer started) | Same |
-| 5 | Top of `for await (const chunk of stream)` in `runStreamingDriver` | Read `chunk.metadata?.gorkieActivity`; set `toolDisplay = "grouped"`, which keeps the session open between steps; set `typingGate.transientActivity`; record title, start time, tasks; flush | Reads what `processors/progress.ts` writes |
-| 6 | `step-finish` branch | Do not close the session when `chunk.payload?.stepResult?.isContinued === true` | A retry or model escalation finalized the message early. Upstream bug |
-| 7 | `finish`, `error`, `abort`, `tripwire` branches and the end of the loop | `completeActivity()` on finish; `closeSession({ outcome: "Failed" })`, `"Stopped"`, `"Failed"`; `closeSession({ completed: true })` at the end | Outcome titles |
-| 8 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
-| 9 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread` | Approval requester on rebuilt contexts |
-| 10 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
-| 11 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
-| 12 | `AgentChannels` `withTypingStatus` | Run and clear the typing status also while `typingGate.transientActivity` | Status line during the activity card |
-| 13 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
-| 14 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
-| 15 | `dist/stream-<hash>.js` (the file that defines `ToolStream`), `ToolStream` constructor | Hold the instance through a `WeakRef` instead of the `const self = this` closure | Bun never collects a `WritableStream` whose sink references itself; one leaked per step. Needed while production runs on Bun |
-| 16 | `MastraStateAdapter` | Add `sweepExpired` (at most once a minute, delete expired entries from `cache` and `lists`) and call it in `set`, `setIfNotExists` and `appendToList` | Expired entries were removed only when read again, so they piled up |
-| 17 | `createLLMExecutionStep`, before `steps.push(new DefaultStepResult(` | Drop `response.messages` and `request.body` from the previous step | Every step kept the whole prompt until the turn ended |
-| 18 | `dist/stream-<hash>.js` (the file that defines `MastraModelOutput`), before `self.#bufferedSteps.push(stepResult)` | Drop `request.body` from the previous step | Same |
+| 3 | `closeSession` inside `runStreamingDriver` | Take `{ completed, outcome }`; push `{ type: "activity_end", outcome }`; reset `activityOutcome` | Outcome titles |
+| 4 | Top of `for await (const chunk of stream)` in `runStreamingDriver` | Read `chunk.metadata?.gorkieActivity`; set `toolDisplay = "grouped"`, which keeps the session open between steps; set `typingGate.transientActivity`; push the task updates, then a `plan_update` when the title changed | Reads what `processors/progress.ts` writes |
+| 5 | `step-finish` branch | Do not close the session when `chunk.payload?.stepResult?.isContinued === true` | A retry or model escalation finalized the message early. Upstream bug |
+| 6 | `error`, `abort`, `tripwire` branches and the end of the loop | `closeSession({ outcome: "Failed" })`, `"Stopped"`, `"Failed"`; `closeSession({ completed: true })` at the end | Outcome titles |
+| 7 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
+| 8 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread`, and set the rebuilt context on `requestContext` | Approval requester on rebuilt contexts; lets a stop close the plan of a scheduled run |
+| 9 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
+| 10 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
+| 11 | `AgentChannels` `withTypingStatus` | Run the typing status also while `typingGate.transientActivity` | Status line during the activity card |
+| 12 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
+| 13 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
+| 14 | `dist/stream-<hash>.js` (the file that defines `ToolStream`), `ToolStream` constructor | Hold the instance through a `WeakRef` instead of the `const self = this` closure | Bun never collects a `WritableStream` whose sink references itself; one leaked per step. Needed while production runs on Bun |
+| 15 | `MastraStateAdapter` | Add `sweepExpired()`, called from `set`, `setIfNotExists` and `appendToList`, at most once a minute | Expired chat state was only dropped when read again, so it piled up |
+| 16 | `createLLMExecutionStep`, before `steps.push(new DefaultStepResult(` | Drop the previous step's `response.messages` and `request.body` | Every step kept a copy of the whole prompt |
+| 17 | `dist/stream-<hash>.js` (the file that defines `MastraModelOutput`), before `self.#bufferedSteps.push(` | Drop the previous step's `request.body` | Same |
+| 18 | `dist/mastra-<hash>.js`, `startWorkers` | Insert the `AgentScheduleWorker` before the scheduler worker instead of after it | The scheduler's first tick published overdue schedules before anything was subscribed, so a reminder due during a restart was lost. Upstream bug |
 
-Hunks 1 to 8, 12 and 13 are the activity card. Without them the bot runs
+Hunks 1 to 7, 11 and 12 are the activity card. Without them the bot runs
 but `showActivity` is never called, so there is no plan, answer stream or
-footer through gorkie's renderer. Hunks 9 to 11 duplicate a check gorkie now
+footer through gorkie's renderer. Hunks 8 to 10 duplicate a check gorkie now
 makes itself: `refusedApproval` in `chat/handlers.ts` `onAction` refuses any
 approval click from someone other than the recorded requester, or with no
-recorded requester, before Mastra's handler runs. Hunk 14 is a reliability
-fix. Hunks 15 to 18 are memory fixes. Losing one shows up only as a process
-that grows until it is killed.
+recorded requester, before Mastra's handler runs. Hunk 13 is a reliability
+fix. Hunks 14 to 17 are memory fixes. Losing one shows up only as a process
+that grows until it is killed. Hunk 18 keeps overdue schedules.
 
 ### Re-porting by hand
 
@@ -866,15 +872,15 @@ that grows until it is killed.
    expected until step 8.
 3. `bun patch @mastra/core` to prepare it for editing.
 4. In `node_modules/@mastra/core/dist/`, find the new bundle names:
-   `grep -l "async function runStreamingDriver" *.js`,
-   `grep -l "var ToolStream = class" *.js` and
-   `grep -l "var MastraModelOutput = class" *.js`. Ignore `.cjs` files.
+   `grep -l "async function runStreamingDriver" *.js`, and the same for
+   `var ToolStream = class`, `var MastraModelOutput = class` and
+   `async startWorkers(`. Ignore `.cjs` files.
 5. Make each change in the table, searching by function name.
 6. `bun patch --commit node_modules/@mastra/core`. This writes
    `patches/@mastra+core@<version>.patch` and restores `patchedDependencies`.
    Delete the old patch file.
-7. In `scripts/check-deps.ts`, update the bundle file name and the patch file
-   name, and fix any marker whose text changed.
+7. In `scripts/check-deps.ts`, update the patch file name, and fix any marker
+   whose text changed.
 8. `bun run check-deps` and `bun run typecheck`.
 
 If a hunk has no matching code any more, read the upstream change for that
@@ -945,16 +951,18 @@ update the manifest in the same commit.
   `create_scheduled_task` joins it; a repeating task or a `wait` is only saved
   to the thread and starts no run.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
-  `index.ts`). Without polling, a schedule created while the server runs is
-  missed until a restart.
+  `index.ts`), so a wake that gets lost only delays a fire. A schedule that came
+  due while the server was down fires at the next start. `index.ts` must not
+  call `startWorkers`: Mastra's server does, and a second call leaves behind a
+  scheduler that a shutdown cannot stop.
 
 Before each fire, `prepareScheduledFire` (`schedule-hooks.ts`) skips it
 (returns `null`) when the row is gone, the creator cannot be found, the
-creator is banned or the ban lookup failed, the creator is not opted in or is
-over the token limit, or the creator left a private channel. A failed channel
-check skips a repeating fire and lets a one-shot fire. Rows from before
-`runAt` existed (a date cron with `kind` `wait` or `once`) are deleted as they
-fire.
+creator is banned or the ban lookup failed (twice for a one-shot), the creator
+is not opted in or is over the token limit, or the creator left a private
+channel. A failed channel check skips a repeating fire and lets a one-shot
+fire. Rows from before `runAt` existed (a date cron with `kind` `wait` or
+`once`) are deleted as they fire.
 
 People manage their schedules with the tools or in App Home
 (`chat/app-home/scheduled-tasks/`), and only the ones they created
@@ -996,7 +1004,7 @@ answering, and a resumed turn may search until that message is 24 hours old
 (`config.ts` `slackSearch.waitGrantMs`). `create_scheduled_task` clears it.
 
 **Logs.** `[schedules] skipped a schedule with no Slack creator`,
-`[schedules] skipped a banned user's fire`, `[schedules] skipped a fire for
+`[schedules] skipped a fire for moderation`, `[schedules] skipped a fire for
 opt-in or usage`, `[schedules] skipped a fire, creator left the channel`.
 
 ## 15. Moderation and opt-in
@@ -1228,7 +1236,7 @@ because Slack accepts a body shorter than promised.
 | `emojis.raygen.dev` | `search_emojis` | `config.ts` `emoji.searchUrl`, no key | Empty result with a note; logs `[emoji] search failed` |
 | `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji`, `remove_emoji` | `config.ts` `emoji.proxyUrl`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
 | AgentMail | `agentmail_*` | `AGENTMAIL_API_KEY`, inbox in `config.ts` `agentmail` | Tool errors |
-| Hack Club image model | `generate_image` | `providers.ts` `images` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
+| Hack Club image model | `generate_image` | `providers.ts` `imageModel` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
 
 > **FILL IN: emoji services.** Who runs `emojis.raygen.dev` and the emoji
 > proxy, and how to reach them.
@@ -1417,6 +1425,7 @@ covers the rows marked yes.
 | `chat/commands/stop.ts`, `chat/turn-drain.ts` | `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
+| `lib/error-handling.ts` | `modelSettings.timeout` in the step and first-chunk timeout error messages | No | Yes |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
 | `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
 | `observability/slack-identity.ts` | `RequestContext.serializeForSpan` skips keys starting with `__mastra_`, so the Slack tokens in the render context stay out of spans | No | Yes |

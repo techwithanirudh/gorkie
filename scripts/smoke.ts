@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -44,25 +43,7 @@ run({ step: 'typecheck', cmd: ['bun', 'run', 'typecheck'] });
 // biome.jsonc ignores **/.claude, so Biome is pointed at the folders directly.
 run({ step: 'biome', cmd: ['npx', 'biome', 'check', 'src', 'scripts'] });
 run({ step: 'check-deps', cmd: ['bun', 'scripts/check-deps.ts'] });
-
-const manifest = z
-  .looseObject({
-    dependencies: z.record(z.string(), z.string()).optional(),
-    devDependencies: z.record(z.string(), z.string()).optional(),
-  })
-  .parse(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')));
-if (
-  manifest.dependencies?.['drizzle-kit'] ||
-  manifest.devDependencies?.['drizzle-kit']
-) {
-  run({ step: 'drizzle-kit check', cmd: ['bunx', 'drizzle-kit', 'check'] });
-} else {
-  results.push({
-    step: 'drizzle-kit check',
-    status: 'SKIP',
-    note: 'drizzle-kit is not a dependency',
-  });
-}
+run({ step: 'drizzle-kit check', cmd: ['bunx', 'drizzle-kit', 'check'] });
 
 if (args.includes('--no-build')) {
   results.push({ step: 'build', status: 'SKIP', note: '--no-build' });
@@ -126,7 +107,8 @@ async function checkServer(): Promise<void> {
               z.looseObject({ id: z.string(), status: z.string().optional() })
             ),
           })
-          .safeParse(await response.json()).data?.schedules;
+          .safeParse(await response.json().catch(() => undefined)).data
+          ?.schedules;
   results.push(
     schedules
       ? {

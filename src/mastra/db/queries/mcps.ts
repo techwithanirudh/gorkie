@@ -56,11 +56,15 @@ export async function upsertMCPServer({
   return await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
     const existing = await tx
-      .select({ name: mcpServers.name })
+      .select({
+        name: mcpServers.name,
+        permission: mcpServers.permission,
+        url: mcpServers.url,
+      })
       .from(mcpServers)
       .where(eq(mcpServers.userId, id));
-    const isNewServer = !existing.some((row) => row.name === server.name);
-    if (isNewServer && existing.length >= maxServers) {
+    const previous = existing.find((row) => row.name === server.name);
+    if (!previous && existing.length >= maxServers) {
       return 'limit-reached';
     }
     const token = server.token ? encryptSecret(server.token) : null;
@@ -75,7 +79,16 @@ export async function upsertMCPServer({
       })
       .onConflictDoUpdate({
         target: [mcpServers.userId, mcpServers.name],
-        set: { token, url: server.url, lastError: null },
+        set: {
+          lastError: null,
+          // A relaxed approval level was chosen for the old address only.
+          permission:
+            previous?.url === server.url || previous?.permission === 'all'
+              ? previous.permission
+              : server.permission,
+          token,
+          url: server.url,
+        },
       });
     return 'ok';
   });
