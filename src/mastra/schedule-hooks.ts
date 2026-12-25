@@ -8,7 +8,7 @@ import { channelContext } from './lib/context';
 import { rawId } from './lib/ids';
 import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
-import { slackUserIdSchema } from './types';
+import { scheduleCreator } from './tools/scheduled-tasks/queries';
 
 // Only `null` skips a fire; `undefined` fires it with the row's defaults.
 export async function prepareScheduledFire({
@@ -33,11 +33,7 @@ export async function prepareScheduledFire({
       ? current.ifIdle?.streamOptions?.requestContext
       : undefined
   );
-  const creator =
-    slackUserIdSchema.safeParse(context.userId).data ??
-    slackUserIdSchema.safeParse(
-      current.resourceId ? rawId(current.resourceId) : undefined
-    ).data;
+  const creator = scheduleCreator(current);
   if (!creator) {
     logger.warn('[schedules] skipped a schedule with no Slack creator', {
       scheduleId: schedule.id,

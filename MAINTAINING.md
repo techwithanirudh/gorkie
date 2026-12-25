@@ -953,7 +953,10 @@ check skips a repeating fire and lets a one-shot fire. Rows from before
 fire.
 
 People manage their schedules with the tools or in App Home
-(`chat/app-home/scheduled-tasks/`).
+(`chat/app-home/scheduled-tasks/`), and only the ones they created
+(`scheduleCreator` in `tools/scheduled-tasks/queries.ts`). A row's `resourceId`
+is whoever started the Slack thread, not the creator: Mastra needs it to find
+the conversation, so do not filter by it or change it.
 
 By hand, through the running server on loopback (default port 4111):
 
@@ -982,7 +985,7 @@ stay until deleted by hand (`status = 'completed'`, through the API).
 
 The tools read Mastra's memory ids (`context.agent.threadId`, `resourceId`),
 not the Slack ids. Both store the creator's channel context in the schedule
-row with no `messageId`; `schedule-hooks.ts` reads the creator back from it.
+row with no `messageId`; `scheduleCreator` reads the creator back from it.
 `search_slack` needs a person's message behind the turn, so it refuses on
 scheduled runs. `wait` also stores `waitedMessageId`, the message the turn was
 answering, and a resumed turn may search until that message is 24 hours old

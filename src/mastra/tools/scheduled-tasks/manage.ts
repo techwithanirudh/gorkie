@@ -1,7 +1,8 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { channelContext } from '../../lib/context';
 import { input, output } from '../../types/tools/index';
-import { ownedSchedule } from './queries';
+import { ownsSchedule } from './queries';
 
 export const manageScheduledTaskTool = createTool({
   id: 'manage_scheduled_task',
@@ -19,7 +20,7 @@ export const manageScheduledTaskTool = createTool({
     },
   },
   description:
-    'Pause, resume, or permanently delete a scheduled task, repeating or one-off, in the current Slack conversation. Pausing keeps the task so it can be resumed later.',
+    'Pause, resume, or permanently delete a scheduled task, repeating or one-off, that the person you are replying to created. Pausing keeps the task so it can be resumed later.',
   inputSchema: input({
     id: z.string().min(1).describe('Schedule ID.'),
     action: z.enum(['pause', 'resume', 'delete']),
@@ -31,12 +32,14 @@ export const manageScheduledTaskTool = createTool({
   }),
   execute: async ({ id, action }, context) => {
     const schedules = context.mastra?.schedules;
-    const { resourceId } = context.agent ?? {};
-    if (!(schedules && resourceId)) {
-      throw new Error('A resourceId is required to manage a schedule.');
+    const { userId } = channelContext(context.requestContext);
+    if (!(schedules && userId)) {
+      throw new Error('A Slack user is required to manage a schedule.');
     }
-    if (!(await ownedSchedule({ schedules, id, resourceId }))) {
-      throw new Error(`Schedule ${id} was not found in this conversation.`);
+    if (!(await ownsSchedule({ schedules, id, userId }))) {
+      throw new Error(
+        `Schedule ${id} was not found among the tasks this person created.`
+      );
     }
     if (action === 'delete') {
       await schedules.delete(id);
