@@ -1403,7 +1403,7 @@ every turn from the live result, so it is the current state, not history.
 1. Read `last_error` for their rows.
 2. Look for `[mcp] server failed url revalidation at connect`: their hostname
    no longer resolves, or resolves to a private address. It is checked again on
-   every turn, and the server returns once it passes.
+   the first turn a minute later, and the server returns once it passes.
 3. If `CREDENTIALS_KEY` changed, or a stored token is corrupt, the servers it
    affects are not connected. The rest keep working. The Home tab shows a
    warning under each broken one, and the log has `[mcp] could not decrypt a

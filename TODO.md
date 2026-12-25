@@ -97,9 +97,6 @@ From the 2026-12-25 cleanup branch:
   but the `agentmail` SDK documents a 6 MB limit for the whole request, and
   base64 adds a third. Confirm the limit with a real send, then lower the cap to
   about 4 MB.
-- [ ] A user MCP server whose address never passes the URL check is retried on
-  every turn. `resolveClient` (`mcp/user-servers/client.ts`) then rebuilds the
-  client for all of that person's servers each time. It needs a backoff.
 
 From the 2026-12-04 production review (prod database read-only over an SSH tunnel, journal, Slack):
 

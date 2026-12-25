@@ -123,7 +123,7 @@ export function resolveClient({
       if (blocked.size > 0) {
         setTimeout(() => {
           entry.key = '';
-        }, 5 * 60_000).unref();
+        }, 60_000).unref();
       }
     },
     () => {
