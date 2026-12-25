@@ -3,59 +3,33 @@
   "assist": {
     "actions": {
       "source": {
-        "organizeImports": "on",
         "useSortedKeys": "off"
       }
     }
   },
-  "vcs": {
-    "enabled": true,
-    "clientKind": "git",
-    "useIgnoreFile": true
-  },
   "files": {
-    "ignoreUnknown": true,
     "includes": [
-      "!node_modules",
       "!drizzle",
-      "!**/dist",
-      "!**/.mastra",
       "!workspace",
-      "!**/public",
       "!**/.source",
-      "!.agents",
       "!.github/skills",
-      "!.vercel",
-      "!bun.lock",
       "!**/*.md",
       "!**/*.mdx",
       "!**/.agents",
       "!**/.claude"
     ]
   },
-  "formatter": {
-    "enabled": true,
-    "formatWithErrors": true,
-    "indentStyle": "space",
-    "indentWidth": 2
-  },
   "javascript": {
     "formatter": {
-      "enabled": true,
       "quoteStyle": "single",
-      "jsxQuoteStyle": "single",
-      "semicolons": "always"
+      "jsxQuoteStyle": "single"
     },
     "globals": ["Bun"]
   },
   "linter": {
-    "enabled": true,
     "rules": {
       "complexity": {
         "noExcessiveCognitiveComplexity": "off"
-      },
-      "correctness": {
-        "noUnusedImports": "error"
       },
       "performance": {
         "noBarrelFile": "off",
@@ -66,7 +40,6 @@
         "noIncrementDecrement": "off"
       },
       "suspicious": {
-        "noEmptyBlockStatements": "error",
         "noShadow": "off"
       }
     }
