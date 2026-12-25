@@ -25,8 +25,6 @@ export const summarizer: ModelWithRetries[] = [
   { model: hackclub('google/gemini-3.5-flash-lite'), maxRetries: 3 },
 ];
 
-export const images = {
-  model: hackclub('google/gemini-3.1-flash-image', {
-    extraBody: { modalities: ['image', 'text'] },
-  }),
-};
+export const imageModel = hackclub('google/gemini-3.1-flash-image', {
+  extraBody: { modalities: ['image', 'text'] },
+});

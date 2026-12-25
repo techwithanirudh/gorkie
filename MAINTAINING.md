@@ -1217,7 +1217,7 @@ Slack accepts a body shorter than promised.
 | `emojis.raygen.dev` | `search_emojis` | `config.ts` `emoji.searchUrl`, no key | Empty result with a note; logs `[emoji] search failed` |
 | `hackclub-slack-emoji-proxy.vercel.app` | `upload_emoji` | `config.ts` `emoji.proxyUrl`, `EMOJI_PROXY_TOKEN` | Tool error with the proxy's response |
 | AgentMail | `agentmail_*` | `AGENTMAIL_API_KEY`, inbox in `config.ts` `agentmail` | Tool errors |
-| Hack Club image model | `generate_image` | `providers.ts` `images` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
+| Hack Club image model | `generate_image` | `providers.ts` `imageModel` | Tool error; a 429 "spending limit" and a 404 get fixed texts |
 
 > **FILL IN: emoji services.** Who runs `emojis.raygen.dev` and the emoji
 > proxy, and how to reach them.

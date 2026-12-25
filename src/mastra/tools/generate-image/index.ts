@@ -4,7 +4,7 @@ import { APICallError, type FilePart, generateText } from 'ai';
 import { z } from 'zod';
 import { image } from '../../config';
 import { readSandboxImage, viewableImageType } from '../../lib/media';
-import { images } from '../../providers';
+import { imageModel } from '../../providers';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
 import { E2BFilesystem } from '../../workspace/filesystem';
@@ -117,7 +117,7 @@ async function requestImages({
   const timeout = AbortSignal.timeout(image.requestTimeoutMs);
   try {
     const result = await generateText({
-      model: images.model,
+      model: imageModel,
       maxRetries: 0,
       abortSignal: abortSignal
         ? AbortSignal.any([abortSignal, timeout])
@@ -165,7 +165,7 @@ async function requestImages({
         error.responseBody?.includes('not a valid model ID')
       ) {
         throw new Error(
-          `Image model unavailable (${error.statusCode} for "${images.model.modelId}"). Do not retry, and do not wait and retry. Tell the user image generation is currently down.`,
+          `Image model unavailable (${error.statusCode} for "${imageModel.modelId}"). Do not retry, and do not wait and retry. Tell the user image generation is currently down.`,
           { cause: error }
         );
       }
