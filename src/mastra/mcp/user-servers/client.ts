@@ -118,10 +118,12 @@ export function resolveClient({
   clients.set(userId, entry);
   entry.built.then(
     ({ blocked }) => {
-      // A blocked server may only have had a DNS hiccup, so the next turn
-      // builds again instead of keeping a client that lacks it.
+      // A blocked server may only have had a DNS hiccup, so a client that
+      // lacks one is not kept for long.
       if (blocked.size > 0) {
-        entry.key = '';
+        setTimeout(() => {
+          entry.key = '';
+        }, 5 * 60_000).unref();
       }
     },
     () => {
