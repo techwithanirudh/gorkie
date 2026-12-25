@@ -58,11 +58,13 @@ export const waitTool = createTool({
       agentId: agentConfig.id,
       runAt: Date.now() + seconds * 1000,
       prompt: `Your ${seconds}s wait is over (waiting for: ${reason}). Continue and respond in this same Slack conversation with the result.`,
+      name: reason,
       threadId,
       resourceId: memoryResourceId,
       signalType: 'notification',
       tagName: 'wait-resume',
-      ifActive: { behavior: 'persist' },
+      // A persisted fire starts no run, and a wait has no later fire.
+      ifActive: { behavior: 'deliver' },
       ifIdle: {
         behavior: 'wake',
         streamOptions: {

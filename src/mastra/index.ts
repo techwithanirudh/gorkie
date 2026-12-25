@@ -20,7 +20,11 @@ import { logger } from './lib/logger';
 import { selfCheck } from './lib/self-check';
 import { LangfuseFeedbackExporter } from './observability/langfuse-feedback';
 import { slackIdentity } from './observability/slack-identity';
-import { prepareScheduledFire } from './schedule-hooks';
+import {
+  prepareScheduledFire,
+  tellFailedFire,
+  tellParkedFire,
+} from './schedule-hooks';
 
 process.on('unhandledRejection', (err: unknown) => {
   logger.error('[process] unhandled rejection', { err });
@@ -42,7 +46,11 @@ export const mastra = new Mastra({
     untilIdleMaxIdleMs: backgroundTaskConfig.untilIdleMaxIdleMs,
     cleanup: { cleanupIntervalMs: backgroundTaskConfig.cleanupIntervalMs },
   },
-  schedules: { prepare: prepareScheduledFire },
+  schedules: {
+    prepare: prepareScheduledFire,
+    onFinish: tellParkedFire,
+    onError: tellFailedFire,
+  },
   // Polls every 10s, so a schedule still fires if the wake sent when it was
   // created or changed is missed.
   scheduler: { enabled: true },

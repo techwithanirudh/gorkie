@@ -1,8 +1,15 @@
 import type { Mastra } from '@mastra/core/mastra';
-import type { SchedulePrepareContext } from '@mastra/core/schedules';
+import type {
+  ScheduleErrorContext,
+  ScheduleFinishContext,
+  SchedulePrepareContext,
+  SchedulePrepareResult,
+} from '@mastra/core/schedules';
 import { slack } from './chat/client';
+import { neutralizeBroadcasts } from './chat/message';
 import { banStatus } from './chat/moderation/gate';
 import { isChannelMember } from './chat/send';
+import { agent as agentConfig, limitWindowHours } from './config';
 import { isUserAllowed } from './lib/allowed-users';
 import { channelContext } from './lib/context';
 import { rawId } from './lib/ids';
@@ -10,11 +17,86 @@ import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
 import { scheduleCreator } from './tools/scheduled-tasks/queries';
 
+const askAgain = 'Ask me again if you still want it.';
+
+// A one-shot has no later fire, so one that cannot run says so in its thread.
+async function tellHeldUp({
+  problem,
+  requestContext,
+  task,
+}: {
+  problem: string;
+  requestContext: Record<string, unknown> | undefined;
+  task: unknown;
+}): Promise<void> {
+  const { threadId, userId } = channelContext(requestContext);
+  if (!threadId) {
+    return;
+  }
+  const what = neutralizeBroadcasts(String(task))
+    .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, '$1')
+    .slice(0, 200);
+  await slack
+    .postMessage(
+      threadId,
+      `${userId ? `<@${userId}> ` : ''}something you asked me to do later is due now, but ${problem}\n> ${what.replaceAll('\n', ' ')}`
+    )
+    .catch((error: unknown) => {
+      logger.warn('[schedules] could not report a held up one-shot', {
+        error,
+        threadId,
+      });
+    });
+}
+
+// A fire that joins a run parked on an approval card waits as long as the card.
+export async function tellParkedFire({
+  effective,
+  mastra,
+  outcome,
+  runId,
+  schedule,
+  trigger,
+}: ScheduleFinishContext<Mastra>): Promise<void> {
+  if (trigger.kind !== 'once' || outcome !== 'delivered') {
+    return;
+  }
+  const { runs } = await mastra
+    .getAgentById(agentConfig.id)
+    .listSuspendedRuns({ threadId: effective.threadId });
+  if (runs.some((run) => run.runId === runId)) {
+    await tellHeldUp({
+      problem:
+        'it has to wait until the approval card in this thread is answered.',
+      requestContext: effective.ifIdle?.streamOptions?.requestContext,
+      task: schedule.name ?? schedule.prompt,
+    });
+  }
+}
+
+export async function tellFailedFire({
+  effective,
+  error,
+  schedule,
+  trigger,
+}: ScheduleErrorContext<Mastra>): Promise<void> {
+  logger.error('[schedules] a fire failed', { error, scheduleId: schedule.id });
+  if (trigger.kind === 'once') {
+    await tellHeldUp({
+      problem: `something went wrong on my side. ${askAgain}`,
+      requestContext: effective?.ifIdle?.streamOptions?.requestContext,
+      task: schedule.name ?? schedule.prompt,
+    });
+  }
+}
+
 // Only `null` skips a fire; `undefined` fires it with the row's defaults.
 export async function prepareScheduledFire({
   mastra,
   schedule,
-}: SchedulePrepareContext<Mastra>): Promise<null | undefined> {
+}: SchedulePrepareContext<Mastra>): Promise<
+  SchedulePrepareResult | null | undefined
+> {
   const current = await mastra.schedules.get(schedule.id);
   if (!current) {
     return null;
@@ -28,11 +110,11 @@ export async function prepareScheduledFire({
     await mastra.schedules.delete(schedule.id);
   }
   const oneShot = legacyOneShot || current.runAt !== undefined;
-  const context = channelContext(
+  const requestContext =
     'ifIdle' in current
       ? current.ifIdle?.streamOptions?.requestContext
-      : undefined
-  );
+      : undefined;
+  const context = channelContext(requestContext);
   const creator = scheduleCreator(current);
   if (!creator) {
     logger.warn('[schedules] skipped a schedule with no Slack creator', {
@@ -51,16 +133,28 @@ export async function prepareScheduledFire({
       status,
       userId: creator,
     });
+    if (oneShot && status === 'lookup-failed') {
+      await tellHeldUp({
+        problem: `my database did not answer. ${askAgain}`,
+        requestContext,
+        task: schedule.name ?? schedule.prompt,
+      });
+    }
     return null;
   }
-  if (
-    !isUserAllowed(creator) ||
-    (await limitRefusal({ kind: 'tokens', userId: creator }))
-  ) {
+  const allowed = isUserAllowed(creator);
+  if (!allowed || (await limitRefusal({ kind: 'tokens', userId: creator }))) {
     logger.info('[schedules] skipped a fire for opt-in or usage', {
       scheduleId: schedule.id,
       userId: creator,
     });
+    if (oneShot && allowed) {
+      await tellHeldUp({
+        problem: `you've hit your ${limitWindowHours}-hour usage limit. ${askAgain}`,
+        requestContext,
+        task: schedule.name ?? schedule.prompt,
+      });
+    }
     return null;
   }
   const channel = context.channelId && rawId(context.channelId);
@@ -91,5 +185,12 @@ export async function prepareScheduledFire({
       userId: creator,
     });
     return null;
+  }
+  // A plain reply in a thread notifies nobody for sure, and only this row knows
+  // who is waiting for it.
+  if (oneShot && 'prompt' in current) {
+    return {
+      prompt: `${current.prompt}\n\n<@${creator}> asked for this and may not be watching the thread. Start the message that reports the outcome with <@${creator}> so they are notified, and report it even if it failed.`,
+    };
   }
 }
