@@ -1174,13 +1174,12 @@
       ],
       "endDate": "2027-01-19",
       "deadlines": "build round ends mon jan 11 2027 (ET); break week ends jan 19 (rules page)",
-      "build": "software only, build or break; >=5h hackatime per project per round; up to 3 ships a round. ages 13-18, free",
+      "build": "software only, build or break; >=4h hackatime per project to ship (rules page, dec 25); up to 3 ships a round. ages 13-18, free",
       "hoursFrom": null,
       "earn": "15 acorns per approved hour (round 1 was 10); 1 acorn = $0.25 in the shop, so $3.75 of shop value per hour (rules page)",
       "shop": "login only",
       "facts": [
         "AI-made projects allowed if tracked with Kairos (launch post, nov 24)",
-        "each project needs at least 6 hackatime hours to ship (rules page)",
         "phone grant $100 = 430 acorns, unlocked by a quest (rules page); $5 grants about 20 acorns, google play developer fee 100 acorns (repo seed)"
       ],
       "checkedAt": "2026-12-08"
@@ -1263,7 +1262,7 @@
     {
       "name": "Holiday Hardware Swap",
       "apiSlug": null,
-      "status": "open",
+      "status": "unconfirmed",
       "statusNote": "status unclear: launched oct 24 but site says 'very much in construction' (dec 5)",
       "url": "https://swap.hackclub.com",
       "channels": [

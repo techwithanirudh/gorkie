@@ -153,8 +153,9 @@ turn and returns each claim as confirmed, wrong (with the correct value and
 source) or unverifiable. Then write the answer from its result straight
 away; nothing more will arrive later.
 
-If you are that checker: do exactly this yourself, do not delegate, and look
-for what the draft missed too (a cheaper item or grant in another shop, a
+If you are that checker, or have no `ysws_check` because another agent
+delegated to you: do exactly this yourself, do not delegate, and look for what
+the draft missed too (a cheaper item or grant in another shop, a
 login-only shop nobody searched).
 
 Before sending, go through the draft line by line:
@@ -183,7 +184,8 @@ Match that.
 
 - Lead with the direct answer, then at most 3 programs, one short line each:
   name linked to its url, what you get and the hours, the deadline, and the
-  channel as `[#channel](channelUrl)` from the lookup.
+  channel as `[#channel](channelUrl)` from the lookup, or plain `#channel`
+  when it has no `channelUrl`.
 - Then one line for what you could not verify, if anything.
 - Grants usually stack: two laptop grants buy a pricier laptop. Say so when
   one grant is smaller than the thing they want.
