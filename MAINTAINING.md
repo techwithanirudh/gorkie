@@ -290,18 +290,8 @@ Phases come from `status_update` calls and tool labels (`chat/status/index.ts`
 `toolLabel`). Outcomes: Completed, Waiting, Asked for approval, Failed,
 Stopped, Skipped, Handed off (a background subagent took over).
 
-Numbers in `config.ts` `activity`:
-
-- Edits share one throttle of 2 per 3 seconds (40 a minute) across every
-  thread, because Slack refuses the bot past about 50 `chat.update` calls a
-  minute (`chat/adapter.ts` `slackEdit`).
-- The answer stream edits every 2 s (`editIntervalMs`).
-- A plan holds at most 8 phases, 32 actions per phase, and Slack's cap of
-  50 tasks.
-- An answer moves to a new message at the first line break past 10,000
-  characters; Slack rejects `markdown_text` past 12,000.
-- `streamSegmentMaxAgeMs` (240 s) mirrors a private constant in the Slack
-  adapter. `check-deps` fails if they drift apart.
+The edit rate, plan size and answer length limits, and the Slack limits behind
+them, are in `config.ts` `activity`.
 
 Native Slack streaming is off (`nativeStreaming: false` in `chat/client.ts`)
 because the adapter loses the whole reply when Slack expires a long stream's
@@ -813,8 +803,6 @@ hand.
   command, `channel_externalThreadId`, the `tool_approve:` and `tool_deny:`
   button ids, the `timeout.totalMs` error text;
 - that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
-- that the Slack adapter's `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` matches
-  `config.ts`;
 - that `SlackAdapter.prototype` still has the members `SlackAgentAdapter`
   overrides or calls.
 
@@ -1109,10 +1097,7 @@ A tool can be named in up to four places. Nothing lists them, so check each:
    - `researchTools` and `exploreTools`: the `research` and `explore`
      subagents' lists.
 3. `agents/orchestrator.ts` `first-status`: step 0 must call a tool and may
-   call any tool except `skip`. `skip` is kept out on purpose: offered there,
-   the model used it as a placeholder and ended turns that still owed an
-   answer. A two-tool allowlist was tried and made the model conclude that
-   `wait` or `post_message` did not exist.
+   call any tool except `skip`. Read the comment there before changing it.
 4. Prompt and skill text that names the tool: `prompts/`, `workspace/skills/`,
    and other tools' descriptions. Do not rename a model-facing tool id
    casually. `grep -rn "<tool id>" src/mastra workspace/skills` finds every
@@ -1408,7 +1393,6 @@ covers the rows marked yes.
 | `processors/progress.ts` | Chunk `metadata.gorkieActivity` read by patched code | Patch | Yes (markers) |
 | `mcp/index.ts`, `mcp/user-servers/client.ts`, `mcp/user-servers/probe.ts` | `client.__setLogger` | Internal by name | No |
 | `chat/adapter.ts` | Overrides `handleMessageEvent`, `planToBlockKit`, `lookupUser`, `resolveInlineMentions`, `editMessage`, `editObject`; calls `formatConverter`, `withToken`, `resolveMessageMentions`, `decodeThreadId` | Protected API; typecheck catches renames, not behaviour changes | Yes (members) |
-| `config.ts` `activity.streamSegmentMaxAgeMs` | Mirrors the adapter's private `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` | No | Yes |
 | `chat/client.ts` | `nativeStreaming: false` to avoid an adapter bug | Config is public | No |
 | `tools/slack/utils.ts` `assertReadableChannel` | The adapter's derived `channelVisibility === 'workspace'` (not shared externally, not a DM or private, id starts with `C`). `tools/slack/search-slack.ts` keeps a hand copy of the same rule | No | No |
 | `tools/canvas/html.ts`, `tools/canvas/utils.ts` | Slack's canvas HTML export: `<control><a>@U123</a></control>` mentions, `<lnk>`, emoji as `<img alt>` then `:name:`, the `checklist` class, a fixed list of writable tags | Undocumented by Slack | No |

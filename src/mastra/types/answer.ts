@@ -33,6 +33,5 @@ export interface Segment {
   close: () => void;
   enqueue: (text: string) => void;
   message: Promise<SentMessage>;
-  openedAt: number;
   text: string;
 }

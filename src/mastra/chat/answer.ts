@@ -62,7 +62,6 @@ export function answerStream({ thread }: { thread: Thread }) {
         controller?.enqueue(chunk);
       },
       message: thread.post(text),
-      openedAt: Date.now(),
       text: '',
     };
     segments.push(opened);
@@ -188,10 +187,10 @@ export function answerStream({ thread }: { thread: Thread }) {
     });
   };
 
-  const settle = async ({ message, openedAt, text }: Segment) => {
+  const settle = async ({ message, text }: Segment) => {
     try {
       const { id } = await message;
-      return { id, markdown: text, openedAt, endedAt: Date.now() };
+      return { id, markdown: text };
     } catch (error) {
       logger.warn('[answer] answer post failed, posting it again', {
         error,
@@ -200,7 +199,7 @@ export function answerStream({ thread }: { thread: Thread }) {
     }
     try {
       const { id } = await thread.post({ markdown: text });
-      return { id, markdown: text, openedAt: Date.now(), endedAt: Date.now() };
+      return { id, markdown: text };
     } catch (error) {
       logger.warn('[answer] answer repost failed', {
         error,
@@ -230,19 +229,8 @@ export function answerStream({ thread }: { thread: Thread }) {
       });
       endSegment();
       const sent = await Promise.all(segments.map(settle));
-      // A card posts after the text, so the footer goes under it instead. A
-      // native stream that ran past the adapter's segment age was continued
-      // in a new message, and the id returned is only the last one, so the
-      // footer cannot carry the right text there.
-      const last = sent.at(-1);
-      if (
-        card ||
-        !last ||
-        last.endedAt - last.openedAt >= config.streamSegmentMaxAgeMs
-      ) {
-        return;
-      }
-      return { id: last.id, markdown: last.markdown };
+      // A card posts after the text, so the footer goes under it instead.
+      return card ? undefined : sent.at(-1);
     },
   };
 }

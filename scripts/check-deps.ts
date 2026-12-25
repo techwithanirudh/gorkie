@@ -7,7 +7,6 @@ const selfTest = args.includes('--self-test');
 // postbuild runs this from .mastra/output with '.', so the packages checked are
 // the ones the built server installs, not the repo's.
 const root = resolve(args.find((arg) => !arg.startsWith('--')) ?? '.');
-const repo = join(import.meta.dir, '..');
 
 const patchMarkers = [
   'pendingActivity',
@@ -148,24 +147,6 @@ const checks: {
         .safeParse(await importInstalled('@mastra/core/channels')).success
         ? undefined
         : 'the export is missing or no longer a string',
-  },
-  {
-    name: 'Slack adapter stream segment age matches config',
-    dependent: 'src/mastra/config.ts (activity.streamSegmentMaxAgeMs)',
-    run: () => {
-      const upstream = /DEFAULT_STREAM_SEGMENT_MAX_AGE_MS = ([\d.e_]+);/.exec(
-        packageSource('@chat-adapter/slack')
-      )?.[1];
-      const ours = /streamSegmentMaxAgeMs: ([\d_]+),/.exec(
-        readFileSync(join(repo, 'src/mastra/config.ts'), 'utf8')
-      )?.[1];
-      if (!(upstream && ours)) {
-        return `could not read the value (adapter: ${upstream}, config: ${ours})`;
-      }
-      return Number(upstream) === Number(ours.replaceAll('_', ''))
-        ? undefined
-        : `adapter uses ${Number(upstream)}, config.ts has ${ours}`;
-    },
   },
   {
     name: 'SlackAdapter.prototype has the members SlackAgentAdapter uses',
