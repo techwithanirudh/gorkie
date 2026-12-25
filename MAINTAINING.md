@@ -118,7 +118,10 @@ The path of one message:
 7. **History backfill** (`chat/history.ts` `withHistory`, not in DMs). It
    prepends the thread messages the bot has not seen yet: everything newer
    than `lastSeenMessage` (or the message an in-flight turn already has), at
-   most 60 scanned and 30 included. Channels' own backfill is off
+   most 60 scanned and 30 included. It leaves out anything newer than the
+   message being answered, shows a message still waiting in line only as a
+   note that it gets its own turn, and labels the message to answer.
+   `prompts/context.ts` says whose turn it is. Channels' own backfill is off
    (`threadContext: { maxMessages: 0 }` in `agents/orchestrator.ts`).
 8. **Agent run.** `defaultHandler` (Mastra) runs the orchestrator. Input
    processors, in order: `autoBackground`, `first-status` (forces a tool
