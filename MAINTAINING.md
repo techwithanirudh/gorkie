@@ -187,10 +187,9 @@ where status in ('pending', 'running', 'suspended');
 "never seen".
 
 **Chat SDK state.** Channels' `MastraStateAdapter` persists only thread
-subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps the
-opt-in allowlist (`lib/allowed-users.ts`), moderation report dedup keys (24
-hours) and the user profile cache (`chat/names.ts`, key
-`slack:user-profile:v4:<id>`, 24 hours) there, so all three are rebuilt or
+subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps
+moderation report dedup keys (24 hours) and the user profile cache
+(`chat/names.ts`, key `slack:user-profile:v4:<id>`, 24 hours) there, so both are
 forgotten on restart.
 
 **In-process memory, lost on restart:**
@@ -202,6 +201,7 @@ forgotten on restart.
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
 | `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
 | `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
+| `lib/allowed-users.ts` `allowedUsers` | The opt-in allowlist | Rebuilt from the channel on start |
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
 | `mcp/index.ts` `listed` | The built-in MCP server's tool list | Listed again on next use |
@@ -1012,8 +1012,7 @@ still run `/gorkie help`, `limits` and `connections`.
 
 **Failure behaviour.** A failed ban lookup returns `lookup-failed`, which
 every caller treats as banned: messages, actions and schedule fires are
-refused (`[moderation] ban lookup failed`). An opt-in read error also refuses
-(`[allowlist] failed to read opt-in cache`).
+refused (`[moderation] ban lookup failed`).
 
 ```sql
 select action, user_id, actor_id, reason, expires_at, created_at
