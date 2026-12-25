@@ -1,4 +1,5 @@
 import type { Message, Thread } from 'chat';
+import { logger } from '../../lib/logger';
 import type { CommandHandler, SharedCommand } from '../../types';
 import { rawText, withoutLeadingMentions } from '../message';
 import { ban, bans, unban } from '../moderation/commands';
@@ -9,20 +10,39 @@ import { help } from './help';
 import { limits } from './limits';
 import { stop } from './stop';
 
-export const threadCommands: Record<string, CommandHandler> = {
-  compact,
-  stop,
-};
+export const threadCommands = new Map<string, CommandHandler>(
+  Object.entries({ compact, stop })
+);
 
-export const sharedCommands: Record<string, SharedCommand> = {
-  ban,
-  bans,
-  connections,
-  help,
-  limits,
-  mcps: connections,
-  unban,
-};
+const sharedCommands = new Map<string, SharedCommand>(
+  Object.entries({
+    ban,
+    bans,
+    connections,
+    help,
+    limits,
+    mcps: connections,
+    unban,
+  })
+);
+
+export async function runShared({
+  name,
+  ...options
+}: Parameters<SharedCommand>[0] & { name: string }): Promise<
+  string | undefined
+> {
+  try {
+    return await sharedCommands.get(name)?.(options);
+  } catch (error) {
+    logger.error('[commands] command failed', {
+      error,
+      name,
+      userId: options.userId,
+    });
+    return 'something went wrong running that. try again in a minute.';
+  }
+}
 
 export async function handleCommand({
   message,
@@ -33,21 +53,21 @@ export async function handleCommand({
 }): Promise<boolean> {
   const body = withoutLeadingMentions(rawText(message)).trim();
   const [, name = '', args = ''] = body.match(/^!(\w+)\b\s*(.*)$/is) ?? [];
-  const threadCommand = threadCommands[name.toLowerCase()];
+  const threadCommand = threadCommands.get(name.toLowerCase());
   if (threadCommand) {
     await threadCommand({ message, thread });
     return true;
   }
-  const shared = sharedCommands[name.toLowerCase()];
-  if (!shared) {
-    return false;
-  }
-  const text = await shared({
+  const text = await runShared({
     args,
     isDM: thread.isDM,
+    name: name.toLowerCase(),
     prefix: '!',
     userId: message.author.userId,
   });
+  if (text === undefined) {
+    return false;
+  }
   await notify({
     messageId: message.id,
     text,
