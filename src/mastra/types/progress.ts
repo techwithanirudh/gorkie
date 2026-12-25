@@ -67,30 +67,26 @@ export interface ActivityStep extends PlanModelTask {
   startedAt: number;
 }
 
-export const taskChunkSchema = z.looseObject({
-  type: z.string(),
-  payload: z
-    .looseObject({
-      payload: z
-        .looseObject({
-          output: z
-            .looseObject({
-              type: z.string(),
-              metadata: z.record(z.string(), z.unknown()).optional(),
-              payload: z
-                .looseObject({
-                  args: z.unknown(),
-                  title: z.string().optional(),
-                  toolName: z.string(),
-                })
-                .optional(),
-            })
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
+// A subagent's tool call as the background task stream carries it: the task
+// event holds a tool-output chunk, which holds the subagent's own chunk.
+export const subagentCallSchema = z
+  .looseObject({
+    payload: z.looseObject({
+      payload: z.looseObject({
+        payload: z.looseObject({
+          output: z.looseObject({
+            type: z.literal('tool-call'),
+            payload: z.looseObject({
+              args: z.unknown(),
+              title: z.string().optional(),
+              toolName: z.string(),
+            }),
+          }),
+        }),
+      }),
+    }),
+  })
+  .transform((event) => event.payload.payload.payload.output.payload);
 
 export type TaskEnd = 'completed' | 'failed' | 'cancelled';
 

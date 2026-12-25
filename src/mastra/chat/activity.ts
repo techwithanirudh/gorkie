@@ -1,5 +1,6 @@
 import type { ToolDisplayFn } from '@mastra/core/channels';
 import type { PlanModel, Thread } from 'chat';
+import { LRUCache } from 'lru-cache';
 import { activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
@@ -23,7 +24,10 @@ import { followTask } from './follow-task';
 // usually ended before turn-footer runs: the finished answer waits here for
 // it. The open entry covers the other order.
 const openAnswers = new Map<string, { footer?: TurnFooter }>();
-const endedAnswers = new Map<string, { id: string; markdown: string }>();
+// A stopped or failed turn never collects its entry, so the map is bounded.
+const endedAnswers = new LRUCache<string, { id: string; markdown: string }>({
+  max: 100,
+});
 
 async function appendFooter({
   answer,
@@ -133,6 +137,8 @@ async function showActivity({
     } else if (hasDetails()) {
       const posted = await slack.postObject(thread.id, 'plan', model);
       messageId = posted.id;
+    } else {
+      return;
     }
     lastSent = signature;
     lastSentAt = Date.now();
@@ -215,8 +221,10 @@ async function showActivity({
     title = 'Working';
     completedAt = undefined;
     for (const step of delegated) {
-      step.status = 'in_progress';
-      step.completedAt = undefined;
+      if (step.status !== 'error') {
+        step.status = 'in_progress';
+        step.completedAt = undefined;
+      }
     }
     enqueue();
     Promise.allSettled(

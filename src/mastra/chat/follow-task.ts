@@ -3,9 +3,9 @@ import { backgroundTasks, activity as config } from '../config';
 import { logger } from '../lib/logger';
 import {
   type ActivityStep,
+  subagentCallSchema,
   subagentStepPrefix,
   type TaskEnd,
-  taskChunkSchema,
 } from '../types/progress';
 import { getMastra } from './instance';
 import { addAction, toolLabel } from './status';
@@ -26,6 +26,10 @@ export async function followTask({
   const { tasks } = (await manager?.listTasks({ toolCallId })) ?? { tasks: [] };
   const [task] = tasks;
   if (!(manager && task)) {
+    // A launch that failed has no task, and its row already says so.
+    if (step.status === 'error') {
+      return 'failed';
+    }
     step.status = 'complete';
     return 'completed';
   }
@@ -39,21 +43,22 @@ export async function followTask({
     for await (const value of manager.stream({
       abortSignal: signal,
       includeExisting: true,
+      // Without its resource the stream leaves out every event of the task.
+      resourceId: task.resourceId,
       taskId: task.id,
     })) {
-      const nested =
-        taskChunkSchema.safeParse(value).data?.payload?.payload?.output;
-      if (nested?.type === 'tool-call' && nested.payload) {
+      const call = subagentCallSchema.safeParse(value).data;
+      if (call) {
         subagentTools ??= Promise.resolve(
           getMastra()
             .getAgentById(task.toolName.replace(/^agent-/, ''))
             .listTools()
         ).catch(() => undefined);
         const action = await toolLabel({
-          args: nested.payload.args,
-          title: nested.payload.title,
-          tool: (await subagentTools)?.[nested.payload.toolName],
-          toolName: nested.payload.toolName,
+          args: call.args,
+          title: call.title,
+          tool: (await subagentTools)?.[call.toolName],
+          toolName: call.toolName,
         });
         if (action) {
           step.details = addAction({
@@ -73,7 +78,17 @@ export async function followTask({
     while (!(isTaskEnd(status) || signal.aborted)) {
       // biome-ignore lint/performance/noAwaitInLoops: this polls until the task ends
       await sleep(config.taskPollMs);
-      status = (await manager.getTask(task.id))?.status ?? 'failed';
+      try {
+        status = (await manager.getTask(task.id))?.status ?? 'failed';
+      } catch (error) {
+        logger.warn(
+          '[activity] could not read a background task, trying again',
+          {
+            error,
+            taskId: task.id,
+          }
+        );
+      }
     }
   } finally {
     controller.abort();
