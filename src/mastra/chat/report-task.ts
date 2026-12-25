@@ -6,6 +6,7 @@ import { agent as agentConfig } from '../config';
 import { logger } from '../lib/logger';
 import { getMastra } from './instance';
 import { runChannels } from './state';
+import { reportTagName } from './turn-line';
 
 // Tasks that ended while others from the same run were still going, by run id.
 const finished = new LRUCache<string, BackgroundTask[]>({ max: 1000 });
@@ -75,7 +76,7 @@ async function report(task: BackgroundTask): Promise<void> {
   };
   const signal = {
     type: 'notification' as const,
-    tagName: 'background-task',
+    tagName: reportTagName,
     contents: tasks
       .map(
         ({ status, toolCallId, toolName }) =>

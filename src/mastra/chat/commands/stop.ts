@@ -8,7 +8,7 @@ import { getMastra } from '../instance';
 import { notify } from '../notify';
 import { setThreadState, threadState } from '../state';
 import { closeActivity, runContexts } from '../status';
-import { dropWaiting } from '../turn-line';
+import { dropReports, dropWaiting, hasTurn } from '../turn-line';
 
 export async function wasStoppedByUser({
   since,
@@ -38,7 +38,13 @@ async function cancelBackgroundTasks(
   return Promise.allSettled(tasks.map((task) => manager.cancel(task.id)));
 }
 
-async function stopThread(threadId: string): Promise<{
+async function stopThread({
+  threadId,
+  userId,
+}: {
+  threadId: string;
+  userId: string;
+}): Promise<{
   aborted: boolean;
   cancelled: number;
   dropped: number;
@@ -49,6 +55,9 @@ async function stopThread(threadId: string): Promise<{
     threadId,
     text: 'This thread was stopped before I got to your message. Send it again if you still want an answer.',
   });
+  const reports = dropReports({ threadId, userId });
+  // One still loading its history has no run to abort, and stops itself.
+  const starting = hasTurn(threadId);
   const threadMemory = await memoryThread(threadId);
   let aborted = false;
   let cancels: PromiseSettledResult<unknown>[] = [];
@@ -95,8 +104,8 @@ async function stopThread(threadId: string): Promise<{
   const stopped = (results: PromiseSettledResult<unknown>[]) =>
     results.filter(({ status }) => status === 'fulfilled').length;
   return {
-    aborted,
-    cancelled: stopped(cancels),
+    aborted: aborted || starting,
+    cancelled: stopped(cancels) + reports,
     dropped,
     failed: failures.length,
     killed: stopped(kills),
@@ -112,7 +121,7 @@ export async function onAgentSessionStopped(
     thread: { id: event.threadId },
     patch: { dropMessagesBefore: Date.now() },
   });
-  await stopThread(event.threadId);
+  await stopThread({ threadId: event.threadId, userId: event.userId });
 }
 
 export const stop: CommandHandler = async ({ message, thread }) => {
@@ -120,9 +129,10 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const { aborted, cancelled, dropped, failed, killed } = await stopThread(
-    thread.id
-  );
+  const { aborted, cancelled, dropped, failed, killed } = await stopThread({
+    threadId: thread.id,
+    userId: message.author.userId,
+  });
   const what = [
     aborted ? 'the current turn' : '',
     killed > 0 ? `${killed} running command${killed === 1 ? '' : 's'}` : '',

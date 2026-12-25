@@ -14,6 +14,9 @@ interface Waiting {
   thread: Thread;
 }
 
+// The tag of the signal that brings a thread what its subagents found.
+export const reportTagName = 'background-task';
+
 const lines = new Map<string, Waiting[]>();
 const turns = new Map<string, { count: number; userId: string }>();
 
@@ -108,8 +111,39 @@ export function dropWaiting({
   };
 }
 
+export function hasTurns(): boolean {
+  return turns.size > 0;
+}
+
+interface HeldSignal {
+  channel: ChannelContext;
+  tagName?: string;
+}
+
 // Schedule fires and subagent reports waiting for someone else's run to end.
-export const heldSignals = new Set<ChannelContext>();
+// One that is taken out of here never starts, and whoever takes it out says so.
+export const heldSignals = new Set<HeldSignal>();
+
+// !stop ends the work of whoever sends it, so what their subagents found must
+// not start a turn. Reminders and other people's reports stay.
+export function dropReports({
+  threadId,
+  userId,
+}: {
+  threadId: string;
+  userId: string;
+}): number {
+  const reports = [...heldSignals].filter(
+    ({ channel, tagName }) =>
+      tagName === reportTagName &&
+      channel.threadId === threadId &&
+      channel.userId === userId
+  );
+  for (const report of reports) {
+    heldSignals.delete(report);
+  }
+  return reports.length;
+}
 
 export async function tellLostSignal({
   channel: { threadId, userId },
@@ -135,22 +169,33 @@ export async function tellLostSignal({
 // it yet. What waits behind an approval card is not.
 export function isTurnDue(): boolean {
   const waiting = [...lines.keys()];
-  for (const { threadId } of heldSignals) {
-    if (threadId) {
-      waiting.push(threadId);
+  for (const { channel } of heldSignals) {
+    if (channel.threadId) {
+      waiting.push(channel.threadId);
     }
   }
-  return turns.size > 0 || waiting.some((id) => !activePerson(id));
+  return hasTurns() || waiting.some((id) => !activePerson(id));
+}
+
+export const restarting =
+  "I'm restarting before I got to your message, so please send it again in a minute.";
+
+let closing = false;
+
+// Once this is true no message or signal starts a run any more.
+export function isClosing(): boolean {
+  return closing;
 }
 
 export async function dropAllWaiting(): Promise<void> {
-  const text =
-    "I'm restarting before I got to your message, so please send it again in a minute.";
+  closing = true;
+  const held = [...heldSignals];
+  heldSignals.clear();
   await Promise.all([
     ...[...lines.keys()].map(
-      (threadId) => dropWaiting({ text, threadId }).told
+      (threadId) => dropWaiting({ text: restarting, threadId }).told
     ),
-    ...[...heldSignals].map((channel) =>
+    ...held.map(({ channel }) =>
       tellLostSignal({ channel, reason: 'I restarted' })
     ),
   ]);

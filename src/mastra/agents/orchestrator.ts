@@ -18,6 +18,7 @@ import {
 import { chat } from '../chat/instance';
 import { reportTask } from '../chat/report-task';
 import { status } from '../chat/status';
+import { restarting } from '../chat/turn-line';
 import {
   activity as activityConfig,
   agent as config,
@@ -289,6 +290,9 @@ const orchestrator = new ThreadAgent({
         // A provider out of money says so in its own words, with a billing
         // link nobody in the channel can use.
         formatError: (error) => {
+          if (error.message === restarting) {
+            return restarting;
+          }
           // The error can arrive serialized, so it is matched by its message
           // rather than by MastraTimeoutError.
           if (/timeout\.totalMs/.test(error.message)) {

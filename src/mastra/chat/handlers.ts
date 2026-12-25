@@ -12,6 +12,7 @@ import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
 import { handleCommand } from './commands';
+import { wasStoppedByUser } from './commands/stop';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat, getMastra } from './instance';
@@ -96,6 +97,14 @@ async function runTurn({
       skipped,
       thread,
     });
+    // There was no run for !stop to abort while the history was loading.
+    const stopped = await wasStoppedByUser({
+      since: message.metadata.dateSent.getTime(),
+      threadId: thread.id,
+    });
+    if (stopped) {
+      return;
+    }
     newest = newerMessage(newest, inFlightMessages.get(thread.id));
     inFlightMessages.set(thread.id, newest);
     await defaultHandler(thread, delivered);

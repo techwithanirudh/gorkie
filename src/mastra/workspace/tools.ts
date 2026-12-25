@@ -19,9 +19,22 @@ const pidPattern = /PID: ([^)]+)\)/;
 // `cmd | tail` exits 0 when cmd fails. Mastra corrects that only for foreground
 // commands, and every command here is spawned in the background.
 const tailPipePattern = /[^|]\|\s*tail(?:\s[^|;&]*)?$/;
+// The brackets around one, as in `(cd app && cmd | tail)`. Only the shell inside
+// them can see how each command in the pipeline ended.
+const closingBrackets = /(?<=\|\s*tail(?:\s[^|;&()'"#\\]*)?)\)+$/;
 // Exits with the first failure in the last pipeline. 141 is a command its
 // reader stopped early, as in `yes | installer`, and is not one.
 const pipeStatus = `for code in "\${PIPESTATUS[@]}"; do case $code in 0 | 141) ;; *) exit "$code" ;; esac; done; exit 0`;
+
+function withPipeStatus(command: string): string {
+  const trimmed = command.trim();
+  if (!tailPipePattern.test(trimmed)) {
+    return command;
+  }
+  const brackets = closingBrackets.exec(trimmed)?.[0] ?? '';
+  const inside = trimmed.slice(0, trimmed.length - brackets.length);
+  return `${inside}\n${pipeStatus}${brackets && `\n${brackets}`}`;
+}
 
 const unresponsive = `The sandbox is not responding: starting a command took over ${config.spawnTimeoutMs / 1000} seconds, when it normally takes 2. Retrying will not help. Call kill_sandbox to replace it with an empty one, then tell the user and redo any setup you still need. Every file in it is lost, so work not already pushed or uploaded is gone.`;
 
@@ -56,9 +69,7 @@ function runWithAutoBackground({
     const parsed = commandInput.parse(input);
     const longest = config.executionTimeout / 1000;
     const timeout = Math.min(parsed.timeout || longest, longest);
-    const command = tailPipePattern.test(parsed.command?.trim() ?? '')
-      ? `${parsed.command}\n${pipeStatus}`
-      : parsed.command;
+    const command = parsed.command && withPipeStatus(parsed.command);
     const spawning = execute(
       { ...parsed, background: true, command, timeout },
       context

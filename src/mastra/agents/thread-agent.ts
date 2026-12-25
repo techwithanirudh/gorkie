@@ -10,7 +10,12 @@ import type {
 } from '@mastra/core/agent';
 import { Agent, createMessageSignal, createSignal } from '@mastra/core/agent';
 import { runChannels } from '../chat/state';
-import { heldSignals, tellLostSignal } from '../chat/turn-line';
+import {
+  heldSignals,
+  isClosing,
+  restarting,
+  tellLostSignal,
+} from '../chat/turn-line';
 import { agent as config } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
@@ -75,7 +80,8 @@ export class ThreadAgent extends Agent {
     const own = inOwnRun(target);
     const mayStart = () => this.#mayJoin(target);
     const send = () => super.sendSignal(signal, own);
-    return mayStart()
+    // At shutdown the refusal has to reach Mastra, which tells the person.
+    return mayStart() || isClosing()
       ? this.#deliver({ mayStart, send, signal: createSignal(signal) })
       : this.#hold({ mayStart, own, send, signal });
   }
@@ -106,17 +112,26 @@ export class ThreadAgent extends Agent {
   }): SendAgentSignalResult<Output> {
     const streamOptions = own.ifIdle?.streamOptions;
     const channel = channelContext(streamOptions?.requestContext);
-    heldSignals.add(channel);
+    const held = { channel, tagName: signal.tagName };
+    heldSignals.add(held);
     const created = createSignal(signal);
-    this.#deliver({ mayStart, send, signal: created })
+    this.#deliver({
+      isDropped: () => isClosing() || !heldSignals.has(held),
+      mayStart,
+      send,
+      signal: created,
+    })
       .accepted.catch(async (error: unknown) => {
+        if (isClosing() || !heldSignals.has(held)) {
+          return;
+        }
         logger.error('[chat] a held signal never got a run', {
           error,
           threadId: channel.threadId,
         });
         await tellLostSignal({ channel, reason: 'something went wrong' });
       })
-      .finally(() => heldSignals.delete(channel));
+      .finally(() => heldSignals.delete(held));
     return {
       signal: created,
       accepted: Promise.resolve({
@@ -127,30 +142,39 @@ export class ThreadAgent extends Agent {
   }
 
   #deliver<Output>({
+    isDropped = isClosing,
     mayStart,
     send,
     signal,
   }: {
+    isDropped?: () => boolean;
     mayStart: () => boolean;
     send: () => SendAgentSignalResult<Output>;
     signal: CreatedAgentSignal;
   }): SendAgentSignalResult<Output> {
-    const first = mayStart() ? send() : undefined;
+    const first = !isDropped() && mayStart() ? send() : undefined;
     const accepted = (async () => {
       let refusedSince: number | undefined;
       let outcome = await first?.accepted;
       while (!outcome || outcome.action === 'blocked') {
+        if (isDropped()) {
+          throw new Error(restarting);
+        }
         // The thread looked free but refused: a run is still posting its answer,
-        // or an expired one has not let go yet.
+        // or an expired one has not let go yet. Someone else getting the thread
+        // first is ordinary waiting, so it starts the count again.
         if (outcome) {
           refusedSince ??= Date.now();
           if (Date.now() - refusedSince > config.refusedSendMs) {
             throw new Error(`The thread stayed blocked: ${outcome.reason}.`);
           }
+        } else {
+          refusedSince = undefined;
         }
         // biome-ignore lint/performance/noAwaitInLoops: this polls until the thread takes the message
         await sleep(config.turnPollMs);
-        outcome = mayStart() ? await send().accepted : undefined;
+        outcome =
+          !isDropped() && mayStart() ? await send().accepted : undefined;
       }
       return outcome;
     })();
