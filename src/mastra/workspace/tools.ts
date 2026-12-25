@@ -19,6 +19,9 @@ const pidPattern = /PID: ([^)]+)\)/;
 // `cmd | tail` exits 0 when cmd fails. Mastra corrects that only for foreground
 // commands, and every command here is spawned in the background.
 const tailPipePattern = /[^|]\|\s*tail(?:\s[^|;&]*)?$/;
+// Exits with the first failure in the last pipeline. 141 is a command its
+// reader stopped early, as in `yes | installer`, and is not one.
+const pipeStatus = `for code in "\${PIPESTATUS[@]}"; do case $code in 0 | 141) ;; *) exit "$code" ;; esac; done; exit 0`;
 
 const unresponsive = `The sandbox is not responding: starting a command took over ${config.spawnTimeoutMs / 1000} seconds, when it normally takes 2. Retrying will not help. Call kill_sandbox to replace it with an empty one, then tell the user and redo any setup you still need. Every file in it is lost, so work not already pushed or uploaded is gone.`;
 
@@ -54,7 +57,7 @@ function runWithAutoBackground({
     const longest = config.executionTimeout / 1000;
     const timeout = Math.min(parsed.timeout || longest, longest);
     const command = tailPipePattern.test(parsed.command?.trim() ?? '')
-      ? `set -o pipefail; ${parsed.command}`
+      ? `${parsed.command}\n${pipeStatus}`
       : parsed.command;
     const spawning = execute(
       { ...parsed, background: true, command, timeout },
