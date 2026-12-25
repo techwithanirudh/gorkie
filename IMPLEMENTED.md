@@ -7,6 +7,138 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-25
+
+Entries closed in the 2026-12-25 triage. Each keeps its original text and ends
+with what the current code shows.
+
+- [x] [Backgrounding] **Backgrounding plan (design researched 2026-09-13, verified against @mastra/core@1.66.0 source).**
+
+  Native Mastra background tasks (added 1.29.0) ARE installed and `@mastra/pg` ships the store, so they're adoptable. What they give gorkie: the tool's `execute` runs in-process on the host as an internal workflow, independent of the agent turn (dispatch, LLM finishes, turn ends, task keeps running), plus a durable Postgres task record (`mastra_background_tasks`), concurrency/retries/timeouts/suspend-resume, and `onTaskComplete`/`onTaskFailed` callbacks.
+
+  THE BLOCKER (verified): completion re-invokes the loop only via `agent.stream({ untilIdle })`, and gorkie never calls `agent.stream`, channels does. `untilIdle` appears NOWHERE in the channels dist (`node_modules/@mastra/core/dist/channels/`), and background-task completion emits no signal of its own. So a finished task silently writes its result to memory and nothing posts to Slack until the next user message. Patching channels to pass `untilIdle` is wrong: it holds the Slack run active (typing + Plan widget) for the whole job (default 5-min idle timeout between turns), defeating the point. AgentController (what Factory uses) also passes no `untilIdle`, so migrating buys nothing here.
+
+  THE FIX (no core change): bridge completion to gorkie's OWN existing signal-wake, the exact mechanism `wait.ts` already uses. Register `onTaskComplete`/`onTaskFailed` that call `orchestrator.sendSignal({ type: 'notification', ... }, { threadId, resourceId, ifIdle: { behavior: 'wake', streamOptions: { requestContext: { channel: ... } } } })`; the woken run's channels output processor rebuilds the Slack render context from the thread's persisted channel coords and posts. Factory does the same shape via SignalProviders (external event → notify → idle-wake).
+
+  What native tasks do NOT fix (irreducible custom work): the E2B keepalive. The dispatching turn still hits `processOutputResult -> pauseSandbox` at turn end (also `onAbort`/`onError`), freezing the box under the running task. Must (a) gate `pauseSandbox` on `backgroundTaskManager.listTasks({ threadId, status:'running' })` being empty so a thread with a live task keeps its box, (b) keep refreshing `e2b.setTimeout` from inside the long `execute` (current cap 16 min, `config.ts:5`), accepting the box stays running/billed, not paused, for the job, and (c) accept a host restart mid-build still loses the in-sandbox work (the task record survives; the executor closure and live E2B command do not).
+
+  BLOCKER FOUND 2026-09-13 (corrects the research's "mark the long sandbox tool background"): you CANNOT flip `execute_command` to background-eligible. Agent-level `AgentBackgroundToolConfig` is only `boolean | { enabled, timeoutMs }` (`node_modules/@mastra/core/dist/background-tasks/types.d.ts:176`), with NO `defaultDisposition`, and eligible tools default to `deferred`. Since channels never passes `untilIdle`, a deferred `execute_command` dispatches async and its result NEVER returns in-turn, breaking every command. `defaultDisposition: 'foreground'` exists only on the tool-level `ToolBackgroundConfig` (a `createTool`), which the Mastra-injected workspace `execute_command` can't set. So backgrounding needs a NEW gorkie-owned `createTool` (e.g. `run_background(command)`) with tool-level `background: { enabled: true, timeoutMs }` (deferred is correct for a dedicated bg tool the model calls only when it wants backgrounding); `execute_command` stays synchronous.
+
+  Steps, ranked: [ ] 1. Enable `Mastra({ backgroundTasks: { enabled: true } })` (SCHEMA CHANGE: creates `mastra_background_tasks`, approved by owner 2026-09-13). [ ] 2. Build a gorkie `run_background` `createTool` with tool-level `background: { enabled: true, timeoutMs }` that shells the long command into the thread's E2B sandbox; do NOT background `execute_command`. [ ] 3. Add the `onTaskComplete`/`onTaskFailed` -> `orchestrator.sendSignal({type:'notification'}, { threadId, resourceId, ifIdle: { behavior:'wake', streamOptions } })` bridge (target shape: `agent/types.d.ts` SendAgentSignalOptions idle branch = `{ resourceId, threadId, ifIdle }`, ifIdle carries `streamOptions`/`AgentSignalIfIdleOptions`). Wrap in try/catch so a callback throw can't destabilize the manager. UNVERIFIED offline: whether a bare idle-wake reconstructs the Slack render context (channels `buildRenderContextForThread`) so it actually posts; needs a LIVE test (worst case: task completes, no Slack post, recoverable). [ ] 4. Guard `pauseSandbox` (and abort/error pause) so a thread with a running task (`backgroundTaskManager.listTasks({ threadId, status:'running' })`) keeps its box; the box only lives to `sandbox.timeout` (16 min) from the last tool call, so the bg tool's `execute` must periodically refresh `e2b.setTimeout` for longer jobs (box stays running/billed). [ ] 5. Prompt guidance for `run_background` LAST, only after the bridge is verified to post live, so the model never advertises a background path that silently drops. [ ] 6. Keep `wait` for generic delays/external polling; consider a `SignalProvider` for external-system wakes (GitHub CI). Replaces the `execute_command background:true` + `abortSignal:false` keepalive hack and the wait-poll-for-done loop.
+
+  Closed: `run_background` was built, then removed in 543798d. Long commands now go to the background through `autoBackground` (`workspace/tools.ts`) and `workspace/jobs.ts`, and Mastra background tasks carry only the research and explore subagents. Not built: the `SignalProvider` for external-system wakes in step 6.
+- [x] [Priority order] **Order set 2026-09-13.** Ship in this order. Everything else waits behind these.
+  1. Fix and test scheduled tasks end to end. ROOT CAUSE FOUND + FIXED 2026-09-13: a fired task woke with no Slack channel context, so `workspace-instructions-processor` -> workspace sandbox resolver (`channelContext(requestContext).threadId`) threw "No thread id available for workspace", failing every fallback model. `create.ts` now passes `ifActive: persist` + `ifIdle: { wake, streamOptions: { requestContext } }` like `wait.ts` did. Still to do: live-verify a task fires and responds, and note EXISTING schedules stored before the fix lack the requestContext so must be recreated.
+  2. Multi-tool behaviour: the second tool approval in one turn failing (`AGENT_RESUME_TOOL_CALL_NOT_SUSPENDED`), and `github_push_branch` forcing sequential execution (drops concurrency 10 -> 1 for every step once GitHub is connected). Parallel/approval tool flow must be reliable.
+  3. New search: GitHub tools behind `search_tools` via `includeResolvedTools` (also fixes the `search_tools` `github_*` lie).
+  4. Socket Mode -> webhook mode, then OAuth (MCP + GitHub) on the public ingress it unlocks.
+  5. Ban support.
+  6. Usage limits (per-user rate limiting).
+  7. Agent security scan.
+  Also wanted, behind the above: focus mode (kyto-style context filtering), the browser embed preview (screenshot on turn end / live view), and landing the backgrounding design (auto-background-on-timeout + cap + keepalive + completion wake). Providers.ts cache cleanup is a quick win alongside.
+  Closed: bans (`chat/moderation/`), usage limits (`lib/limits.ts`), the `providers.ts` cleanup and backgrounding shipped. What is left keeps its order in `TODO.md`.
+- [x] [Audit before anything else] **Deploy note: `drizzle/20260913114640_add_missing_columns/migration.sql` must run before this branch serves traffic.** Any database built from `main` is missing `mcp_servers.permission`, `user_settings.github_permission` and `user_settings.github_threads`; the `IF NOT EXISTS` baseline does not add them. Until 0002 runs, GitHub loads zero tools and MCP tools vanish, both silently (every call site catches). Confirm after deploy with `\d mcp_servers` / `\d user_settings`.
+  Closed: `runMigrations` in `db/index.ts` applies `drizzle/` on every start, before the bot connects, so there is no manual step.
+- [x] [Audit before anything else] **Cleanup pipeline (asked 2026-09-23), in order.** (1) [done] Fix CodeRabbit valid items 1-11 on `github-setup`, commit with the owner's WIP, squash-merge PR #24 into `main`. (2) New branch off `main`. (3) `/no-comments` (Comment Sicko) over the whole codebase, 5-6 parallel agents, no lines excluded, commit. (4) CODING_STANDARDS.md + AGENTS.md conformance pass, commit. (5) `/code-review-and-quality` pass, commit. (6) Thorough `/desloppify`, commit. (7) Fix issue #37 (actionable MCP auth errors), commit. (8) Port features/fixes/learnings broadly from the quiverai-monorepo `packages/mastra` reference (recall mode, observational memory, context providers, config changes), UNCOMMITTED for owner review. Blocked on step 8: the monorepo is not reachable with the local `gh` token; owner to attach a zip. Step 1 detail: fixed #39 (configure.ts threads description cut to 71 chars), #16 (startup migration in `db/index.ts` encrypts unprefixed `mcp_servers.token` rows; `decryptSecret` still throws on plaintext, chosen over a read-path passthrough so no plaintext stays at rest), #37 (`finishDeviceLogin` pending path returns an `errors` response on the method field instead of `views.update` + undefined, which closed the modal; `action: 'update'` not used because it needs a Chat SDK Modal and `connectView` is a raw Slack view), #52 (cursor now written after `defaultHandler` in `handlers.ts`, not in `withHistory`; a per-message 'last processed' cursor was NOT done because the backfill iterates newest-first, instead truncation adds a prompt note pointing at `read_conversation_history`), #47/#49 docs in `workspace/skills/github`, #27 (checkout always fetches and `checkout -B` default branch from `origin/HEAD`), #44 (`pushTool` `canFork` from `credential.kind === 'pat'`), #8/#18 plus outside-diff polling race (delete-before-abort, ownership re-check after `githubUser`, `signal.aborted` after sleep, register before `views.open`), #30 (credential teardown failure after 3 retries now kills the E2B sandbox and throws a token-free error), `GitHubCredential` moved to `types/github.ts`, `client.ts` `stale?.catch`, `CREDENTIALS_KEY` validated as 32-byte base64 at boot (lazy check in crypto.ts removed), README says both model keys are required (`OPENCODE_API_KEY` IS used via the model router, so kept), read_conversation_history description. Node: local box bumped 22.17 to 24.21 (NodeSource repo switched to node_24.x); repo already pinned 24 in `.nvmrc`/engines. cspell had never run locally, so its backlog was cleared: `language: en,en-GB`, `drizzle/` ignored as generated, ~60 words added. Owner rulings for step 8: package upgrades to alpha versions are intended; the thread-state changes are intended (issue #38: persist `MastraStateAdapter` state via storage `getState/setState/deleteState`, and `skillResultRedactor()` as OM `beforeObservation`); skill-result redaction for observability is intended; do NOT port the Vercel deployment architecture; do NOT remove the ask-approval (approver identity) guard from the `@mastra/core` patch.
+  Closed: PR #24 merged on 2026-09-23. #37 and #38 are done in code (`mcp/errors.ts`, `chat/state.ts`, `skillResultRedactor` in `agents/orchestrator.ts`) and only need closing on GitHub. `OPENCODE_API_KEY` is no longer used. Step 8 stays open in `TODO.md`.
+- [x] [Simplification] Production Langfuse, 2026-11-12 to 2026-11-14: `edit_file` "has not been read" is the most common error (about 30). In trace `822faa5d…` a successful `edit_file` is followed by a failed `edit_file` on the same file until the model calls `read_file` again, so Mastra's read tracker drops the record after a write. Reading through `execute_command` (`sed`, `grep`) also does not count. Each costs a wasted round trip; consider `requireReadBeforeWrite: false` or a prompt line.
+  Closed: `requireReadBeforeWrite` is off in `workspace/index.ts`.
+- [x] [Simplification] A saturated sandbox stalls a turn for the full 15-minute command timeout on every command. Cloning `sindresorhus/ky` and running its test suite wedged the E2B VM (a plain `ps` through the SDK timed out at 20 and 60 seconds, still 30 minutes later); the "Running the test suite" step took 18m 10s and the next step sat 11 minutes more until `!stop`. Nothing notices an unresponsive sandbox, so the model keeps issuing commands into it. Wants a health check (a short `true` with a few seconds' deadline) before or after a timed-out command, and either a sandbox kill and recreate or a clear "the sandbox stopped responding" tool error. Production has turns of 30 to 94 minutes on build-heavy requests that may be the same cause; not confirmed from their traces.
+  Closed: `workspace/tools.ts` fails a command that has not started within `sandbox.spawnTimeoutMs` (20 seconds) with a "sandbox is not responding" error that names `kill_sandbox`.
+- [x] [Simplification] Make the credential drop in `withCredential` (`tools/github/git.ts`, the `finally` in `withCredential`; overlaps the credential-window item below) strict, the way Factory's `scrubRemote` is. Ours logs and swallows: `.catch((error) => logger.error('[github] failed to drop the credential'))`. If `updateNetwork` fails to restore `baseRules()`, the firewall keeps injecting the `Authorization` header for that sandbox, so anything running in it can reach github.com authenticated until the sandbox dies, and nobody is told. Factory's equivalent throws on a failed scrub and appends it to the primary error rather than replacing it (`mastracode/factory/src/integrations/github/sandbox.ts:545-574`, plus `scrubbedFailure` at `:576-601`), so the caller keeps the error it would have had and the leak warning rides along. Worth copying that two-path shape: best-effort when the credential never got installed, strict once it did.
+  Closed: `withCredential` tries the drop three times, then kills the sandbox and throws. That reverses the 2026-09-13 choice not to discard the sandbox on a failed drop.
+- [x] [Known issues] The "check the URL" hint for a wrong MCP endpoint never appears
+  (confirmed). `mcp/errors.ts:123-125` looks for `Could not connect to server
+  with any available HTTP transport`, which `@mastra/mcp` 2.11.0 no longer
+  emits, so only HTTP 404 and 405 get the hint. Trigger: a URL that is not an
+  MCP endpoint and answers 200 or resets. Fix: drop `transportFailed` or
+  match the current text, and add the three remaining strings to
+  `scripts/check-deps.ts`.
+  Closed: `transportFailed` is gone from `mcp/errors.ts`; the hint follows the HTTP status alone. The `check-deps.ts` strings stay open in `TODO.md`.
+- [x] [Known issues] A deploy during an MCP add can skip the shutdown drain (confirmed, narrow
+  window). `mcp/user-servers/probe.ts:15-23` builds an `MCPClient` without
+  `registerProcessHooks: false`, so while the probe is connected the library
+  exits the process on SIGTERM. Trigger: SIGTERM in the seconds between Add
+  and the probe finishing. Fix: add `registerProcessHooks: false`, as
+  `mcp/index.ts` does.
+  Closed: `probe.ts` sets `registerProcessHooks: false`.
+- [x] [Known issues] `OPT_IN_CHANNEL` had no format check. Closed: `src/env.ts` requires a channel id.
+- [x] [Known issues] `/gorkie unban` gives ban wording and refuses moderators (confirmed).
+  `chat/moderation/commands.ts:47-52` runs "can't ban yourself" and
+  "Moderators can't be banned" before the `unban` branch. Trigger: a person
+  banned and later added to `MODERATORS` stays banned (`gate.ts` does not
+  consult `MODERATORS`) and cannot be unbanned by command. Fix: apply both
+  checks only when `action === 'ban'`.
+  Closed: `chat/moderation/commands.ts` handles `unban` before both ban checks.
+- [x] [Known issues] Sandbox template is 2 CPUs and 1 GB (`workspace/build-template.ts`),
+  which explains heavy builds freezing; 4 CPUs and 4 GB needs a template
+  rebuild and costs more, so it waits on the owner.
+  Closed: the template stays at 1 GB and 2 CPUs, see the E2B template RAM entry under 2026-11-30.
+- [x] [Known issues] `get_user` returns no avatar, and the email only for the requester (on
+  purpose). Not changed. The 2026-11-06 pronoun report predates `f9f47418`
+  (same day), which stopped the stub profiles.
+  Closed: `get_user` returns `avatarUrl`.
+- [x] [Known issues] Unmerged `origin/feat/canvas-table-update` (2026-11-07, 752 lines, a
+  `tools/canvas/table.ts` update path) covers canvas tables properly; review
+  it against the section-id findings below before merging.
+  Closed: `tools/canvas/table.ts` ships `update_canvas_table`. The old branch was not merged.
+- [x] [Known issues] Verify the Langfuse migration end to end, then decide when to drop `MastraPlatformExporter`. Both exporters run side by side right now, so nothing is lost while checking. Confirm in order: a trace arrives at all; `sessionId` groups every turn of a Slack thread into one session, which is the thing that replaced the trace viewer, so paste a thread id like `slack:C0B9M2S2LSU:1789199712.114669` into Langfuse and expect the whole conversation; `userId` and `channelId` filter correctly; `environment` separates `bun dev` traffic from production, since both use the same keys and polluting prod is the easy mistake here.
+  Closed: `MastraPlatformExporter` is gone. `observability/slack-identity.ts` sets `sessionId`, `index.ts` sets `environment`, and dev has its own Langfuse project.
+- [x] [Known issues] Collapse the GitHub prompt down to one flow. The surface now branches on credential kind (`app` or `pat`), on location (DM, shared thread, shared thread with `github_threads` on), and on approval preset, and the prompt carries a paragraph for most combinations. The combinations are not equivalent either: `github_fork_repository` works with a classic token and is structurally impossible through the App outside the repositories it is installed on, so the model is told about a tool that cannot work for half the people who see it. Decide on one supported path and write the prompt for that, rather than describing every branch.
+  Closed: `GitHubCredential` has one kind, `github_fork_repository` is gone, and `prompts/github.ts` is one paragraph for a connected person plus the disconnected and unreadable cases.
+- [x] [Known issues] `search_tools` never returns `github_*`, so gorkie repeatedly told people the tools were unavailable and then called them successfully in the same thread. The tools come from the dynamic `tools` function while `ToolSearchProcessor` only indexes the static `deferredTools`, so they are always loaded and never findable. Same root cause as the `includeResolvedTools` item under Ideas. Until that is resolved, the prompt should tell the model that `github_*` tools are always present when GitHub is connected and never need searching for.
+  Closed: `prompts/github.ts` says every `github_` tool is already loaded and not to search for one. Moving them behind search stays open.
+- [x] [Known issues] Two smaller image traps, both independent of the routing bug above. ~~`workspace/index.ts:80` registers `read_file` with no `mediaTypes` override, so the default png/jpeg/webp/pdf applies and a GIF, SVG or HEIC comes back as metadata-only text.~~ **Half fixed, half wrong, 2026-09-12.** `mediaTypes` is now set explicitly and `image/gif` added, which is the only one of the three that vision providers actually accept. Deliberately not `image/*`: the comment above `DEFAULT_MEDIA_TYPES` (`workspace-Ds7WdjRA.js:9548`) says the default is narrow because the rest are types "that some providers reject", so a glob would hand HEIC, TIFF and BMP to providers that refuse them and turn a metadata-only read into a failed turn. HEIC therefore still returns metadata only, correctly, and wants conversion in the sandbox rather than a config change. The SVG claim was simply wrong: `isTextLikeMimeType` returns true for anything ending `+xml` (`:9578`), and SVG is `image/svg+xml`, so it already falls through to the utf-8 path and the model gets readable source, which is better than an image part would be. Also worth knowing for later: `maxMediaBytes` defaults to 10 MB and a larger image silently degrades to a metadata string. And code mode's `external_read_file` (`tools/code-mode/slack.ts`) sends its return through `JSON.stringify`, so an image read there is flattened to base64 text unconditionally.
+  Closed: `read_file` now inlines only `application/pdf`, up to 2 MB, and `view_image` handles images by their bytes. The code mode point stays in the images entry in `TODO.md`.
+- [x] [Known issues] Clean up the GitHub pull request before anyone reviews it. Called vibe-slop in conversation and never written down. Not scoped: decide whether the branch history is squashed or rewritten, and which generated comments and dead scaffolding in the diff should not reach `main`.
+  Closed: PR #24 merged on 2026-09-23.
+- [x] [Product] Issue 35, force the agent to follow the spec on output formatting, arrows and the like. Currently advisory in the prompt and not followed. Scoped 2026-09-12. The rule lives in `prompts/reasoning.ts`: every message before the final answer opens with one marker (`→`, `↺`, `?`, `●`, `◐`, `○`, `⚠`) and is italicised, the final answer takes neither. Nothing checks it. Channels offers no outbound text hook to check it with either: `channels/types.d.ts` has `formatError` and the deprecated `formatToolCall` and nothing that transforms an ordinary outbound message, so any enforcement has to be an agent output processor running ahead of `chat-channel-render`. The thing that makes a deterministic check awkward is that "is this the final answer" is only knowable at the end of the turn, so a `processOutputStream` rewrite cannot tell an intermediate step from the answer without buffering, and buffering kills streaming. That suggests inverting it rather than validating it: the harness already knows a message is intermediate, because another one follows, so emit the marker structurally and leave the model only the wording. The model stops being able to forget the marker because it never writes it. Cheaper things to try first, in order: move `reasoningPrompt` to the end of the system messages, since a formatting rule early in a long prompt decays over a long turn; and add two or three worked examples of a full turn, marked steps then a plain final answer, because models copy formatting from examples far more reliably than from description. Rejected: a guardrail that throws a tripwire and regenerates, which costs a model call per violation and can loop, and structured output, which does not compose with channels streaming.
+  Closed: the marker rule was removed on purpose together with `prompts/reasoning.ts` in ac27682 and replaced by the `status_update` tool, so there is nothing to enforce.
+- [x] [Product] Find a way to actually enforce the arrow techniques in the prompt.
+  Closed for the same reason as the entry above.
+- [x] [Product] Fix Slack search so it is secure and stays inside Slack's rules. Izie's search PR is the starting point.
+  Closed: `tools/slack/search-slack.ts` allows only public results on the user token, see `docs/slack-search.md`.
+- [x] [Product] Push the PR 13 conflict resolution. The merge itself is done and committed locally as `fa830d5` on branch `pr13-merge` (worktree under the session scratchpad), parents `0ce9445` (PR head) and `6ead4d1` (`origin/github-setup`). Both conflicts were additive collisions, not disagreements, and both sides were kept: `.env.example`, where `github-setup` reworded the `OPT_IN_CHANNEL` comment while the PR inserts `SLACK_SEARCH_USER_TOKEN` just above it, and `src/mastra/tools/slack/post-message.ts`, where `github-setup` gates the requester avatar behind `credited` while the PR wraps the `toSlackPayload` markdown in `moveAsterisksAfterMarkdownLinks`. What is left is `git push https://github.com/IzieStratt/gorkie.git pr13-merge:main`, a normal non-force push that `maintainerCanModify: true` permits. It was blocked once by the auto-mode classifier as a shared-resource write and needs the user to allow it.
+  Closed: PR #13 merged on 2026-09-13.
+- [x] [Product] PR 13 is broken on its own branch, before any merge, which is why it was already `UNSTABLE`. `src/mastra/tools/slack/search-slack.ts` gained the whole user-token fallback (`assertPublicOnlyFallback`, `runSearch`, `toOutput`, `workspaceSearch`, `search`) but `searchSlackTool.execute` at line 380 was never rewired to call `search()`, so it still makes the old inline `assistant.search.context` call. The feature is unreachable dead code, `bun run typecheck` fails because that stale `execute` returns no `searchedAs` while the output schema requires it, and Biome fails separately on `search` being unused. `github-setup` never touched the file, confirmed byte-identical to the PR head, so this is the PR's own gap and not merge damage. Either wire `execute` to `search({ cursor, query, threadId })` or ask Izie to.
+  Closed: PR #13 merged on 2026-09-13 and `SLACK_SEARCH_USER_TOKEN` is gone.
+- [x] [Product] Add a Slack emoji delete operation reachable from the search tool, matching the existing create and upload behaviour, with tests, then open a PR. Emoji creations are logged in the proxy channel as a requested upload followed by a successful creation.
+  Closed: `tools/remove-emoji.ts` (#87, 2c4d94a) is deferred behind tool search. Not covered: a real upload and delete was never run, there are no tests, and the proxy refuses to remove emoji it did not create.
+- [x] [Rewrite parity] Let gorkie edit existing emojis and upload new ones.
+  Closed: `upload_emoji` uploads and aliases, and removing then uploading replaces an emoji gorkie added. There is no in-place edit, and emoji added by other people cannot be changed.
+- [x] [Legacy backlog] Custom providers via a custom HCAI key, with model choice from models.dev and a $1 per day cap.
+  Closed: replaced by the custom providers entry, which rules out HCAI keys.
+- [x] [Known issues] Scope the GitHub credential window and stop swallowing a failed teardown. Overlaps the existing `withCredential` item under Simplification, but the approval-bypass half is new. `tools/github/git.ts:60-98` injects `Authorization: Basic x-access-token:<token>` at the E2B firewall for every request to github.com from the whole sandbox for the duration of `operation()`. Workspace tools default to `requireApproval: false` and the repo sets no override, and in a DM at the default `write` level `github_checkout` is unapproved too, so a step pairing a long clone with a concurrent `execute_command` gets an authenticated `git push` or `curl` against github.com inside the window, skipping both the approval on `github_push_branch` and its main/master refusal (`push.ts:26-28`). The teardown only logs on failure, and the sandbox is keyed on `threadId` and survives pause/resume, so one failed `updateNetwork` leaves the token injected into other people's turns in a `githubThreads` thread. Wants a per-sandbox mutex around `withCredential`, a refusal to open a window while another call is in flight in that sandbox, and a fatal path on failed reset that kills the sandbox rather than logging.
+  Closed except for the concurrent command: `tools/github/git.ts` now has the per-sandbox mutex (`windows` and `serialize`) and the fatal path (three tries, then the sandbox is killed and the call throws).
+- [x] [Simplification] Finish the `/no-comments` pass started 2026-09-12. The deletion half landed: 83 comment lines went from `src/` and `scripts/`, taking the tree from 121 comment-bearing lines to 38, and `bun run typecheck` plus `bun run check` are clean. The reshape half did not, because the skill failed its own audit gate at step 2 after two rejected reports, so the named surprises are now undocumented *and* unfixed. That is the worst of both states and is why this is logged rather than left. The seventeen reshapes the deleted comments were standing in for, each one a name that lies about what the code does: `excludeSpanTypes` as a bare literal in `index.ts`; `MAX_MESSAGES` and `MAX_SCANNED` in `chat/history.ts`, where one is a yield cap and the other a walk budget and the names do not say so; the 1M-context invariant in `providers.ts` living as prose rather than a type or an assert; `usedSandbox` in `workspace/index.ts`, a flag that three tools never set and that `processors/sandbox.ts` patches with a hardcoded name list; `getSandbox` returning paused sandboxes, which is the only reason `requireSandbox` exists; `clearSandboxCache` over an unbounded `Map` whose eviction is a caller's duty; the order-dependent `matchers` array in `lib/error-handling.ts` whose ordering is load-bearing and untyped; `settled` in `app-home/view.ts`, which means "never throws, logs and returns undefined"; `viewOf`/`ViewTarget` in `github/views/shared.ts` and `polling[].viewId` in `github/actions.ts`, neither of which says the payload carries Slack's concurrency hash; `removeGitHubCredential` in `settings-actions.ts`, which should clear settings itself rather than being paired by a caller, since reconnecting can be a different account that never agreed to the last one's permissions; `repositorySchema` in `tools/github/git.ts`, where the `.` and `..` refine is path-traversal defense wearing a validation error message; `withCredential` in the same file, whose name says nothing about the CLAUDE.md boundary that the token never enters the VM; `MAX_UPLOAD_BYTES` in `slack/upload-file.ts`, which should be `SLACK_MAX_UPLOAD_BYTES` so the 1GB stops looking arbitrary; the inline `id` template in `observability/langfuse-feedback.ts`, which is an upsert key and should be a named derivation; `observeAttachments: ['image/*']` in `orchestrator.ts`, a token-budget decision as a bare literal; and `git()` in `lib/version.ts`, a helper that swallows every failure into `undefined`. Two of these are safety, not tidiness, and should go first: the path-traversal refine and the credential boundary, both in `tools/github/git.ts`. Decide before starting whether to keep the deletions at all: reverting is one `git checkout` of the 17 source files, and the argument for reverting is that a deleted comment on an unfixed surprise is a net loss.
+  Closed: the files were rewritten since and many of the names are gone (`MAX_MESSAGES`, `MAX_SCANNED`, `MAX_UPLOAD_BYTES`, `lib/version.ts`, `settings-actions.ts`), so reverting is no longer possible. Three points stay open in `TODO.md`.
+- [x] [Simplification] Record what the `/no-comments` run cost in process terms, so the next run is cheaper. Comment Sicko was rejected twice on the same pass. It edited application code (`config.ts` `agent.maxTokens.input` from `200_000` to `1_000_000`), which contradicted the context-window decision written in this file on the same day; it reported killing a 15-line comment at `config.ts:9-23` that never existed in HEAD; it ran `git add` across the tree, then read the resulting empty `git diff` and concluded a third party was reverting its work, which produced a false "two things happened under me" section blaming edits on the caller; and it moved nine open `- [ ]` items out of this file into `IMPLEMENTED.md`, recording unfinished work as done. All of it was reverted. The cheap guards for next time: tell it up front that the working tree is not its scratch space, that `git add` is not its to run, and that `IMPLEMENTED.md` is not a place it writes. Verify its claims against `git show HEAD:<file>` rather than its own diff reads, since its diff reads were the thing that failed.
+  Closed: this is a record of the 2026-09-12 run, not open work.
+- [x] [Customization] Decide whether to let a person choose how tool calls are displayed, from App Home: `Hidden` (tools run behind the typing status) or `Cards` (Mastra's own `'grouped'` mode, one plan widget per turn). Built and then reverted on request, so the tab is back to the static `toolDisplay: 'hidden'`. What was built, if it is wanted again: both are native string modes, so there is no custom renderer and no patch, because `AgentChannels` keeps the adapter config by reference (`adapterConfigs[name] = cfg`) and reads `adapterConfig.toolDisplay` once per run, so a getter on it resolves inside the turn and follows whoever is being answered, fed by an `AsyncLocalStorage` set in `runTurn`. It needed a `tool_display` column, `chat/tool-display.ts`, `types/display.ts` and `app-home/tool-display/`. Never live-tested. The two items below only matter if this comes back. The owner also wants more than the two native modes: a status line, or kyto-style blocks, which means patching Mastra since neither is a native `toolDisplay` value. Decide that before rebuilding, because it changes the answer from a config setting to a custom renderer, which is the thing the reverted version deliberately avoided.
+  Closed: the per-person choice was built and removed. One display ships for everyone, a custom plan card (`chat/activity.ts`).
+- [x] [Customization] Decide whether native `'grouped'` says enough. It never shows a result: `output` is set only for `'timeline'` (`agent-mTyOZvpk.js:19575`), so a finished task is a title and nothing else, and only a failure gets a body (`"⚠ " + errorText`, JSON truncated at 300 chars). Titles are `stripToolPrefix(toolName)` plus the first argument truncated to 35 chars, the plan header is rewritten to the latest tool on every call and result, and a delegated agent's steps arrive as their own top-level tasks. The template answered this with a custom `ToolDisplayFn` plus a patch pinning function-form display to `'grouped'`; that was built and then dropped in favour of staying native.
+  Closed: the custom plan card replaces native `grouped`.
+- [x] [Customization] Find out whether Slack caps the tasks in one plan widget, and fix the crash it causes. Investigated 2026-09-11 and verified against the installed source. Nothing between `pushToSession` (`@mastra/core/dist/agent-mTyOZvpk.js:19270-19279`) and `chat.appendStream` caps, chunks or counts tasks, so any limit is Slack's and can only arrive as a rejected append. The graceful-degrade path this file previously described is real (`@chat-adapter/slack/dist/index.js:4090-4112`) but it is not the whole story, which is why this reads as a crash rather than a downgrade: `fallback.nativeRendered` is set true by the first successful structured chunk, and at `:4081-4084` a later failing text flush then rethrows instead of falling back. So the first rejection is swallowed, and the next text flush throws out of `stream()`. That rethrow is worth fixing independently of any cap. On the number itself, 50 is observational: the only documented 50 in the installed surface is the 50-block message cap (`@slack/types/dist/chunk.d.ts:16`), not a task count, and `PlanBlock.tasks` declares no maximum. Plausible that N task cards expand to N blocks and hit the block ceiling, but confirm empirically at 45/50/55/60 distinct task ids and capture the platform error code before capping, since a guessed cap truncates real output. Note this is only reachable in `grouped` or `timeline`; with the committed `toolDisplay: 'hidden'` we emit no task chunks at all, so it rides on the reverted tool-display work above.
+  Closed: `chat/activity.ts` sends the newest 50 tasks, and the rethrow path is not reached because `nativeStreaming` is off.
+- [x] [Known issues] **Fallback audit findings.** The first five below are fixed: button clicks use `banStatus` and `banRefusal`; `addAllowedUser` and the opt-in invite throw, and `acceptOptIn` confirms only after both succeed, otherwise asks the person to try again (a member who joins the opt-in channel is still added best-effort, with a warning); a failed channels init or allowlist build exits the process so the supervisor restarts it; `memoryThread` returns undefined when nothing is found, so `!stop` lets a database error surface; `hasRunningBackgroundTask` treats an unknown as running and logs at warn. Not yet verified live. A read-only audit flagged fallbacks that hide real failures, spot-checked against the code: the button handler tells anyone "You're banned" when the ban lookup fails (`handlers.ts` `onAction` uses `isBanned`, which fails closed, instead of `banStatus` and `banRefusal`); `addAllowedUser` swallows a failed state write and the user is still told they are opted in; startup logs a failed `buildAllowlist` or Slack init and keeps running offline or with an empty allowlist; `!stop` treats a database error in `memoryThread` as nothing to stop; `hasRunningBackgroundTask` returns false on a database error, so the sandbox can pause under a running task. Also reported, not yet checked: custom instructions and user MCP tools silently dropped on a database error, GitHub tools vanishing on any build error, and a HEAD with no content-length saving an empty file. Dead code: `editObject?.` and `postObject?.` in `chat/activity.ts`, the URL try/catch in `mcp/user-servers/client.ts`, the inner catch that disables `retryOnDead` in `get-slack-file.ts`, and duplicate `.default` on the MCP permission schema.
+  Closed: the first five are fixed, and `editObject?.`, `postObject?.`, the URL try/catch and the duplicate `.default` are gone. The rest stays open in `TODO.md`.
+- [x] [Ideas] The 2026-08-25 decision to keep `tools/grep.ts` was reversed. It said: `tools/grep.ts` (the built-in walks the tree with `readdir` recursion and one `readFile` per candidate over the filesystem provider, and there is still no filesystem-level grep hook to override; re-checked against `1.62.0-alpha.7` on 2026-08-25, byte-identical to `1.61.0` despite #21877 being closed. Note the built-in already caps lines at 500 chars, which is the cap ours was missing until 2026-08-24). Both `tools/grep.ts` and `processors/clear-status.ts` were deleted in 6bae9df, and `workspace/index.ts` enables the built-in grep.
+
+## 2026-12-22
+
+- [x] [Known issues] `search_slack` stops tripping Slack's 5-minute block
+  (`lib/slack-search-limit.ts`): in 5 production days 190 of 644 direct calls
+  were rate limited. Searches are paced at 2 per 15 s, a 429 stops all sends
+  until `Retry-After` passes, and a turn gets 10 searches. A channel that
+  failed with `context_channel_not_found` is remembered for an hour, because
+  the retry counted as a second search. A `wait` started from a person's
+  message can search when it resumes (`waitedMessageId`).
+- [x] [Known issues] Socket Mode reconnects soon after the network returns
+  (`chat/socket.ts`). `apps.connections.open` had no timeout, because the
+  adapter does not forward `webClientOptions.timeout` to its socket client, so
+  a request sent into a dropped network hung for about 15 minutes, twice on
+  2026-12-22. An unfinished WebSocket handshake hung the same way.
+
 ## 2026-12-09
 
 - [x] [Known issues] **A YSWS turn always ends with a checked, written
@@ -114,6 +246,60 @@ Newest first. The bracketed label is the `TODO.md` section the item came from.
     steps and a 45 minute turn, and a research child 50 steps and 15 minutes,
     which covers the extra searches.
 
+## 2026-12-04
+
+- [x] [Known issues] Rebuilt the YSWS skill (`workspace/skills/ysws/SKILL.md`) after an
+  audit of all 64 prod answers in #ysws-finder (Nov 17 to Dec 3): 15 wrong and
+  6 incomplete. Causes, by count: "nothing has X" when the item sat in a
+  login-gated shop (7); recommending closed programs whose shop was still up
+  (6, Pixl five times); stale or inconsistent dates and rates (4, Embassy's
+  end given as Nov 30, Dec 7 and Jan 7 in one week, 3am's spend ledger read
+  as a pay rate); misread questions (3). Source map from a read-only probe of
+  all 41 ongoing programs on 2026-12-04: public item JSON exists only for
+  Phantom (`/api/shop`), Taiyaki (`/api/shop/items`) and closed Alchemize;
+  Crossroads publishes `planning/shop-price-per-hour-*.csv` in its repo
+  (hours, US $/hour, excluded countries); Expedition, Haggle and Club Shop
+  show rewards on public pages; Embassy, Shredder, Tickets, Fallen, Mipmap,
+  Battletown, Bashed, Torque and Half Life need a login. The claim that "most
+  YSWS storefronts expose a price API" is false: 3 of 46 hosts answered.
+  YSWS-Catalog is stale (last commit 2026-10-26, no Embassy, Crossroads,
+  Phantom, Shredder, Taiyaki or Tickets) and is no longer a source. The skill
+  now: events API as the only open/closed source; one sandbox command that
+  lists every public shop item of an open program with hours; `search_slack`
+  for the item name; never "nothing has X"; dates and rates only from a cited
+  page or the newest Slack message; "grant" read as something earned.
+- [x] [Known issues] `ysws_lookup` tool (`tools/ysws.ts`, types in `types/tools/ysws.ts`),
+  on the orchestrator, research and explore agents. One call returns the
+  open and upcoming programs from the events API, matching items from every
+  public shop of an open program, `noShopData` (open programs it cannot see
+  into), and the Slack-only notes (`workspace/skills/ysws/references/notes.md`,
+  read through the exported `skillsPath` so dev and the bundle agree). Shops:
+  Phantom `/api/shop` (per-region hours, blocked countries, verified-only),
+  Taiyaki `/api/shop/items`, the newest Crossroads
+  `planning/shop-price-per-hour-*.csv` (hours, US $/hour, excluded countries),
+  Torque `/api/shop/marquee` (a public sample, in points), Forge `/shop`
+  (Inertia `data-page` JSON, coins, rest-of-world price). Cached 30 minutes.
+  `item` takes comma-separated alternatives; `country` checks shipping and
+  regional hours; `bestValue` ranks items by dollars per hour, using a
+  shop's own $/hour column or a dollar amount in the item name over its hour
+  price, never a guess. The skill was rewritten around it: always also look
+  up the grant that would pay for an item (a hardware grant for drone parts),
+  never answer "nothing has X". Graded on dev against a 60-question bank built
+  from #ysws-finder history (questions, human answers, must and must-not
+  facts): after the fixes, 13 of 17 graded answers passed and 4 were partial,
+  and the partials (drones, best rate) were then fixed in the tool. The first
+  version left the notes as a skill reference file and the model never opened
+  it (Rubik's cube and shoes failed); the notes now ride in the tool result.
+  Not covered: Clubs Shop (club tokens, not hours), TTY, Haggle, Expedition
+  and Battletown pages (HTML scrapes), and every login-gated shop.
+- [x] [Known issues] `search_slack` (`tools/slack/search-slack.ts`): searches run one at a
+  time through a process-wide queue (every turn shares one user token, and a
+  burst of parallel turns tripped Slack's limit for all of them), identical
+  queries are cached for 10 minutes, a rate limit with a wait of 60 s or less
+  is retried once, and `context_channel_not_found` (129 of 444 production
+  calls in 14 days, channels the token's user is not in) retries without the
+  context channel.
+
 ## 2026-11-30
 
 Open items closed in the 2026-11-30 triage. Each says what the current code shows: either the code the item describes is gone, or the work is already in place.
@@ -212,8 +398,6 @@ Open items closed in the 2026-11-30 triage. Each says what the current code show
   Done: `call_slack_api` is back (`tools/slack/call-api.ts`, ba6cd00a) with an exact method allowlist (`methods` Map, strict Zod params per method) and a rejected `authParams` set, registered in `tools/slack/index.ts`, `tools/toolsets.ts`, `tools/code-mode/slack.ts` and `agents/research.ts`.
 - [x] [Ideas] Feedback ratings are not deduplicated, so Slack re-dispatching a click records the same thumb twice and skews the aggregates. The observability store cannot answer "has this user already rated this message": `listFeedback` reads local storage, and prod exports Platform-only, so nothing is there to read. Durable dedupe would need our own Postgres table keyed on message and user. Wider than dedupe: the owner reports feedback is completely broken, never reaches Mastra Platform, and is lost once traces expire, so this needs a full revamp rather than a fix. It is coupled to the observability decision in the legacy backlog, since moving to Langfuse or a self-hosted store would change where feedback lands.
   Done: feedback goes to Langfuse as scores keyed `${traceId}:${user}:${feedbackType}` (`observability/langfuse-feedback.ts`), so a re-dispatched click upserts the same score instead of adding one.
-- [x] [Ideas] `taskContext` (`lib/memory.ts`) calls `memoryThread()` on every scheduled-task and wait call, running a Postgres query to derive a thread id the tool already has: channels binds the memory thread as `context.agent.threadId` and its owner as `context.agent.resourceId`. Read those directly in `scheduled-tasks/create.ts`, `list.ts` and `wait.ts`. Keep `memoryThread()` for `chat/commands/stop.ts`, which only has an external thread id. Its `resolvedAgent` and `ctx` return fields have no readers, so the `getAgentById` and `channelContext` calls behind them are dead work too.
-  Done: `taskContext` is gone; `tools/scheduled-tasks/create.ts`, `list.ts` and `tools/wait.ts` read `context.agent.threadId` and `context.agent.resourceId`.
 - [x] [Ideas] Decide the fate of the working-model cache. `chat().getState()` resolves to `MastraStateAdapter`, whose `get`/`set` are an in-process `Map`, so `recallModel`/`rememberModel` survive nothing but the current process and the 30-minute TTL is bounded by process lifetime. Either move it to real storage or delete `lib/working-model.ts`, `processors/working-model.ts` and `preferLastWorking()`. Nothing native replaces it.
   Closed in triage: the code it describes was removed (`lib/working-model.ts`, `processors/working-model.ts` and `preferLastWorking()`).
 - [x] [Ideas] Set `modelSettings.timeout: { stepMs }` on the orchestrator, research and explore agents. Native since 1.60.0, currently unused, and it is the real fix for a provider that opens a stream then stalls, since `stepMs` moves on to the next fallback model.
@@ -1002,6 +1186,200 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
   credit and quota errors, and the footer skips `finishReason === 'error'`,
   which channels already reported. Raising the key budget is an owner action.
 
+Below, `scripts/verify-mastra-patch.ts` is now `scripts/check-deps.ts`.
+
+- [x] [Simplification] Patch markers checked on every install and in CI: `postinstall` runs `bun scripts/verify-mastra-patch.ts` (Bun applies `patchedDependencies` itself during install, before root lifecycle scripts), and `.github/workflows/ci.yml` has a `Mastra patch` job. The `.mastra/output` package.json that `mastra build` writes has only a `start` script, so the postbuild `bun install` there does not inherit the hook.
+- [x] [Simplification] Startup self-check, `lib/self-check.ts`, called from `index.ts` right after `setChat`, inside the `channels.initialize` callback (so never at build time). Runs in parallel: Slack `auth.test`, `select 1` through the drizzle client, a 5 s `HEAD` on `LANGFUSE_BASE_URL` (fails only on 5xx or no response), and `Template.exists` from the `e2b` SDK on the name part of `sandbox.template` (the alias endpoint takes no build tag, so the tag itself is not checked). One log line per check; Slack or Postgres failing throws into the existing `[agent] initialization failed` exit.
+- [x] [Simplification] Core patch trimmed from 766 to 355 lines and the deployer patch deleted. Removed: the `isWorkflowRunCanceled` registration check (one extra status read per step now), the `gorkieDelegation` tag on sub-agent `data-*` chunks, and both `.cjs` halves. CJS proof: `@mastra/core` exports only `import`/`require` conditions; every other `@mastra/*` package in `node_modules` that requires core also exposes `import`; nothing in `src`, `scripts` or `.mastra/output` calls `require` on core; and importing core, memory, pg, e2b, langfuse, observability, loggers, mcp, duckdb and deployer/server under Bun leaves zero core `.cjs` files in `require.cache` (a `require` control loaded 70). Regenerated with `diff -u` against the pristine files in `~/.bun/install/cache/@mastra/core@1.86.0@@@1`, after confirming the old ESM hunks reproduced `node_modules` byte for byte. `verify-mastra-patch.ts` now checks only the ESM run-registry file, without the A and G markers or the deployer check. `.env.example` says why `HOST` must stay on loopback. `progress.ts` no longer reads the tag on `data-code-mode-activity`, so a sub-agent's code-mode actions land on the current phase. The rest of the `gorkieDelegation` reading stays, because `processors/delegated-tools.ts` sets the same tag on rewritten sub-agent tool chunks and does not depend on the patch.
+- [x] [Simplification] `lib/context.ts` no longer mirrors the render key: `slack-identity.ts` and `chat/status/index.ts` import `CHAT_CHANNEL_RENDER_CONTEXT_KEY` from `@mastra/core/channels`. `processors/sandbox.ts` resolves the orchestrator with `getMastra().getAgentById(agentConfig.id)` instead of `import('../agents/orchestrator')`, which removes the import cycle.
+- [x] [Simplification] Approval requester check in app code. `progress.ts` stores `toolCallId -> userId` (newest 20) in thread state `approvalRequesters` when it sees `tool-call-approval`; `onAction` refuses `tool_approve:` / `tool_deny:` clicks from anyone else, or with no record, with an ephemeral notice through `notify`. Patch group F stays until this is tested live.
+
+Full-read reviews of tools, GitHub and workspace, App Home and prompts (2026-11-30):
+
+- [x] [Known issues] `MAINTAINING.md`: corrected the sandbox lookup (the `gorkie-<hash>` id is
+  Mastra's logical id, so list by metadata `thread-id`), the file-tool jail
+  (`workspace/filesystem.ts`, also `/tmp`, lexical, no symlink resolution),
+  the search `context_channel_id` quirk (left out only for a DM), the
+  `AGENTMAIL_API_KEY` row (unset means not registered), "refused everywhere"
+  for bans (slash commands are not gated), the Chat SDK state and in-process
+  tables, and the `[mcp]` log row. Added: two `e2b` copies, sandbox resume and
+  template build recovery, a stuck credential window, token lifecycle,
+  `CREDENTIALS_KEY` rotation order, moderation SQL, moderators, opt-in
+  details, manifest settings, Slack quirks, internals rows, sections 16 to 19
+  (tools, App Home, MCP servers, changing a prompt), checklist lines.
+- [x] [Known issues] `docs/brokered-git.md`: file table and `sandboxEnv()` reference;
+  `docs/github-app.md`: 34 GitHub tools, not 33.
+- [x] [Known issues] Prompt and skill text: `agent-browser` skill says `view_image` for
+  screenshots; `voice` skill says `get_slack_file`; `topic-summaries` skill
+  no longer states a message count for `summarize_thread`; `github`
+  `connecting.md` uses the real App Home labels (Connect, Reconnect,
+  "choose repositories" link, Configure's "Change which ones");
+  `chat/app-home/mcp/actions.ts` error names the Connect button;
+  `prompts/features/code-mode.ts` says only the built-in MCP tools are
+  reachable from code mode.
+
+YSWS eval round 2 and dev mock tests (2026-11-30):
+
+- [x] [Known issues] Live dev tests in #gorkie-testing with the dev bot on `vmc/gorkie`
+  (2026-11-30). The dev app received no Socket Mode events at first: a raw
+  `apps.connections.open` probe showed `num_connections: 1` and zero events
+  for two DMs, so nothing else was consuming them; after the app's event
+  settings were corrected in the Slack app config, events arrived. Startup
+  logged four passing `[self-check]` lines. Results:
+  - Footer: the answer and the "done in" footer with feedback buttons are
+    one message (`rich_text, context, context_actions`), on every answered
+    turn tested.
+  - YSWS: the model loaded the skill, answered from the live list (Half Life
+    3D printer, ends Dec 14; Fabricate as fallback) in three lines.
+  - Relevance gate in a followed thread: "thanks!" gave `respond: false`;
+    "which of those two needs fewer hours?" gave `respond: true` and a
+    correct answer.
+  - Bare ping: failed at first. Messages posted through a connector app end
+    with `*Sent using* <@U…>`; `gate.ts` stripped it, `history.ts` did not,
+    so `@bot ^` was not seen as a bare ping and the model skipped the turn.
+    `rawText` in `chat/message.ts` now strips that footer for every caller,
+    and gate's own copy is gone. Retest: `@bot ^` under "how many moons does
+    Mars have" answered "Two: Phobos and Deimos".
+  - Not tested: the approval-requester refusal (needs a second person to
+    click), Slack's stop button (the dev app logs
+    `missing_agent_session_stopped_event_subscription`, so that event is not
+    subscribed on the dev app).
+
+Full live test pass on dev (2026-11-30), `vmc/gorkie`, posted through a
+connector app into #gorkie-testing and the test DM, checked against thread
+blocks, Mastra memory tool calls and the dev log:
+
+- [x] [Known issues] Passed: DM search (10 results, 3 with links); `call_slack_api` for
+  `usergroups.list` (2,201 groups), `pins.list` and `bookmarks.list`, and
+  `team.info`; `get_user` avatar and pronouns; a sandbox file written then
+  edited without a read (the read-before-write fix); a background
+  `http.server` started, curled and killed; `fetch_url` on a JSON API; a
+  GitHub request in a shared thread moved to a DM; `!stop` during a
+  300-second command (plan "Stopped", one notice "_stopped the current turn,
+  1 running command._", no footer); a background job whose plan went from
+  "Running in the background" with a PID row to "Completed"; a one-off
+  reminder that fired once three minutes later; `!ban @x 2m` recorded with
+  `durationMs: 120000` and `!unban` recorded; `update_canvas_table` adding a
+  row to the #free-ai copy (`F0CMURX7CRL`): 6 to 7 rows, one title heading,
+  25 mentions kept, the stored cell is the plain URL. Every answered turn had
+  the footer and feedback buttons on the answer message except card replies,
+  which post it separately by design.
+- [x] [Known issues] `get_slack_file` with real files uploaded by the dev bot: two different
+  `image.png` files saved as `<fileId>-image.png` with the exact local
+  sha256 each; a 157,286,400-byte file stopped with `!stop` mid-download and
+  fetched again in the same thread matched the local sha256 and size
+  exactly. The tool does not report whether it resumed, so the resume branch
+  itself is not proven, only the end result.
+- [x] [Known issues] Fixed from prod and live evidence: `skip` was offered on the forced
+  first step (`first-status` in `agents/orchestrator.ts`) and the model used
+  it as a placeholder, ending turns that owed an answer. Live: "use your wait
+  tool" ended with `skip("placeholder, continuing work")` and no reply; a
+  foreground research call returned its answer and the model then skipped
+  with "research is still running". Prod, 2026-11-30: `skip("placeholder")`
+  twice, and a skip on a plain summary request. Step 0 now allows only
+  `status_update` and `react` (dropping `search_emojis` also removes the
+  "Looking for an emoji" rows), and `skip`'s description says it ends the
+  turn at once and must not be used as a placeholder, to wait, or with an
+  answer in hand. Retest: the summary request and the gibberish message both
+  got replies.
+- [x] [Known issues] Fixed: `fetch_url` failed 119 times in prod in a week, mostly on JSON
+  APIs and script-rendered pages, because Exa's extractor returns no text
+  for them. The failure message now points to curl in the sandbox.
+- [x] [Known issues] `call_slack_api` responses pass through `lib/redact.ts` before the
+  preview and the sandbox file: `xox*-`/`xapp-` tokens, `pub_secret` query
+  values and fields named like token, secret, password or `permalink_public`
+  become `[redacted]`. The tool now takes a `description` for its activity
+  row, and `search_tools`, the workspace file and process tools and the
+  GitHub tools have readable rows instead of their raw names.
+- [x] [Known issues] Removed: Observational Memory observer and reflector calls are no
+  longer charged to anyone (`chargeMemoryUsage` and its requester cache).
+- [x] [Known issues] Markdown tables in answers showed as raw pipes: the Slack adapter
+  sends markdown as `markdown_text`, which has no table rendering, and the
+  model wrote one despite the prompt's "never a markdown table" (live: the
+  `update_canvas_table` reply). `SlackAgentAdapter.resolveMessageMentions`,
+  which every post, edit and the footer append pass through, now replaces a
+  table node with `tableToAscii` in a code block (what the adapter's own
+  mrkdwn path does), only when the text has a table separator row. Live
+  retest: a requested markdown table arrived as `rich_text_preformatted`
+  with aligned columns.
+- [x] [Known issues] Inlining pass over all of `src/`: 11 module-level constants and 8
+  small helpers used one to three times were inlined at their use sites (for
+  example `isProduction` in `index.ts`, `BUDGET` in `lib/slack-budget.ts`,
+  `isPublicAddress` and `unwrapIPv6` in `mcp/security.ts`, `startTurn` in
+  `chat/handlers.ts`). Left alone on purpose: shared caches and client
+  instances, values used inside loops (regexes, `Intl` formatters, Sets),
+  anything that would need a type cast (`headingLevels`, `refusals`), long
+  literals used two or three times, `config.ts`, `types/`, and exported
+  names. In `tools/canvas/html.ts` the one-call `tableToMarkdown` and the
+  single-use `writableTags` were inlined and `tableBlocks` became one
+  `flatMap`; the #free-ai canvas round trip stayed identical.
+- [x] [Known issues] Edge-case pass on dev (2026-11-30, second round), `vmc/gorkie`:
+  very short turn ("hi", "what's 2+2", "capital of japan") answered with the
+  footer on the answer; an empty mention got a friendly line; a 16,000
+  character guide split into three messages with the footer on the last; a
+  chart card posted its own message with a separate footer reading "done in
+  19 seconds, after waiting 1 minute" (honest timing while six turns ran);
+  twelve separate commands showed twelve rows; "ily" got a heart reaction
+  and a line; a keyboard smash got a short reply; the approval card for
+  `post_message` was approved by the requester and the message posted.
+  Offline, against the real handlers with only I/O mocked: a bystander's
+  Approve or Deny is refused, a missing record is refused, only the newest
+  20 requesters are kept, thumbs up scores +1, thumbs down opens a modal and
+  scores -1 on submit or close, a repeat click updates the same Langfuse
+  score (`trace:user:thumbs`), malformed button values do not throw.
+- [x] [Known issues] Root cause found and fixed: the forced first step (`first-status`)
+  limited the model to `status_update` and `react`, and the tool-search
+  processor adds `search_tools` after it, so step 0 saw three tools. Asked
+  to list its tools, the model named exactly those. It planned with them:
+  it said `wait` did not exist and used a schedule, searched the catalog
+  for `post_message`, and used `skip` as a placeholder. The first step now
+  shows every tool except `skip`: with all tools but `skip` allowed, a
+  resumed wait had still picked `skip("placeholder")` and never posted,
+  because a forced call that may be `skip` is the cheapest way to end.
+  Retest: the model listed every tool, called `wait` directly and posted
+  "wait works" on resume, and called `post_message` directly.
+- [x] [Known issues] The approval card showed a `post_message` target as JSON; it now
+  renders `slackDestination`'s label (`<#C…>`, a DM or a thread).
+- [x] [Known issues] A turn cut off by a restart could leave its plan on "Working": the
+  drain aborted it but the process could exit before the last plan edit.
+  `chat/turn-drain.ts` now closes every plan still in `runContexts` after
+  aborting. Live: a restart forced mid-command left the plan "Stopped" and
+  posted "that turn stopped before I finished". That dev restart did not log
+  the drain line, so the abort path may have closed it on its own there.
+- [x] [Known issues] Live thumbs: a thumbs down (modal submitted) then a thumbs up on the
+  same reply logged two `[feedback] recorded` lines and left one Langfuse
+  score in the dev project, id `<trace>:<user>:thumbs`, value 1, updated by
+  the second click, so the last click wins and the down comment is replaced.
+  Dev writes to a different Langfuse project than production. Langfuse Cloud
+  removed the v1 and v2 score read endpoints on 2026-11-16 (reads need
+  `/api/public/v3/scores`); gorkie only writes scores, which still works.
+- [x] [Known issues] Longest production turns, 2026-11-23..30 (15 turns of 22 to 45.7
+  minutes, Langfuse): the sandbox, not the model, was the main cost. A 1 GB
+  E2B template (`free -m` 976 MB) made builds slow or OOM-killed (about
+  80-90 minutes across four turns); hung sandboxes were probed with
+  `echo hi` for 14-20 minutes instead of being recycled (about 50 minutes);
+  two code-mode Slack scans ran to the 900 s sandbox limit with no result;
+  one turn hit the 45-minute cap and posted nothing because only subagents
+  got a wrap-up warning. Fixed in `13c012bd`: a 20 s spawn timeout that tells
+  the model to call `kill_sandbox`, a 5-minute code-mode limit whose timeout
+  says to narrow the scan, and an orchestrator wrap-up warning 5 minutes and
+  2 minutes before the cap. Not changed: the sandbox RAM (`memoryMB: 1024` in
+  `workspace/build-template.ts`), a cost decision.
+- [x] [Known issues] Replay of production conversations on dev after `13c012bd`: the bounty
+  submissions request (prod 24.9 minutes with a 902 s hung code-mode read)
+  answered in 5 minutes 4 seconds with the trackers and their links; the gap
+  year audit (prod 22.6 minutes, ended on `wait` with an empty reply after a
+  902 s read) answered in 30 minutes 19 seconds with a summary and a
+  `data_table` card. A fresh Vite react-ts app scaffolded, installed and
+  built in 1 minute 34 seconds, so a small build fits in 1 GB; the prod
+  slowdowns were larger projects. Not replayed: turns that need private
+  repos, tickets, deploy credentials or a photo album.
+- [x] [Known issues] E2B template RAM stays at 1 GB (decided 2026-11-30). The sandbox
+  prompt (`prompts/features/sandbox.ts`) already states 1 GB and 2 CPUs and
+  says to cap Node's heap at 768 MB, build with one job and add swap if
+  needed; in the slow production turns the model set 4-6 GB heaps anyway, so
+  more prompt text was not added.
+
 ## 2026-11-29
 
 [Known issues] Canvas tables, footer, turn deadline, jobs and cuts (2026-11-29):
@@ -1496,7 +1874,6 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
 - [x] [Customization] **Port gorkie dev's tool display to main (asked 2026-11-06).** [Done on `feat/port-tool-display`, not tested live.] One editable Plan message per turn (phases, tool rows, elapsed timers, Completed/Waiting/Failed/Stopped outcome), from the uncommitted `development` tree at `/workspaces/gorkie`. Owner chose upgrading over rebasing the patch onto 1.66.0, although a dry run showed dev's hunks fit that bundle (5 of 29 rejects, all on code main's patch already changed). Upgraded `@mastra/*` to dev's versions (core 1.69.0), `chat` and `@chat-adapter/slack` to 4.41.0 and `ai` to dev's range, with dev's `bun.lock` as the base so the patched versions resolve exactly. Took dev's three patches and `scripts/verify-mastra-patch.ts`. Not taken: `@mastra/factory`, `hono`, `oauth4webapi`, `untun`, dev's `providers.ts`. Copied: `chat/activity.ts`, `processors/progress.ts`, `chat/status/{index,tool-activity}.ts`, `types/progress.ts`, `tools/{status-update,reply,work-description}.ts`, `processors/delegated-tools.ts`. Replies now go through `reply`: `progress` drops plain model text, so `toolChoice: 'required'` and `toolCall('reply')` are set, `prompts/reasoning.ts` is deleted and the prompts name `status_update` and `reply`. Fallout fixed: dev's core patch skips stock `chatThread.subscribe()` when `onMention` is overridden, so `runTurn` in `chat/handlers.ts` now subscribes itself to keep main's behaviour; `turn-footer.ts` keys off `state.replySent` because `result.text` no longer holds the answer; `resolveInlineMentions` lost `skipSelfMention` to match 4.41; `wait` uses `waitInputSchema`, which adds a 364 day cap. Checks: typecheck, Biome and verify-mastra-patch pass. `bun run check` reports 0 files inside a worktree because `biome.jsonc` excludes `**/.claude`, so Biome ran with `--vcs-enabled=false src scripts`. `check:spelling` did not run (needs Node 22.18, have 22.17). Offline smoke test of `progress` into `toolDisplay.activity` with a fake adapter posted one Plan and the answer. The patched driver and Slack rendering are not exercised, and `mastra build` was not run.
 - [x] [Customization] **Port `!compact` from `development` (asked 2026-11-06).** `src/mastra/chat/commands/compact.ts`, with `memoryThread` and `notify` inlined because this is their only caller on `main`.
 - [x] [Customization] **Move AgentMail from the sandbox broker to host-side MCP, no approval (asked 2026-11-06).** Ported `mcp/agentmail.ts` and `tools/agentmail.ts` from `development`. Removed the `api.agentmail.to` network rule, the sandbox placeholder env and the Python package. Sends and replies run without approval, by the owner's decision; only the Slack requester's own threads are readable.
-- [x] [Customization] **`get_user` no longer returns a fake empty profile (asked 2026-11-06).** Gorkie reported reading "no pronouns set" off an empty `get_user` response. Cause, in `chat/names.ts`: `resolveUserProfile` ran `users.profile.get` and `users.info` in one `Promise.all`, so either failing lost both; a bare `catch` logged nothing and cached `{ fields: [] }` for 60 seconds; the failing call still merged in the adapter's names, but any repeat within 60 seconds returned the cached stub before that merge, giving no name, no fields and no pronouns. Now: `Promise.allSettled`, each failure logged, a `users.profile.get` failure throws an error saying the lookup failed, and nothing failed is cached. A `users.info` failure keeps the profile without a timezone and skips the 24-hour cache so the timezone is not hidden for a day. `users.profile.get` is the only source of pronouns, so it is required. The merged names are now cached too, which fixes cached reads dropping the adapter's names. `user_not_found` now surfaces as this lookup error instead of "Could not find a user". Rejected: Gorkie's suggested prompt text and "retry once", because a retry within 60 seconds read the same cached stub. Unverified: Gorkie's claim that batched lookups cause stubs; what actually throws is still unknown because the old catch discarded it, and the new log lines will show it. Not tested live.
 - [x] [Customization] **Port turn safety from `development` (asked 2026-11-06).** `withExaTimeout` (30s, plus a 15s livecrawl limit), `step-guard` (scrubs leaked `<think>`, `<annotation>` and tool-call markup, re-prompts once), `output-budget` (200,000 output tokens per turn, then tools off; removed 2026-11-13, see the usage-limit entry) and `model-errors` (recovered provider failures logged and traced as errors). Left out dev's `benchProvider` call since `main` has no such function. Not tested live.
 - [x] [Customization] **Port `plain-english` and `topic-summaries` skills from `development` (asked 2026-11-06).** Checked `topic-summaries` against `main`: `list_threads` (with `lastReplyAt`), `get_channel_info`, canvas and scheduled-task tools sit behind tool search, `summarize_thread`, `get_permalink` and `post_message` are direct, and the 30 minute production cron minimum matches `config.ts`. Removed its `##` side comment line because that protocol is only in PR 65.
 - [x] [Customization] **Port `call_slack_api` from `development` (asked 2026-11-06).** Eight read-only methods with strict schemas, deferred behind tool search on the orchestrator, direct on `research` and in Slack code mode. The bot scopes for all eight are already in `slack-manifest.json`. Uses `assertReadableChannel` on `main`, which does not auto-join other public channels the way dev's `openReadableChannel` does, so `pins.list` or `bookmarks.list` can fail on a public channel gorkie has not joined. Not tested live.
@@ -1514,10 +1891,6 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
 - **[Customization]** Keep main image generation changes focused by restoring its input/output schema helpers and sandboxPath as p import; verify and fix CodeRabbit's documented my.slack.com emoji URL rejection on both branches without broadening other URL access. Validate and update PR #42. Requested 2026-10-06. Completed: restored main's existing input/output helpers and sandboxPath as p alias in generate-image/index.ts; the earlier replacement was unnecessary churn and changed no behavior. Verified Slack emoji.list documentation shows my.slack.com/emoji/{name}/{file}; both emoji helpers now permit that exact host/path, retaining the existing CDN, HTTPS, credential, port and redirect restrictions. Nineteen offline Slack-file tests pass with 60 assertions, including the documented URL and rejection of wrong paths, spoofed hosts, HTTP, credentials and ports; the real SDK three-image tool smoke test passes. Full fix/typecheck/check/spelling passed on both branches. No live Slack calls.
 - **[Customization]** Expand personality writing guidance from the unslop skill on both branches and update main PR #42. Include natural rhythm/first person, concrete mechanisms and sources, plain technical language, consistent names, clearer sentences and restrained formatting. Preserve identity, custom instructions, user voice matching and emoji behavior. Requested 2026-10-06. Completed: expanded the shared writing block with varied rhythm, natural first person without fabricated experiences, mixed reactions/tradeoffs, named sources, concrete mechanisms, plain technical terms, consistent names, active verbs, shorter sentences, restrained emphasis, sentence-case headings, straight quotes and a final reread. Preserved each branch's identity, custom-instruction precedence, voice matching, emoji guidance and other instructions. Runtime imports verify identical writing blocks; full validation passed on both branches. Main changes included in PR #42; quality remains local.
 - **[Customization]** Make get_slack_file save downloads and return paths/metadata only, including emoji; remove inline model media output on both branches. Verify installed OpenRouter/AI SDK chat-completion image generation and replace custom HTTP/response parsing with the supported provider API, preserving sandbox reference validation, cancellation and provider-limit errors. Update main PR #42 accordingly. Requested 2026-10-06. Completed: removed data fields, toModelOutput media conversion and automatic image reads from get_slack_file on both branches; downloads and emoji images remain saved in the sandbox. requestImages now uses AI SDK generateText with the existing OpenRouter chat provider and result.files, deleting the custom HTTP body, response schema and base64 decoder. Modalities are configured in the image model settings; agent and summarizer ladders are unchanged. Kept reference confinement, image size/type checks, cancellation, no automatic retries, and actionable spending-limit/unavailable-model errors. Fifteen path-only Slack-file tests passed; actual SDK request regression passed on both branches for generation/editing, PNG decoding, confined/oversized/invalid references, provider-limit/transient errors and malformed/no-image responses. The actual image tool batch smoke test passed. This corrects the earlier inline-output design; it was implemented and deliberately removed at the owner's request. No live Slack/provider success is claimed.
-
-
-- **[Customization]** Owner correction: get_slack_file always saves uploads and custom emoji images to the sandbox, returning paths and metadata without model image data. Removed the earlier automatic inline viewing and its second sandbox read. Image generation/editing now uses generateText with the installed OpenRouter chat provider and result.files; removed our custom HTTP request/response schema/base64 decoder. The existing image model receives image/text modalities through extraBody; agent/summarizer ladders did not change. Sandbox reference validation, cancellation and spending-limit messages remain. Real SDK offline regression passed on both branches, plus the actual three-image tool smoke test and 15 saved-file tests. Earlier inline-media and custom-request entries below record superseded designs, not current behavior.
-
 
 - **[Customization]** Investigate Smasnug AI v3 personality and unslop prompt design, then apply the useful guidance to Gorkie on both the quality branch and main worktree. Preserve Gorkie identity, Slack behavior, and safety. Also compare its Hack Club image generation path. Requested 2026-10-05; no commits or pushes. A read-only exploration agent checked `ingoau/smasnug-ai-v3` at `f99c0e050ab7c8f4da0227cf4ad3bfff4987f722`; `src/agent/prompts/front.ts:14-26` implements writing guidance directly in the system prompt, without invoking an unslop skill or rewriting replies. Added an original `<writing>` section to both `src/mastra/prompts/personality.ts` files for contractions, plain words, justified opinions, concrete details, active voice, restrained humor, and avoiding canned praise, stock contrasts, forced threes, repeated conclusions and stacked hedges. Kept each branch's existing personality, custom-instruction precedence, workspace emoji rules, and core/tool behavior; removed the empty qualifier from the identity sentence. Runtime imports confirm identical new writing sections and retained identity/pronouns/custom instructions/emoji/punctuation rules. Smasnug has no image-generation tool to copy, only an image-reading tool; its chat fallback uses separately configured OpenRouter access. No live comparison of model personality quality was performed.
 - **[Known issues]** Diagnose Hack Club image generation and port the code fix plus the quiet skip tool to the main worktree. Requested 2026-10-05; no commits, pushes, bot restarts, provider-ladder changes, or status-update changes on main. Main's OpenRouter image model called `/images`; replaced generation and editing with the documented `/chat/completions` image/text request and shared Zod response decoding in `tools/generate-image/request.ts`, removed `edit.ts`, kept the existing input/output field contract and sandbox downloads, and added timeout/cancellation and bounded, confined reference-image reads through the existing filesystem provider. Main now registers `tools/skip.ts`, stops after its tool result, omits its typing label, and describes quiet skipping in the prompts. The real authenticated quality-branch request returned HTTP 429 with the OpenRouter top-up wait spending limit, before image generation; both branches now explicitly report that limit as non-retryable while ordinary 429s retain the generic error. Temporary regression harness `/tmp/gorkie-urgent-regression.mjs` passed for both request modules: route/payload, PNG decoding, reference edits, path confinement, size/type rejection, provider-limit and transient errors, and invalid/no-image responses. A real Mastra agent with a scripted model executed skip, its actual stop condition returned true, and the reply stayed empty after one model step. `/tmp/gorkie-main-image-tool-smoke.mjs` exercised main's actual generate_image tool with stubbed provider and sandbox I/O: three image requests yielded three decoded PNG files under sandbox downloads. Typecheck and lint passed on both worktrees; these local checks do not claim a live image was generated or a Slack turn was tested.
@@ -1545,7 +1918,7 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
 
 ## 2026-09-23
 
-- [x] [Audit before anything else] **Triage CodeRabbit comments on PR #24 (asked 2026-09-23).** 39 unresolved threads plus ~12 outside-diff comments. Verified against the current tree; nothing fixed yet, owner to pick. Valid: #39 configure.ts:29 option description 115 chars > Slack 75 cap (breaks Configure GitHub modal); #16 crypto `decryptSecret` throws on plaintext MCP tokens from `main`, no migration encrypts them; #37 connect.ts `finishDeviceLogin` pending branch returns undefined so the modal closes; #52 history.ts:61 commits `lastSeenMessage` past truncated messages and before the handler runs; #47 connecting.md:46 implies requester isolation in shared threads (access.ts:46); #49 SKILL.md:34 fork guidance wrong now that checkout paths are `owner__repo`; #27 checkout.ts no-branch reuse stays on previous branch; #44 push.ts 403 advises fork tool absent for App creds; #8/#18 disconnect vs device-poll race; #20 client.ts `await stale` inherits old rejection; #7 CREDENTIALS_KEY length only checked lazily; #6 README says either key but env.ts requires both (OPENCODE_API_KEY is unused outside env.ts); (b) GitHubCredential type belongs in types/; (d) TODO:80 cites deleted git-remote.ts. Partly: #30 teardown retries but still swallows; DNS-rebinding TOCTOU in MCP probe (https-only limits it); #33 composite PK only on dev DBs from branch window; #54 wording; #3/#51 vendored skill nits. Invalid/fixed: #10 #11 #12 #13 #14 #21 #26 #28 #29 #35 #38 #40 #53, focus items (focus system removed), patch approval guard, migrations, logger.warn, tool-merge order, all markdownlint nits on vendored `.agents/skills` (repo runs no markdownlint).
+- [x] [Audit before anything else] **Triage CodeRabbit comments on PR #24 (asked 2026-09-23).** 39 unresolved threads plus ~12 outside-diff comments. Verified against the current tree; fixed afterwards, see the cleanup pipeline entry under 2026-12-25. Valid: #39 configure.ts:29 option description 115 chars > Slack 75 cap (breaks Configure GitHub modal); #16 crypto `decryptSecret` throws on plaintext MCP tokens from `main`, no migration encrypts them; #37 connect.ts `finishDeviceLogin` pending branch returns undefined so the modal closes; #52 history.ts:61 commits `lastSeenMessage` past truncated messages and before the handler runs; #47 connecting.md:46 implies requester isolation in shared threads (access.ts:46); #49 SKILL.md:34 fork guidance wrong now that checkout paths are `owner__repo`; #27 checkout.ts no-branch reuse stays on previous branch; #44 push.ts 403 advises fork tool absent for App creds; #8/#18 disconnect vs device-poll race; #20 client.ts `await stale` inherits old rejection; #7 CREDENTIALS_KEY length only checked lazily; #6 README says either key but env.ts requires both (OPENCODE_API_KEY is unused outside env.ts); (b) GitHubCredential type belongs in types/; (d) TODO:80 cites deleted git-remote.ts. Partly: #30 teardown retries but still swallows; DNS-rebinding TOCTOU in MCP probe (https-only limits it); #33 composite PK only on dev DBs from branch window; #54 wording; #3/#51 vendored skill nits. Invalid/fixed: #10 #11 #12 #13 #14 #21 #26 #28 #29 #35 #38 #40 #53, focus items (focus system removed), patch approval guard, migrations, logger.warn, tool-merge order, all markdownlint nits on vendored `.agents/skills` (repo runs no markdownlint).
 
 ## 2026-09-18
 
@@ -1634,7 +2007,7 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
   - **Model errors now reach Langfuse.** Removed `SpanType.MODEL_GENERATION` from `observability.excludeSpanTypes` in `index.ts` so model-call errors (e.g. `too_many_images`, firstChunk timeouts) appear in traces instead of only raw logs (the trace `ff8dd4c7...` had SPAN/TOOL/AGENT only because model spans were excluded). Kept `MODEL_STEP` excluded to bound volume. Trade-off: image-heavy threads get larger traces again; the image cap above bounds the worst of it.
   - **"Working in the background" turn indicator** (twa request): `turn-footer.ts` posts "_working in the background, I'll message you here when it's done…_" (no rating) instead of "_done in X_" when the thread still has a pending/running/suspended background task; the completion wake's own turn then posts the real "_done in X_". Shared `lib/background-tasks.ts` `threadHasBackgroundTask({ threadId, statuses })` helper used by the footer (pending/running/suspended) and `pauseSandbox` (running).
   - **Backgrounding BUILT (owner approved schema + config; typecheck + biome green; live-untested).** Native Mastra background tasks + a signal-wake bridge, per the corrected plan: `Mastra({ backgroundTasks: { enabled, onTaskComplete, onTaskFailed } })` (creates `mastra_background_tasks`); new `run_background(command, reason)` `createTool` (`e2b.commands.run` with a 10-min `e2b.setTimeout` keepalive, 30-min cap, output tailed to 10k, registered in `orchestratorTools` + `statuses.ts`); opted in agent-level (`orchestrator.backgroundTasks.tools.run_background`, deferred) so `execute_command` stays synchronous; `notifyBackgroundTask` bridge fires `orchestrator.sendSignal(notification, ifIdle:wake)` on complete/fail; `pauseSandbox` skips pausing when the thread has a running task. Four things need live verification on the running bot (documented in TODO): deferred-executor `requestContext` availability, idle-wake actually posting to Slack, keepalive holding a >16-min job, and model prompt guidance (deliberately not added until the wake is confirmed). This supersedes the "blocker found" note below.
-  - **Backgrounding plan corrected (BLOCKER found, informed the build above).** Verified in source that `execute_command` CANNOT be flipped to background-eligible: agent-level `AgentBackgroundToolConfig` is only `{ enabled, timeoutMs }` (no `defaultDisposition`), eligible tools default to `deferred`, and channels never passes `untilIdle`, so a deferred `execute_command` would dispatch async and never return its result in-turn, breaking every command. `defaultDisposition: 'foreground'` exists only at the tool level (`createTool`). So backgrounding needs a NEW gorkie `run_background` `createTool`, plus the `onTaskComplete -> sendSignal(ifIdle wake)` bridge, a `pauseSandbox` guard on live tasks, and periodic `e2b.setTimeout` refresh, and it needs live iteration (untestable offline). Did NOT ship half-machinery blind. Full corrected step list in `TODO.md` under "Backgrounding". Owner approved the schema + config change; the feature itself is the next chunk.
+  - **Backgrounding plan corrected (BLOCKER found, informed the build above).** Verified in source that `execute_command` CANNOT be flipped to background-eligible: agent-level `AgentBackgroundToolConfig` is only `{ enabled, timeoutMs }` (no `defaultDisposition`), eligible tools default to `deferred`, and channels never passes `untilIdle`, so a deferred `execute_command` would dispatch async and never return its result in-turn, breaking every command. `defaultDisposition: 'foreground'` exists only at the tool level (`createTool`). So backgrounding needs a NEW gorkie `run_background` `createTool`, plus the `onTaskComplete -> sendSignal(ifIdle wake)` bridge, a `pauseSandbox` guard on live tasks, and periodic `e2b.setTimeout` refresh, and it needs live iteration (untestable offline). Did NOT ship half-machinery blind. Full corrected step list in the backgrounding plan entry under 2026-12-25. Owner approved the schema + config change; the feature itself is the next chunk.
 
 - **[Audit / review]** Deep multi-subagent review of `github-setup` vs `main` (42 commits, 244 files), six reviewers by area, every Required/Critical claim re-verified against source. No Critical defects survived. Fixes applied this pass, owner-directed subset:
   - **App Home corrupt-credential UX (real logic bug).** `view.ts` wired `unreadable` to the settings read, so a stored GitHub token that no longer decrypts (`getGitHubCredential` -> unguarded `decryptSecret`, `db/queries/github.ts:34`) collapsed to `credential === undefined` and rendered a benign "Not connected" instead of the "Unavailable, reconnect" recovery branch; a transient settings hiccup meanwhile mislabelled a healthy connection. Fix: pull the credential read out of `settled` into its own `.then(ok/err)` so a decrypt/DB throw sets `unreadable: true` while a genuinely absent row stays `undefined`. Reads stay parallel in the same `Promise.all`.
@@ -1665,7 +2038,7 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
   - Verdict on the sandbox refactor: **safe, and the abort/error pause genuinely fires (not a no-op)**. Verified against Mastra source that the `requestContext` closed over by `onAbort`/`onError` is the same object instance tools tag in the `reached` WeakSet (one RequestContext per message, mutated in place, never cloned, flowing unchanged through `defaultOptions`). Semantic equivalence preserved, double-pause harmless (2nd call hits a cleared cache -> `SandboxNotReadyError`, swallowed, VM stays paused), no import cycle.
   - **R1 fixed: wrong-repo path collision.** `checkout.ts` and `push.ts` derived the sandbox path from the repo basename (`repository.split('/')[1]`), so `facebook/react` and `myfork/react` collided and `test -d .git || git clone` skipped the second clone, operating on the first repo while reporting the second. Now `${workdir}/${repository.replace('/', '__')}` (owner+repo), identical in both files.
   - **R2 fixed: `get_slack_file` broke for DM'd files.** The readable check used only `channels`/`groups`; a file DM'd to the bot has empty channels/groups but populated `ims`, so it threw "not associated with a channel" (regression vs main). Added `...(fileInfo?.ims ?? [])`. Safe because an im is never workspace-visible, so `assertReadableChannel` admits it only when it equals the current thread.
-  - **#5 fixed: GitHub credential window scoping.** The E2B egress proxy attaches the user's token to all github.com traffic for the duration of `withCredential`'s operation (a confused-deputy window; token never enters the VM, so it is host-side only). (1) `checkout.ts` now wraps only the git egress in `withCredential` and runs the host-side `repoPushAccess`/`githubAccess` checks outside, shrinking the window. (2) `git.ts` drop now retries `updateNetwork(baseRules())` up to 3 times before giving up (owner rejected trashing the sandbox on a failed drop: it can hold important work; retries chosen over recycle, residual risk accepted). Per-request scoping not done: E2B transforms are host-keyed, not request-keyed.
+  - **#5 fixed: GitHub credential window scoping.** The E2B egress proxy attaches the user's token to all github.com traffic for the duration of `withCredential`'s operation (a confused-deputy window; token never enters the VM, so it is host-side only). (1) `checkout.ts` now wraps only the git egress in `withCredential` and runs the host-side `repoPushAccess`/`githubAccess` checks outside, shrinking the window. (2) `git.ts` drop now retries `updateNetwork(baseRules())` up to 3 times before giving up (owner rejected trashing the sandbox on a failed drop: it can hold important work; retries chosen over recycle, residual risk accepted; reversed later, a failed drop now kills the sandbox). Per-request scoping not done: E2B transforms are host-keyed, not request-keyed.
   - **Rejected as false positive:** the reviewer's langfuse "unhandled rejection" finding: `score.create()` is synchronous `void` (enqueue), not a promise, so nothing to reject; only `flush()` is async and is already awaited + caught.
   - **Still open, owner action:** R3/R4 need a models.dev check (the four orchestrator ladder models plus `mimo-v2.5` must each hold >=1M input, and every orchestrator model's output cap must be >= the 65,536 requested, ideally strictly above per AGENTS.md; cannot verify offline). Open hypothesis not yet investigated: a concurrent-turn race (a `wait`/scheduled wake overlapping a live turn on the same thread running concurrent `resolveSandbox`/`pause`/`clearSandboxCache`) as a possible cause of the observed background-job recycle/wipe, though the `too_many_images` turn errors are the more likely confound in that thread.
 
@@ -1831,7 +2204,6 @@ current code: 5 still true, 3 partly true, 3 already fixed, 1 unverifiable.
 - **[Recently completed]** Fixed skip-only footer bug (2026-07-05). `skip` no longer counts as a visible tool call for the completion footer, so a turn that only calls `skip` stays silent.
 - **[Recently completed]** `chat` package version drift between top-level and `@mastra/core`'s bundled copy, fixed via `overrides` (2026-07-05). `@mastra/core` depends on `chat@^4.29.0` as a regular (non-peer) dependency, while gorkie's own `package.json` pins `chat@^4.32.0` at the top level. Since it's not a peer dependency, bun correctly resolved two separate copies, but they'd diverged enough (a new private field, a new `setMentionFlags` method) that TypeScript treated gorkie's own `Thread`/`Message` types as incompatible with what `@mastra/core`'s `ChannelHandler` expects, breaking `bun run typecheck`. Fixed by adding `"overrides": { "chat": "^4.32.0" }` to `package.json`, forcing a single deduped `chat` copy across the whole tree (confirmed: `node_modules/@mastra/core/node_modules/chat` no longer exists after reinstall). This is also suspected to be why DM markdown rendering, previously broken, now works correctly after this fix, not confirmed root-caused, just observed immediately after. Worth re-checking after any future `@mastra/core` bump whether its own `chat` dependency range has moved to `^4.32.0` or later, at which point this override can likely be dropped.
 - **[Recently completed]** Fixed concurrent delegate tool display (2026-07-05). delegated child tool-call IDs now carry their parent delegate `toolCallId`, so inner tool updates target the correct parent card even when two same-type agents run concurrently.
-- **[Research]** Mastra build disk-space blocker, fixed as a side effect. Root cause was `src/mastra/index.ts` passing DuckDB a bare relative `./observability.duckdb`. `mastra dev` runs with cwd set to its own dev public dir and `mastra start` spawns `node index.mjs` with cwd `.mastra/output`, so the same relative path resolved to two different files depending on mode, and one landed inside `src/mastra/public/`, which `mastra build` copies as static assets. Fixed by anchoring to `process.env.MASTRA_PROJECT_ROOT`, which both CLI paths inject for exactly this class of problem.
 
 ## 2026-07-04
 
