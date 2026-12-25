@@ -1321,7 +1321,8 @@ every turn from the live result, so it is the current state, not history.
 
 1. Read `last_error` for their rows.
 2. Look for `[mcp] server failed url revalidation at connect`: their hostname
-   now resolves to a private address.
+   no longer resolves, or resolves to a private address. It is checked again on
+   every turn, and the server returns once it passes.
 3. If `CREDENTIALS_KEY` changed, or one stored token is corrupt, the whole
    list fails to decrypt, the Home tab shows "None yet", and nothing is logged
    at `info` (the catch in `mcp/user-servers/tools.ts` logs at `debug`). Fix

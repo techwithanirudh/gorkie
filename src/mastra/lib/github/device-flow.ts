@@ -1,4 +1,5 @@
 import { createDeviceCode, exchangeDeviceCode } from '@octokit/oauth-methods';
+import { z } from 'zod';
 import { env } from '@/env';
 import {
   type DeviceLogin,
@@ -68,6 +69,13 @@ export async function awaitDeviceLogin({
       }
       if (code === 'slow_down') {
         waitMs += 5000;
+        continue;
+      }
+      // A dropped connection reads as a 500. The code is still valid after either.
+      if (
+        z.object({ status: z.number().min(500) }).safeParse(error).success &&
+        !code
+      ) {
         continue;
       }
       return { error: code ?? 'unknown' };
