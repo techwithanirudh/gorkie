@@ -61,6 +61,8 @@ export const agent = {
 // a turn that keeps calling tools still ends with a written answer.
 export const yswsCheck = {
   timeoutMs: 4 * 60 * 1000,
+  // The checker loses its tools here, so it writes its report before the timeout.
+  reportAfterMs: 3 * 60 * 1000,
   maxSteps: 25,
   // Tool steps after the first ysws_lookup before the check is forced.
   stepsBeforeCheck: 15,
