@@ -73,10 +73,10 @@ async function addServer({
         name: server.name,
         error: connectionError ?? null,
       });
-      await publishHome(userId);
+      refreshHome(userId);
     })
     .catch((error: unknown) => {
-      logger.debug('[mcp] background connection probe failed', {
+      logger.warn('[mcp] could not record the connection check', {
         error,
         name: server.name,
         userId,
