@@ -47,7 +47,7 @@ export async function followTask({
         subagentTools ??= Promise.resolve(
           getMastra()
             .getAgentById(task.toolName.replace(/^agent-/, ''))
-            ?.listTools()
+            .listTools()
         ).catch(() => undefined);
         const action = await toolLabel({
           args: nested.payload.args,
@@ -56,9 +56,8 @@ export async function followTask({
           toolName: nested.payload.toolName,
         });
         if (action) {
-          const details = typeof step.details === 'string' ? step.details : '';
           step.details = addAction({
-            actions: details.split('\n').filter(Boolean),
+            actions: step.details.split('\n').filter(Boolean),
             label: action,
           }).join('\n');
           onChange();

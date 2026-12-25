@@ -63,6 +63,7 @@ export const subagentStepPrefix = 'subagent-';
 
 export interface ActivityStep extends PlanModelTask {
   completedAt?: number;
+  details: string;
   startedAt: number;
 }
 

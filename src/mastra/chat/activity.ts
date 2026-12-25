@@ -1,5 +1,5 @@
 import type { ToolDisplayFn } from '@mastra/core/channels';
-import type { Adapter, PlanModel, Thread } from 'chat';
+import type { PlanModel, Thread } from 'chat';
 import { activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
@@ -72,19 +72,12 @@ export async function attachFooter({
 }
 
 async function showActivity({
-  adapter,
   stream,
   thread,
 }: {
-  adapter: Adapter;
   stream: AsyncIterable<unknown>;
   thread: Thread;
 }): Promise<void> {
-  if (!(adapter.postObject && adapter.editObject)) {
-    throw new Error('Activity display requires editable Plan support.');
-  }
-  const postObject = adapter.postObject.bind(adapter);
-  const editObject = adapter.editObject.bind(adapter);
   const steps = new Map<string, ActivityStep>();
   const openedAt = Date.now();
   let title = 'Working';
@@ -116,14 +109,11 @@ async function showActivity({
       title: withTime(title, startedAt, completedAt),
       // Slack caps a plan block at 50 tasks; the oldest drop off.
       tasks: [...steps.values()].slice(-50).map((step) => {
-        const details = typeof step.details === 'string' ? step.details : '';
-        const lines = details
-          ? details
-              .split('\n')
-              .filter((line) => line !== step.title)
-              .map(sentenceCase)
-              .reverse()
-          : [];
+        const lines = step.details
+          .split('\n')
+          .filter((line) => line && line !== step.title)
+          .map(sentenceCase)
+          .reverse();
         return {
           id: step.id,
           title: withTime(step.title, step.startedAt, step.completedAt),
@@ -139,9 +129,9 @@ async function showActivity({
       return;
     }
     if (messageId) {
-      await editObject(thread.id, messageId, 'plan', model);
+      await slack.editObject(thread.id, messageId, 'plan', model);
     } else if (hasDetails()) {
-      const posted = await postObject(thread.id, 'plan', model);
+      const posted = await slack.postObject(thread.id, 'plan', model);
       messageId = posted.id;
     }
     lastSent = signature;
@@ -281,7 +271,7 @@ async function showActivity({
         continue;
       }
       const parsed = activityTaskSchema.safeParse(piece);
-      if (!(parsed.success && /^(phase|subagent|job)-/.test(parsed.data.id))) {
+      if (!(parsed.success && /^(phase|subagent)-/.test(parsed.data.id))) {
         continue;
       }
       const task = parsed.data;
@@ -335,7 +325,7 @@ async function showActivity({
       await enqueue();
     }
     if (messageId && (title === 'Skipped' || !hasDetails())) {
-      await adapter
+      await slack
         .deleteMessage(thread.id, messageId)
         .catch((error: unknown) => {
           logger.warn('[activity] could not delete an empty plan', {
