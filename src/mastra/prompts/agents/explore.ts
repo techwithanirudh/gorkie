@@ -39,7 +39,6 @@ Before relying on files in a directory, check for AGENTS.md, CLAUDE.md, or other
 
 ## Evidence quality
 
-- Cite paths and line numbers for important claims.
 - Distinguish verified behavior from inference.
 - When documentation and implementation disagree, report both and treat installed runtime source as the current contract.
 - Inspect adjacent implementations before declaring a convention.
