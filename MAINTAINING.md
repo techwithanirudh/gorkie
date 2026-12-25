@@ -100,8 +100,9 @@ The path of one message:
    token limit, then the relevance gate when one applies. Any of these can
    consume the message without a turn.
 5. **Relevance gate** (`chat/gate.ts`). Only for unmentioned messages in a
-   followed thread. It says no at once if the message mentions someone else.
-   Otherwise it asks a model `yes` or `no` (`providers.ts` `gate`, tried in
+   followed thread. It says no at once if the message opens with a mention of
+   someone else. A mention further in says little about who it is for, so for
+   everything else it asks a model `yes` or `no` (`providers.ts` `gate`, tried in
    order). If every model fails it stays quiet and logs
    `[chat] every relevance model failed, staying quiet`.
 6. **Detached turn.** `admitTurn` does not await `runTurn`. Channels holds the
