@@ -412,7 +412,7 @@ async function refusedApproval(event: ActionEvent): Promise<boolean> {
     return false;
   }
   const requester = event.thread
-    ? (await threadState(event.thread))?.approvalRequesters?.[approval[1] ?? '']
+    ? (await threadState(event.thread))?.approvalRequesters?.[approval[1]]
     : undefined;
   if (requester === event.user.userId) {
     return false;

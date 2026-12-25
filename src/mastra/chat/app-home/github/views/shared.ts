@@ -1,6 +1,5 @@
 import type { PlainTextOption } from '@slack/web-api';
 import { z } from 'zod';
-import { ids } from '../ids';
 
 export const option = ({
   description,
@@ -37,14 +36,3 @@ const viewAction = z.object({
 });
 
 export const viewOf = (raw: unknown) => viewAction.safeParse(raw).data?.view;
-
-export const selectedPermission = ({
-  raw,
-  renderedScope,
-}: {
-  raw: unknown;
-  renderedScope: 'dm' | 'threads';
-}): string | undefined =>
-  viewAction.safeParse(raw).data?.view.state?.values?.[
-    `${ids.permission}_${renderedScope}`
-  ]?.[ids.permission]?.selected_option?.value;

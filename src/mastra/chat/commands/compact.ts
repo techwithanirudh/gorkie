@@ -10,10 +10,10 @@ async function compactThread(slackThreadId: string): Promise<string> {
   const agent = getMastra().getAgentById(agentConfig.id);
   const memory = await agent.getMemory();
   const om = memory instanceof Memory ? await memory.omEngine : null;
-  if (!(memory && om)) {
+  if (!om) {
     return 'nothing to compact in this thread yet.';
   }
-  const thread = await memoryThread({ agent, externalThreadId: slackThreadId });
+  const thread = await memoryThread(slackThreadId);
   if (!thread?.resourceId) {
     return 'nothing to compact in this thread yet.';
   }

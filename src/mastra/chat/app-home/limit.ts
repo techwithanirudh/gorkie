@@ -5,11 +5,7 @@ export function fitHome(sections: HomeSection[]): Block[] {
   // Slack caps an App Home view at 100 blocks.
   let budget =
     100 -
-    sections.reduce(
-      (total, section) =>
-        total + section.fixed.length + (section.trailing?.length ?? 0),
-      0
-    ) -
+    sections.reduce((total, section) => total + section.fixed.length + 1, 0) -
     reserved;
 
   return sections.flatMap((section) => {
@@ -24,7 +20,7 @@ export function fitHome(sections: HomeSection[]): Block[] {
       ...section.fixed,
       ...rows.slice(0, taken).flat(),
       ...(dropped > 0 && section.overflow ? [section.overflow(dropped)] : []),
-      ...(section.trailing ?? []),
+      { type: 'divider' },
     ];
   });
 }

@@ -244,7 +244,7 @@ closes the plan itself through `runContexts` for that case.
 | Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`) |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
 | Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved. Nothing the model was about to write is posted, which is why the wrap-up warning below exists |
-| `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, kills sandbox jobs, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, closes the plan. `onAbort` charges tokens and pauses the sandbox |
+| `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, kills sandbox jobs, closes the plan. `onAbort` charges tokens, waits for those kills, then pauses the sandbox |
 | Slack stop button | Plan closes | `onAgentSessionStopped`: same as `!stop`, no confirmation message |
 | Other abort | `_that turn stopped before I finished. ask again to pick it back up._` | `onAbort` posts this when the stop was not by a user |
 | Ended with no reply | `Something went wrong and I stopped before answering. Mention me again to retry.` | `turnFooter` posts it and logs `[turn-footer] turn ended without a reply`. `runTurn` throwing posts the same text and logs `[chat] turn failed` |
@@ -1247,17 +1247,18 @@ called from `registerEvents` after Slack connects.
   notice); then instructions, MCP servers, GitHub credential, GitHub
   settings, schedules and usage in parallel; then a GitHub token refresh and
   an installation count.
-- A section that fails to load is left out or shown empty, and logs
+- A section that fails to load is left out or says it could not load, and logs
   `[app-home] section failed to load` with a `label` (`instructions`, `mcp`,
-  `github`, `settings`, `scheduled`, `usage`). Start there when someone says
-  their Home tab is missing something. A failed MCP load renders as "None
-  yet", the same as having no servers.
+  `github`, `scheduled`, `usage`). Start there when someone says their Home
+  tab is missing something.
 - Section order is the `sections` array in `view.ts`. To add a section, write
   `<name>/blocks.ts` returning a `HomeSection` (`types/app-home.ts`), add it
   to that array, and register its actions in `index.ts`.
-- 100-block cap: `limit.ts` keeps every section's `fixed` and `trailing`
-  blocks and drops whole `rows` from the end of a section when the budget
+- 100-block cap: `limit.ts` keeps every section's `fixed` blocks and
+  drops whole `rows` from the end of a section when the budget
   runs out, adding that section's `overflow` note.
+- Wrap a modal submit that saves in `guardedSave` (`save.ts`), so a failed
+  save keeps the modal open with an error.
 - A modal submit handler must not `await publishHome`. Slack drops a
   submission not acknowledged within 3 seconds. Use `refreshHome`.
 - Every handler is wrapped in `guarded`, so a banned person's clicks do
@@ -1403,7 +1404,7 @@ covers the rows marked yes.
 | `lib/memory.ts` | Finds a thread by metadata `channel_externalThreadId` | In a `.d.ts`, not documented | Yes |
 | `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
-| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
+| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |

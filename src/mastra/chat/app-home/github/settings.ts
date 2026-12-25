@@ -9,11 +9,12 @@ import { githubPermissionSchema } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
+import { guardedSave } from '../save';
 import { publishHome, refreshHome } from '../view';
 import { polling } from './connect';
 import { ids } from './ids';
 import { configureView } from './views/configure';
-import { selectedPermission, viewOf } from './views/shared';
+import { viewOf } from './views/shared';
 
 export function registerSettings(): void {
   const bot = chat();
@@ -54,10 +55,9 @@ export function registerSettings(): void {
           view_id: view.id,
           view: configureView({
             permission: githubPermissionSchema.parse(
-              selectedPermission({
-                raw: event.raw,
-                renderedScope: threads ? 'dm' : 'threads',
-              })
+              view.state?.values[
+                `${ids.permission}_${threads ? 'dm' : 'threads'}`
+              ]?.[ids.permission]?.selected_option?.value
             ),
             threads,
           }),
@@ -73,14 +73,19 @@ export function registerSettings(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    guarded(async (event) => {
-      await setGitHubSettings({
-        permission: githubPermissionSchema.parse(event.values[ids.permission]),
-        threads: event.values[ids.scope] === 'threads',
-        userId: event.user.userId,
-      });
-      // Slack drops a modal submission not acked within 3 seconds.
-      refreshHome(event.user.userId);
+    guardedSave({
+      field: ids.scope,
+      save: async (event) => {
+        await setGitHubSettings({
+          permission: githubPermissionSchema.parse(
+            event.values[ids.permission]
+          ),
+          threads: event.values[ids.scope] === 'threads',
+          userId: event.user.userId,
+        });
+        // Slack drops a modal submission not acked within 3 seconds.
+        refreshHome(event.user.userId);
+      },
     })
   );
 
