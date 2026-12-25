@@ -282,7 +282,7 @@
       "deadlines": null,
       "build": "terminal apps / TUIs; CLIs ship binaries via github releases as the play link; personal tools fine, not school assignments. ages not published",
       "hoursFrom": null,
-      "earn": "shells per approved hour: 5 by the rules page; 7 \"this week only\" (organiser, #tty, dec 8); tty.hackclub.com/api/shop/rate said 7 on dec 8. Convert shell prices with the rate the person will actually get",
+      "earn": "shells per approved hour: 5 (tty.hackclub.com/api/shop/rate, dec 24; the 7 per hour promo from dec 8 is over). Convert shell prices with the rate the person will actually get",
       "shop": "priced in shells; the /shop page needs a login but tty.hackclub.com/api/shop/catalog is public (read by ysws_lookup)",
       "facts": [
         "shop prices dec 8 (api catalog): steam gift card 6 shells per $5, pc/homelab grant 11 per $10, hardware grant 11 per $10, aula f75 96, mx master 3s 119, bambu a1 mini 261, ipad 534",
@@ -290,7 +290,7 @@
         "AI: organiser answered '30%' (organiser, nov 25)",
         "end date unconfirmed; api says jan 10 2027 but no site/organiser source"
       ],
-      "checkedAt": "2026-12-08"
+      "checkedAt": "2026-12-24"
     },
     {
       "name": "Fellows Fund",
@@ -303,8 +303,8 @@
         "#fellows-help",
         "#fellows-bulletin"
       ],
-      "endDate": "2026-12-20",
-      "deadlines": "first-round applications close dec 20 2026 (organiser, dec 4); then 10 weeks: 9 online + 1 week in san francisco",
+      "endDate": "2027-01-15",
+      "deadlines": "applications close jan 15 2027, 11:59 pm EST, no late ones (site, dec 24); then 10 weeks: 9 online + 1 week in san francisco",
       "build": "startup idea. apply with any project you built (2+ hackatime hours, github, live link, screenshot, 1-min unlisted youtube video). teams up to 4. teenagers",
       "hoursFrom": null,
       "earn": "none; application fee is 2 hackatime hours per team member",
@@ -313,8 +313,10 @@
         "fee hours are used up and can't go to another program; the project's other hours still can (site docs)",
         "after acceptance: weekly reships, each with >=10 new hackatime hours per member (site docs)",
         "week 10 funded SF trip to pitch investors: site says the cohort, organiser said top 10 go (organiser, nov 20)",
-        "brand-new hack clubbers can ask for financial aid instead: no project, no fee, once only (site)"
-      ]
+        "brand-new hack clubbers can ask for financial aid instead: no project, no fee, once only (site)",
+        "about 5% of applicants are accepted (site). Fellows Lite is open to anyone, solo, free, no application (site, dec 24)"
+      ],
+      "checkedAt": "2026-12-24"
     },
     {
       "name": "Haggle",
@@ -423,6 +425,7 @@
       "earn": "10 stamps per hour; 11/hour if a reviewer accepts a zine with the project (site faq)",
       "shop": "login only, but ysws_lookup reads the unofficial #embassy-tracker-not-official bot that posts every shop change (India region prices)",
       "facts": [
+        "drip, snacks and games grants are being removed around dec 28 2026; they can be bought until then, and the organiser hinted at a harder way to get them later (organiser, #embassy-bulletin, dec 21-22). The briefcase grant is already gone",
         "T1 review within hours; fraud review in batches of 10; fraud rejections give no reason (site faq)",
         "grants via HCB virtual card: need an HCB account with the same email; fulfilment ~1 week after HCB is funded (site faq)",
         "moving a project from another ysws ok if not submitted there; else get it rejected there first unless approved (site faq)",
@@ -432,7 +435,7 @@
         "drip grant covers clothes, shoes, glasses and watches; bags and perfume were refused (organiser and #embassy-help threads, nov)",
         "snack grant covers anything you eat or drink, fast food included (#embassy, nov 3)"
       ],
-      "checkedAt": "2026-12-08"
+      "checkedAt": "2026-12-24"
     },
     {
       "name": "Mipmap",
@@ -1242,22 +1245,42 @@
       "checkedAt": "2026-12-08"
     },
     {
+      "name": "Advent",
+      "apiSlug": "advent",
+      "status": "open",
+      "statusNote": "last day is dec 24 2026, not dec 25 as the events api says",
+      "url": "https://advent.hackclub.com",
+      "channels": [
+        "#advent"
+      ],
+      "endDate": "2026-12-24",
+      "deadlines": "runs dec 15 to 24 2026; each daily mission is open for 24 hours only (site)",
+      "build": "one guided mission a day, about 2 hours each: web, software, hardware or CAD; experts can build their own project on the theme. ages 13-18",
+      "hoursFrom": null,
+      "earn": "prizes by days completed: 1 day sticker sheet, 3 days 1 prize, 5 days 2, 8 days 3, 10 days a surprise bonus (site)",
+      "shop": null,
+      "facts": [
+        "projects can't also be submitted to other programs (site)"
+      ],
+      "checkedAt": "2026-12-24"
+    },
+    {
       "name": "Throttle",
       "apiSlug": null,
-      "status": "not-launched",
-      "statusNote": "RSVP stage, not launched: organiser answered \"launching when\" with \"soon sooon sooon\" (#throttle, dec 4) and the dec 8 #throttle announcement asks people to RSVP at rsvp.soon.it/throttle. The site already shows a sign-in and tier rates, but nothing can be shipped yet",
+      "status": "open",
+      "statusNote": "launched dec 14 2026 (organiser, #throttle)",
       "url": "https://throttle.hackclub.com",
       "channels": [
         "#throttle"
       ],
       "endDate": null,
-      "deadlines": null,
-      "build": "anything that flies. ages 13-18",
+      "deadlines": "no end date published (site, dec 24)",
+      "build": "anything that flies: drones, RC planes, gliders, helicopters, rockets, blimps. no ready-to-fly kits, weapons or payload drops. own work only, no AI-written journals or images. ages 13-18",
       "hoursFrom": null,
-      "earn": "design hours -> HCB grant for parts at $5.00/h (tier 1), $5.50/h (tier 2), $6.00/h (tier 3); build hours -> shop \"fuel\" (site, dec 8)",
+      "earn": "approved design hours -> HCB grant for parts at $5.00/h (tier 1), $5.50/h (tier 2), $6.00/h (tier 3); build hours -> shop \"fuel\" instead (site, dec 24)",
       "shop": null,
       "facts": [],
-      "checkedAt": "2026-12-08"
+      "checkedAt": "2026-12-24"
     },
     {
       "name": "Holiday Hardware Swap",
