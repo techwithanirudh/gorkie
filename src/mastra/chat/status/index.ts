@@ -5,6 +5,7 @@ import {
 } from '@mastra/core/channels';
 import type { RequestContext } from '@mastra/core/request-context';
 import { activity as config } from '../../config';
+import { logger } from '../../lib/logger';
 import {
   activitySchema,
   fallbackArgs,
@@ -149,17 +150,21 @@ export async function toolLabel({
   toolName: string;
 }): Promise<string | null> {
   const input = transformSchema.safeParse(tool).data?.transform?.display?.input;
-  const label = input
-    ? displaySummary(
-        await input({
-          target: 'display',
-          phase: 'input-available',
-          toolName,
-          toolCallId: '',
-          input: args,
-        })
-      )
-    : undefined;
+  let label: string | null | undefined;
+  try {
+    // The arguments are not validated yet, so a display function can throw.
+    label = displaySummary(
+      await input?.({
+        target: 'display',
+        phase: 'input-available',
+        toolName,
+        toolCallId: '',
+        input: args,
+      })
+    );
+  } catch (error) {
+    logger.debug('[activity] could not label a tool call', { error, toolName });
+  }
   return label === undefined ? fallbackLabel({ args, title, toolName }) : label;
 }
 
