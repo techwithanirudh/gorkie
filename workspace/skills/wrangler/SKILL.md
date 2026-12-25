@@ -5,8 +5,6 @@ description: Cloudflare Workers CLI for deploying and developing Workers and the
 
 # Wrangler CLI
 
-Your knowledge of Wrangler flags and config may be outdated. **Prefer retrieval over pre-training** for any Wrangler task.
-
 ## No Auth
 
 gorkie has **no Cloudflare account and cannot log in**. Never run `wrangler login` or `wrangler whoami`: they will hang waiting for a browser. For static sites, serve them as a Worker with static assets instead (see [config-and-bindings.md](references/config-and-bindings.md)) and deploy with `wrangler deploy`.
@@ -84,11 +82,7 @@ For anything past a basic deploy, load the detail files (retrieval-first, confir
 1. **Use Wrangler over raw API calls**: it is preinstalled (`wrangler --version`, v4.x+); prefer it to hand-built requests.
 2. **Version control `wrangler.jsonc`**: prefer JSON over TOML (newer features are JSON-only) and treat it as source of truth for Worker config.
 3. **Set `compatibility_date`**: use a recent date and update it periodically to pick up new runtime features. Check https://developers.cloudflare.com/workers/configuration/compatibility-dates/
-4. **Generate types (`wrangler types`)**: after every config change, and again in CI to catch binding mismatches.
-5. **Use automatic provisioning**: omit resource IDs for auto-creation on deploy.
-6. **Use environments**: separate staging/production with `env.staging`, `env.production`.
-7. **Local dev defaults to local storage**: bindings use local simulation unless `remote: true`; test locally with `wrangler dev` before deploying.
-8. **Use `.dev.vars` for local secrets**: never commit secrets to config.
-9. **Use `--dry-run` before major deploys**: validate changes without deploying.
-10. **Profile Worker startup**: run `wrangler check startup` to measure startup time and catch scripts that exceed the startup time limit.
-11. **Never embed secrets in commands**: use interactive prompts (`wrangler secret put`), file-based input (`wrangler secret bulk`), or secure CI environment variables. Never echo, log, or pass secret values as CLI arguments.
+4. **Use automatic provisioning**: omit resource IDs for auto-creation on deploy.
+5. **Local dev defaults to local storage**: bindings use local simulation unless `remote: true`; test locally with `wrangler dev` before deploying.
+6. **Use `.dev.vars` for local secrets**: never commit secrets to config.
+7. **Never embed secrets in commands**: use interactive prompts (`wrangler secret put`), file-based input (`wrangler secret bulk`), or secure CI environment variables. Never echo, log, or pass secret values as CLI arguments.

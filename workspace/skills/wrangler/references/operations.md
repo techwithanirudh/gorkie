@@ -1,7 +1,5 @@
 # Wrangler: dev, deploy, observability, testing
 
-Local development, deployment, observability, testing, and troubleshooting. Retrieval-first: confirm exact flags against the Cloudflare docs.
-
 ## Local Development
 
 ### Start Dev Server
@@ -16,29 +14,11 @@ wrangler dev --env staging
 # Force local-only (disable remote bindings)
 wrangler dev --local
 
-# Remote mode - runs on Cloudflare edge (legacy)
-wrangler dev --remote
-
 # Custom port
 wrangler dev --port 8787
 
 # Live reload for HTML changes
 wrangler dev --live-reload
-```
-
-### Remote Bindings for Local Dev
-
-Use `remote: true` in binding config to connect to real resources while running locally:
-
-```jsonc
-{
-  "d1_databases": [
-    { "binding": "DB", "database_name": "my-db", "database_id": "<DB_ID>", "remote": true }
-  ],
-  "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "<HYPERDRIVE_ID>", "remote": true }
-  ]
-}
 ```
 
 ### Local Secrets
@@ -63,9 +43,6 @@ wrangler deploy --env staging
 
 # Dry run (validate without deploying)
 wrangler deploy --dry-run
-
-# Keep dashboard-set variables
-wrangler deploy --keep-vars
 
 # Minify code
 wrangler deploy --minify
@@ -187,4 +164,3 @@ curl http://localhost:8787/__scheduled
 | Type errors after config change | Run `wrangler types` |
 | Local storage not persisting | Check `.wrangler/state` directory |
 | Binding undefined in Worker | Verify binding name matches config exactly |
-

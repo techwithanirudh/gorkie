@@ -1,13 +1,5 @@
 # Wrangler: configuration & service bindings
 
-Full `wrangler.jsonc` config plus the CLI reference for each Cloudflare service
-gorkie can actually use through a temporary account (`wrangler deploy
---temporary`): Workers, Workers Static Assets, Workers KV, D1, Durable
-Objects, Hyperdrive, Queues, and SSL/TLS certificates only. Cloudflare has
-not extended temporary-account support to other products yet. Retrieval-first:
-confirm exact flags and binding shapes against the Cloudflare docs before
-using.
-
 ### Full Config with Bindings
 
 ```jsonc
@@ -132,16 +124,6 @@ wrangler kv key delete --namespace-id <ID> "key"
 wrangler kv bulk put --namespace-id <ID> data.json
 ```
 
-### Config Binding
-
-```jsonc
-{
-  "kv_namespaces": [
-    { "binding": "CACHE", "id": "<NAMESPACE_ID>" }
-  ]
-}
-```
-
 ---
 
 ## D1 (SQL Database)
@@ -252,16 +234,7 @@ wrangler hyperdrive update <HYPERDRIVE_ID> \
 wrangler hyperdrive delete <HYPERDRIVE_ID>
 ```
 
-### Config Binding
-
-```jsonc
-{
-  "compatibility_flags": ["nodejs_compat"],
-  "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "<HYPERDRIVE_ID>" }
-  ]
-}
-```
+The binding is in the full config above. Keep `"compatibility_flags": ["nodejs_compat"]` with it.
 
 ---
 
