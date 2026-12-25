@@ -18,6 +18,9 @@ export const sandbox = {
 
 export const upload = {
   maxBytes: 1_000_000_000,
+  maxFiles: 10,
+  // Messages with files, not files.
+  maxPerTurn: 5,
 };
 
 export const file = {

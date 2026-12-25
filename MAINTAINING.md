@@ -1210,9 +1210,13 @@ are often interrupted. Read its comments before changing it.
   so a retry would re-pipe a locked stream. The next call resumes instead.
 - The final size is checked against Slack's `size` before `.part` is renamed.
 
-`upload_file` streams from the sandbox to Slack's external upload URL, up to
-1 GB (`config.ts` `upload.maxBytes`). The byte count is checked by hand,
-because Slack accepts a body shorter than promised.
+`upload_file` takes 1 to 10 files and posts them as one message, in order, with
+one `completeUploadExternal` call. That call is what posts, so a file that
+fails before it means nothing appears in Slack. Each file streams from the
+sandbox to Slack's external upload URL, up to 1 GB, and the byte count is
+checked by hand, because Slack accepts a body shorter than promised. A turn can
+post 5 such messages (`lib/slack-budget.ts` `spendUpload`). The limits are in
+`config.ts` `upload`.
 
 ### Canvases
 
@@ -1471,7 +1475,7 @@ says what to look for.
 - [ ] Stop the dev process during a turn: `[shutdown] waiting for turns to finish` is logged and the thread gets the abort notice.
 - [ ] `search_slack` in a channel and in a DM both return results.
 - [ ] `get_slack_file` downloads a file, and a second call returns it from the sandbox.
-- [ ] `upload_file` posts a file in the thread.
+- [ ] `upload_file` posts several files in the thread as one message, in order.
 - [ ] `post_message` to another channel: approval card, then the message, with a Report button when `LOGS_CHANNEL` is set.
 - [ ] `edit_canvas` on a canvas shared only in this channel needs no approval; one shared elsewhere asks.
 - [ ] GitHub in a DM: check out a private repository, commit, push, open a pull request. Then `git ls-remote https://github.com/<that repo>` through `execute_command` must fail, proving the credential window closed.
