@@ -15,7 +15,7 @@ import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat, getMastra } from './instance';
-import { isComment, neutralizeBroadcasts } from './message';
+import { neutralizeBroadcasts } from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -41,7 +41,7 @@ const runningTurns = new Map<string, number>();
 
 function restoreLiveStatus(thread: Thread): void {
   const text = liveStatus.get(thread.id);
-  if (text) {
+  if (text && runningTurns.has(thread.id)) {
     thread.startTyping(text).catch((error: unknown) => {
       logger.debug('[chat] could not restore the status', { error });
     });
@@ -187,7 +187,13 @@ async function refusedByBan({
   return true;
 }
 
-async function rootMentionsBot(thread: Thread): Promise<boolean> {
+async function rootMentionsBot({
+  remember,
+  thread,
+}: {
+  remember: boolean;
+  thread: Thread;
+}): Promise<boolean> {
   const { channel, threadTs } = slack.decodeThreadId(thread.id);
   const replies = await slack.webClient.conversations
     .replies({ channel, ts: threadTs, limit: 1 })
@@ -202,7 +208,7 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
     slack.botUserId &&
       replies?.messages?.[0]?.text?.includes(`<@${slack.botUserId}`)
   );
-  if (replies) {
+  if (replies && remember) {
     await setThreadState({
       thread,
       patch: { respondOnThreadMessages: following },
@@ -380,7 +386,7 @@ export async function onSubscribedMessage(
   { skipped }: ChannelHandlerContext
 ): Promise<void> {
   restoreLiveStatus(thread);
-  if (isFromBot(message) || isComment(message)) {
+  if (isFromBot(message)) {
     return;
   }
   const state = await threadState(thread);
@@ -390,8 +396,10 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
+  // Without the saved state there may be a choice this would overwrite.
   const isFollowingThread =
-    state?.respondOnThreadMessages ?? (await rootMentionsBot(thread));
+    state?.respondOnThreadMessages ??
+    (await rootMentionsBot({ remember: state !== null, thread }));
   const mentioned = [...skipped, message].some(({ isMention }) => isMention);
   if (!(isFollowingThread || mentioned)) {
     return;

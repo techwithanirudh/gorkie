@@ -37,11 +37,12 @@ export async function withHistory({
       break;
     }
     scanned++;
-    if (isComment(previous)) {
-      comments++;
+    if (inBatch.has(previous.id) || previous.author.isMe) {
       continue;
     }
-    if (!(inBatch.has(previous.id) || previous.author.isMe)) {
+    if (isComment(previous)) {
+      comments++;
+    } else {
       const mention = thread.mentionUser(previous.author.userId);
       const author = previous.author.fullName || previous.author.userName;
       const bot = previous.author.isBot === true ? ' (bot)' : '';

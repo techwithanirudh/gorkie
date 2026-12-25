@@ -14,7 +14,7 @@ import pThrottle from 'p-throttle';
 import { z } from 'zod';
 import { activity } from '../config';
 import { activityPlanMarkerSchema } from '../types/progress';
-import { withoutLeadingMentions } from './message';
+import { isCommentText } from './message';
 import { watchSocket, withSocketTimeout } from './socket';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
@@ -60,8 +60,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (
       !mentionsBot &&
       (/^\s*(?:<>|&lt;&gt;)/.test(text) ||
-        (event.channel_type !== 'im' &&
-          /^\s*##/.test(withoutLeadingMentions(text))))
+        (event.channel_type !== 'im' && isCommentText(text)))
     ) {
       return;
     }

@@ -72,7 +72,8 @@ The path of one message:
 1. **Socket Mode event.** `chat/client.ts` builds `SlackAgentAdapter`
    (`chat/adapter.ts`), a subclass of the Chat SDK `SlackAdapter`.
    `handleMessageEvent` drops a message before Chat SDK sees it when it starts
-   with `<>` anywhere, or with `##` outside a DM, unless it mentions the bot.
+   with `<>` anywhere, or is a side comment (`##`, `--` or an em dash first)
+   outside a DM, unless it mentions the bot.
    `chat/socket.ts` bounds reconnecting: 10 s for each request for a socket
    address, at most 10 s between tries, 15 s for the handshake (`config.ts`
    `slackSocket`). `[slack] socket reconnected` logs how long it was offline.
@@ -87,8 +88,7 @@ The path of one message:
    Slack's assistant status.
    - `onMention` ignores bots and batches with no mention in them. When the
      thread root is in the batch, it sets `respondOnThreadMessages: true`.
-   - `onSubscribedMessage` ignores bots and side comments (lines starting
-     with `##`, `--`, or an em dash), and messages older than
+   - `onSubscribedMessage` ignores bots and messages older than
      `dropMessagesBefore` (set by `!stop`). It continues only if the thread is
      followed (`respondOnThreadMessages`, or the root mentions the bot) or the
      batch mentions the bot. An unmentioned message also has to pass the
