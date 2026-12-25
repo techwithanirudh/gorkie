@@ -593,14 +593,14 @@ dropped. Only one window per sandbox is open at a time. If dropping fails
 after retries, the sandbox is killed, because the rule would otherwise
 outlive the turn.
 
-When the window fails to close you see `[github] failed to drop the
-credential`, then either success on retry or
+When the window fails to close, or a failed open may still have applied, you
+see `[github] failed to drop the credential`, then either success on retry or
 `[github] failed to kill a credentialed sandbox`. In the last case, see "A
 stuck credential window" below.
 
 `updateNetwork` replaces the whole network config: fields left out are
 cleared. Any change to the sandbox's network options must be repeated at all
-four `updateNetwork` calls (three in `tools/github/git.ts`, one in
+three `updateNetwork` calls (two in `tools/github/git.ts`, one in
 `workspace/sandbox.ts` `onStart`), or the first git command or resume
 silently resets it.
 
