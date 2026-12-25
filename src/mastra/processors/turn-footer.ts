@@ -27,9 +27,10 @@ export const turnFooter = {
     const { messageId, threadId } = channelContext(args.requestContext);
     const sentAt = messageId ? Number(messageId) * 1000 : undefined;
     const runStart =
-      typeof args.state.startTime === 'number' ? args.state.startTime : sentAt;
-    const waited =
-      sentAt !== undefined && runStart !== undefined ? runStart - sentAt : 0;
+      typeof args.state.startTime === 'number'
+        ? args.state.startTime
+        : (sentAt ?? Date.now());
+    const waited = sentAt === undefined ? 0 : runStart - sentAt;
     const startTime =
       waited > 0 && waited <= 60_000 && sentAt !== undefined
         ? sentAt
@@ -66,7 +67,7 @@ export const turnFooter = {
         failed ||
         endedSilently ||
         (await wasStoppedByUser({
-          since: startTime ?? Date.now(),
+          since: startTime,
           threadId,
         }));
       if (!endedOnPurpose) {
@@ -88,9 +89,6 @@ export const turnFooter = {
     }
     if (failed) {
       await slack.startTyping(threadId, '');
-      return args.messages;
-    }
-    if (typeof startTime !== 'number') {
       return args.messages;
     }
 

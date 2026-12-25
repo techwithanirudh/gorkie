@@ -6,13 +6,8 @@ import type { MCPServerConfig } from '../../types';
 import { findMCPUrlError } from '../security';
 import { approvalFor } from './approval';
 
-export function serverConnection({
-  server,
-  url,
-}: {
-  server: MCPServerConfig;
-  url: URL;
-}) {
+export function serverConnection(server: MCPServerConfig) {
+  const url = new URL(server.url);
   return {
     url,
     allowedHosts: [url.host],
@@ -88,7 +83,7 @@ async function buildClient({
       valid.map((server) => [
         server.name,
         {
-          ...serverConnection({ server, url: new URL(server.url) }),
+          ...serverConnection(server),
           requireToolApproval: approvalFor(server.permission),
         },
       ])

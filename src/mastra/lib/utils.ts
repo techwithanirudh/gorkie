@@ -20,7 +20,6 @@ export function formatDuration({
     return verbose ? '' : '0s';
   }
   return prettyMilliseconds(Math.floor(ms / 1000) * 1000, {
-    secondsDecimalDigits: 0,
     verbose,
   });
 }

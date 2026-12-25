@@ -9,6 +9,7 @@ import {
   yswsVerifiedPrompt,
   yswsVerifyPrompt,
 } from '../prompts/processors';
+import { subagentToolNames } from '../types/progress';
 
 // A turn that looked something up in ysws_lookup has to end with a written,
 // checked answer. Delegating the check to background agent-research let the
@@ -19,13 +20,7 @@ import {
 // tool steps that tool is ysws_check. After it, the model may make
 // stepsAfterCheck more tool calls and then has to write.
 const CHECK = 'ysws_check';
-const hidden = new Set([
-  'skip',
-  'wait',
-  'post_message',
-  'agent-research',
-  'agent-explore',
-]);
+const hidden = new Set(['skip', 'wait', 'post_message', ...subagentToolNames]);
 
 type Stage =
   | { kind: 'none' }
@@ -37,7 +32,7 @@ type Stage =
 function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
   // A step that ended without tool calls (text only, or a failed model call
   // before the fallback) has no toolCalls array.
-  const calls = (steps ?? []).map(({ toolCalls }) =>
+  const calls = steps.map(({ toolCalls }) =>
     (toolCalls ?? []).map(({ toolName }) => toolName)
   );
   const looked = calls.findIndex((names) => names.includes('ysws_lookup'));
