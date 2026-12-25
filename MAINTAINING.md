@@ -239,7 +239,7 @@ closes the plan itself through `runContexts` for that case.
 | Ending | What the user sees | What runs |
 |---|---|---|
 | Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
-| `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
+| `skip`, `react` | Nothing new, a reaction, or files already uploaded with a comment | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
 | Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). Until then Mastra holds new messages for that run, and `heldForApproval` in `chat/handlers.ts` tells their senders. A message never answers the card |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
