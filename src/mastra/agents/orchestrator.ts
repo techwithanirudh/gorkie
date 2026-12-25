@@ -77,7 +77,7 @@ const orchestrator = new Agent({
     }
     const userInstructions = userId
       ? await getInstructions(userId).catch((error: unknown) => {
-          logger.debug('[orchestrator] failed to load user instructions', {
+          logger.warn('[orchestrator] failed to load user instructions', {
             error,
             userId,
           });
@@ -90,10 +90,7 @@ const orchestrator = new Agent({
       });
     }
     // Last, because this changes per thread and would break the prompt cache.
-    const context = contextPrompt(requestContext);
-    if (context) {
-      messages.push({ role: 'system' as const, content: context });
-    }
+    messages.push({ role: 'system', content: contextPrompt(requestContext) });
     return messages;
   },
   model: agentModel,

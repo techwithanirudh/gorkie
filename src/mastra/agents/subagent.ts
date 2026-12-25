@@ -47,7 +47,6 @@ export function subagentOptions() {
         timeout: config.modelTimeout,
       },
       maxSteps: subagent.maxSteps,
-      autoResumeSuspendedTools: true,
     },
   };
 }
