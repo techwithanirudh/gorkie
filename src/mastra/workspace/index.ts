@@ -58,9 +58,6 @@ export async function getSandbox(
   return sandbox;
 }
 
-// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
-// `onAbort`/`onError` call this too, or the sandbox stays live until its own
-// timeout.
 export async function pauseSandbox(
   requestContext: RequestContext
 ): Promise<void> {
