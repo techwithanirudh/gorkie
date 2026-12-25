@@ -62,14 +62,14 @@ export const getSlackFileTool = createTool({
       currentThreadId: channelContext(context.requestContext).threadId,
       fileId,
     });
-    const url = fileInfo?.url_private_download ?? fileInfo?.url_private;
+    const url = fileInfo.url_private_download ?? fileInfo.url_private;
     if (!url) {
       throw new Error(
         `Could not resolve a download URL for Slack file ${fileId}. It may have been deleted, or the bot may not have access to it.`
       );
     }
     // Slack names every pasted screenshot image.png, so the id keeps them apart.
-    const defaultName = fileInfo?.name ? `${fileId}-${fileInfo.name}` : fileId;
+    const defaultName = fileInfo.name ? `${fileId}-${fileInfo.name}` : fileId;
     const name = safeFilename({
       name: filename ?? defaultName,
       fallback: 'slack-file',
@@ -82,7 +82,7 @@ export const getSlackFileTool = createTool({
     const formatResult = (size: number) => ({
       path,
       filename: name,
-      mimeType: fileInfo?.mimetype,
+      mimeType: fileInfo.mimetype,
       size,
     });
     const commitDownload = async () => {
@@ -94,16 +94,7 @@ export const getSlackFileTool = createTool({
       });
     };
     assertSlackFileHost(url);
-    const expectedSize =
-      fileInfo?.size ??
-      (await fetch(url, {
-        headers: { authorization: `Bearer ${env.SLACK_BOT_TOKEN}` },
-        method: 'HEAD',
-        signal: context.abortSignal,
-      })
-        .then((response) => Number(response.headers.get('content-length')))
-        .then((size) => (Number.isFinite(size) && size >= 0 ? size : undefined))
-        .catch(() => undefined));
+    const expectedSize = fileInfo.size;
 
     const existingFinal = await sandbox
       .retryOnDead(() => sandbox.e2b.files.getInfo(path))
@@ -127,17 +118,6 @@ export const getSlackFileTool = createTool({
       await commitDownload();
       return formatResult(expectedSize);
     }
-
-    if (expectedSize !== undefined && resumeAt > expectedSize) {
-      await sandbox.retryOnDead(() =>
-        sandbox.e2b.files.remove(partPath).catch(() => undefined)
-      );
-    }
-
-    await sandbox.retryOnDead(async () => {
-      await sandbox.e2b.files.remove(nextPath).catch(() => undefined);
-      await sandbox.e2b.files.remove(mergePath).catch(() => undefined);
-    });
 
     const resumeOffset =
       expectedSize !== undefined && resumeAt < expectedSize ? resumeAt : 0;

@@ -27,7 +27,7 @@ export const getPermalinkTool = createTool({
   },
   execute: async ({ messageId, channelId }, context) => {
     const { channel, ts } = parseSlackId(messageId, {
-      channel: channelId ?? channelContext(context?.requestContext).channelId,
+      channel: channelId ?? channelContext(context.requestContext).channelId,
     });
     if (!channel) {
       throw new Error('Pass channelId or run inside the message channel.');
@@ -37,9 +37,9 @@ export const getPermalinkTool = createTool({
     }
     await assertReadableChannel({
       channelId: chatChannelId(channel),
-      currentThreadId: channelContext(context?.requestContext).threadId,
+      currentThreadId: channelContext(context.requestContext).threadId,
     });
-    spendSlackCall(context?.requestContext);
+    spendSlackCall(context.requestContext);
 
     const response = await slack.webClient.chat.getPermalink({
       channel,

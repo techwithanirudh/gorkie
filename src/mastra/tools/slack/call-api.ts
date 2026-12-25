@@ -74,8 +74,6 @@ const methods = new Map<
   ],
 ]);
 
-const authParams = new Set(['token', 'as_user', 'client_id', 'client_secret']);
-
 export const callSlackApiTool = createTool({
   id: 'call_slack_api',
   description: `Call one of a fixed set of read-only Slack Web API methods and get its raw JSON, for data the dedicated tools do not expose. Allowed methods and their params:
@@ -89,7 +87,7 @@ export const callSlackApiTool = createTool({
 - emoji.list: include_categories.
 Any other method or param is refused, and never pass a token. Channel params must be the current conversation or a public channel; slack: ids are accepted and converted. For loops, joins, or counting across several calls, use Slack code mode instead.
 
-Responses can be large, so the full JSON is written to a file in the thread sandbox and only a capped preview comes back. Read the file with read_file when the preview is truncated. If truncated is true and no path came back, the sandbox was unavailable, so narrow the request and call again.`,
+A response too large to return whole is written in full to a file in the thread sandbox, and only a capped preview comes back. Read the file with read_file when the preview is truncated. If truncated is true and no path came back, the sandbox was unavailable, so narrow the request and call again.`,
   inputSchema: z.strictObject({
     description: workDescriptionSchema,
     method: z.string().min(1).describe('Slack API method, e.g. "pins.list".'),
@@ -116,12 +114,6 @@ Responses can be large, so the full JSON is written to a file in the thread sand
     if (!allowed) {
       throw new Error(
         `${method} is not an allowed Slack method. Allowed: ${[...methods.keys()].join(', ')}.`
-      );
-    }
-    const auth = Object.keys(params).filter((key) => authParams.has(key));
-    if (auth.length > 0) {
-      throw new Error(
-        `Remove ${auth.join(', ')}: calls always run as gorkie and never take caller credentials.`
       );
     }
     const parsed = allowed.params.safeParse(params);

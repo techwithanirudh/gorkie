@@ -75,18 +75,18 @@ export const listCanvasesTool = createTool({
     const id =
       scope === 'workspace'
         ? undefined
-        : (channelId ?? channelContext(context?.requestContext).channelId);
+        : (channelId ?? channelContext(context.requestContext).channelId);
     if (scope === 'channel' && !id) {
       throw new Error('No channel to list canvases from.');
     }
     if (id) {
       await assertReadableChannel({
         channelId: id,
-        currentThreadId: channelContext(context?.requestContext).threadId,
+        currentThreadId: channelContext(context.requestContext).threadId,
       });
     }
 
-    spendSlackCall(context?.requestContext);
+    spendSlackCall(context.requestContext);
 
     const response = await slack.webClient.files.list({
       types: 'canvas',

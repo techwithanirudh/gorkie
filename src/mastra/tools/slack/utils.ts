@@ -52,7 +52,7 @@ export async function readableSlackFile({
 }) {
   const { file } = await slack.webClient.files.info({ file: fileId });
   const channelIds = fileChannels(file);
-  if (channelIds.length === 0) {
+  if (!file || channelIds.length === 0) {
     throw new Error('This Slack resource is not associated with a channel.');
   }
 
@@ -131,7 +131,7 @@ export function assertCanPostTo({
   if (target.type === 'user') {
     if (!ctx.userId || rawId(target.id) !== rawId(ctx.userId)) {
       throw new Error(
-        'gorkie can only DM the person currently asking, not a third party on their behalf. Ask that person to message gorkie directly instead.'
+        'upload_file can only DM a file to the person currently asking, not to anyone else.'
       );
     }
     return;
@@ -148,7 +148,7 @@ export function assertCanPostTo({
   }
   if (rawId(destination) !== rawId(ctx.channelId)) {
     throw new Error(
-      'gorkie can only post into the channel this conversation is already in, not another channel. Ask someone in that channel to post there instead.'
+      'upload_file can only post in the channel this conversation is already in, not in another channel.'
     );
   }
 }
@@ -164,13 +164,7 @@ export async function joinChannel(channelId: string): Promise<void> {
     await slack.webClient.conversations.join({ channel: id });
     joinedChannels.add(id);
   } catch (error) {
-    // already_in_channel means the bot is already a member, the state we want,
-    // so remember it and stop re-calling join. Other failures may be transient,
-    // so do not cache and let a later call retry.
-    if (slackError(error) === 'already_in_channel') {
-      joinedChannels.add(id);
-      return;
-    }
+    // A failure may be transient, so it is not cached and a later call retries.
     logger.debug('[slack] could not join the channel', { channelId, error });
   }
 }
@@ -249,7 +243,7 @@ export async function channelLabel(
       const name =
         metadata.channelVisibility === 'workspace'
           ? // The Slack adapter already names a channel "#gorkie".
-            metadata.name && `#${metadata.name.replace(/^#/, '')}`
+            metadata.name
           : 'a private channel';
       if (name) {
         channelNames.set(id, name);
