@@ -21,7 +21,11 @@ behind tool search, so search for them before saying they are unavailable.
 - **A channel:** call `list_threads` for recent threads (it returns each root
   message, reply count and last reply time), then `summarize_thread` on the few
   that carry the discussion. For "since Monday" or "this week", filter by
-  `lastReplyAt` and say what window you used.
+  `lastReplyAt` and say what window you used. `list_threads` leaves out messages
+  with no replies and pages by when a thread started, so for a time window also
+  read the channel with `read_conversation_history` (pass `channelId`) and run
+  one `search_slack` for `in:#channel after:<date>` to catch new replies in older
+  threads.
 - **Many threads or a whole channel's history:** use Slack code mode rather than
   dozens of separate calls.
 - Other channels must be public. You cannot read a private channel or a DM you
