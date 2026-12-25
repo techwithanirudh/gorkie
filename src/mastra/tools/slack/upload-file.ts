@@ -68,10 +68,10 @@ export const uploadFileTool = createTool({
       throw new Error('No current thread to upload to.');
     }
     assertCanPostTo({ target: resolved, ctx });
-    if (resolved.type !== 'user') {
-      await joinChannel(resolved.id);
-    }
     const destination = slackDestination(resolved);
+    if (destination.channel) {
+      await joinChannel(destination.channel);
+    }
     const channel = destination.userId
       ? (
           await slack.webClient.conversations.open({
@@ -99,6 +99,7 @@ export const uploadFileTool = createTool({
       sandbox.e2b.files.read(path, {
         format: 'stream',
         streamIdleTimeoutMs: 0,
+        signal: context.abortSignal,
       })
     );
     let uploaded = 0;
@@ -116,6 +117,7 @@ export const uploadFileTool = createTool({
       body,
       duplex: 'half',
       method: 'POST',
+      signal: context.abortSignal,
     };
     const sent = await fetch(created.upload_url, streamed);
     if (!sent.ok) {
@@ -129,6 +131,8 @@ export const uploadFileTool = createTool({
         `${path} was truncated in transit: sent ${uploaded} of ${stat.size} bytes. Nothing was posted to Slack, try the upload again.`
       );
     }
+    // Mastra stops waiting for a stopped tool but does not cancel it.
+    context.abortSignal?.throwIfAborted();
     await slack.webClient.files.completeUploadExternal({
       channel_id: channel,
       files: [{ id: created.file_id, title: name }],
