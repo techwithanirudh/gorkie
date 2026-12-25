@@ -24,12 +24,13 @@ export const lowQuota = {
     if (!userId) {
       return;
     }
-    const lines = (
-      await usage(userId).catch((error: unknown) => {
-        logger.warn('[limits] could not read usage', { error, userId });
-        return [];
-      })
-    ).flatMap(({ max, noun, used }) => {
+    const entries = await usage(userId).catch((error: unknown) => {
+      logger.warn('[limits] could not read usage', { error, userId });
+    });
+    if (!entries) {
+      return;
+    }
+    const lines = entries.flatMap(({ max, noun, used }) => {
       const share = used / max;
       if (share >= 1) {
         return [`${noun}: used up`];

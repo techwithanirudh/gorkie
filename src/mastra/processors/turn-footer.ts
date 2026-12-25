@@ -10,6 +10,7 @@ import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { formatDuration } from '../lib/utils';
+import { rejectedInput } from '../types';
 
 export const turnFooter = {
   id: 'turn-footer',
@@ -46,13 +47,17 @@ export const turnFooter = {
     const failed =
       args.result.finishReason === 'aborted' ||
       args.result.finishReason === 'error';
-    const endedSilently = steps.some(
-      (step) =>
-        (step.pendingToolCalls?.length ?? 0) > 0 ||
-        step.toolCalls.some(({ payload }) =>
-          ['skip', 'wait', 'react'].includes(payload.toolName)
-        )
-    );
+    // Only the last tool calls can explain a silent ending: a reaction followed
+    // by real work still owes an answer, and so does a skip or wait that failed.
+    const last = steps.filter(({ toolCalls }) => toolCalls.length > 0).at(-1);
+    const endedSilently =
+      steps.some((step) => (step.pendingToolCalls?.length ?? 0) > 0) ||
+      last?.toolCalls.some(({ payload }) => payload.toolName === 'react') ||
+      last?.toolResults.some(
+        ({ payload }) =>
+          ['skip', 'wait'].includes(payload.toolName) &&
+          !rejectedInput.safeParse(payload.result).success
+      );
     const key = turnKey({ messageId, threadId });
     if (
       !failed &&

@@ -3,7 +3,8 @@ import type {
   ProcessInputStepArgs,
   Processor,
 } from '@mastra/core/processors';
-import { yswsCheck as config } from '../config';
+import { agent, yswsCheck as config, wrapUp } from '../config';
+import { toolCall } from '../lib/tools';
 import {
   yswsCheckedPrompt,
   yswsVerifiedPrompt,
@@ -39,7 +40,8 @@ function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
   if (looked === -1) {
     return { kind: 'none' };
   }
-  const checked = calls.findIndex((names) => names.includes(CHECK));
+  // Rejected input is a failed call, so the check still has to run.
+  const checked = steps.findIndex((step) => toolCall(CHECK)({ steps: [step] }));
   return checked === -1
     ? { kind: 'unchecked', steps: calls.length - looked }
     : { kind: 'checked', steps: calls.length - 1 - checked };
@@ -55,9 +57,14 @@ export const yswsVerify = {
   name: 'YSWS Verify',
   description:
     'Makes a YSWS turn check its claims with ysws_check and end with a written answer.',
-  processInputStep: ({ steps, tools }: ProcessInputStepArgs) => {
+  processInputStep: ({ state, steps, tools }: ProcessInputStepArgs) => {
+    state.startedAt ??= Date.now();
+    // wrapUp tells the model to answer without tools from this point on.
+    const outOfTime =
+      Date.now() - Number(state.startedAt) >=
+      agent.turnTimeoutMs - wrapUp.orchestrator.stopBeforeMs;
     const current = stage({ steps });
-    if (current.kind === 'none') {
+    if (current.kind === 'none' || outOfTime) {
       return;
     }
     if (current.kind === 'unchecked') {

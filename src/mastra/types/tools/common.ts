@@ -23,13 +23,15 @@ export interface MediaPart {
   type: 'media';
 }
 
+export const rejectedInput = z.looseObject({ error: z.literal(true) });
+
 // Mastra reports a thrown tool or rejected input as a normal result, so the turn
 // has to keep going for the model to see the failure and fix it.
 export const failedOutput = z.union([
   z.looseObject({ type: z.enum(['error-text', 'error-json']) }),
   z.looseObject({
     type: z.literal('json'),
-    value: z.looseObject({ error: z.literal(true) }),
+    value: rejectedInput,
   }),
 ]);
 

@@ -259,25 +259,19 @@ export const progress = {
     if (part.type === 'text-end' && turn.replied) {
       turn.textEnded = true;
     }
-    if (
-      part.type === 'text-delta' &&
-      turn.textEnded &&
-      part.payload.text.trim()
-    ) {
-      turn.textEnded = false;
-      part.payload.text = `\n\n${part.payload.text}`;
-    }
-    if (
-      part.type === 'text-delta' &&
-      part.payload.text.trim() &&
-      !turn.replied
-    ) {
-      turn.replied = true;
+    if (part.type === 'text-delta' && part.payload.text.trim()) {
       turn.outcome = 'Completed';
-      turn.calls.clear();
-      for (const phase of [...turn.phases, ...turn.delegations.values()]) {
-        phase.current = false;
-        chunks.push(taskUpdate({ phase, calls: turn.calls }));
+      if (turn.textEnded) {
+        turn.textEnded = false;
+        part.payload.text = `\n\n${part.payload.text}`;
+      }
+      if (!turn.replied) {
+        turn.replied = true;
+        turn.calls.clear();
+        for (const phase of [...turn.phases, ...turn.delegations.values()]) {
+          phase.current = false;
+          chunks.push(taskUpdate({ phase, calls: turn.calls }));
+        }
       }
     }
     const status = current()?.title || 'working';
