@@ -564,9 +564,12 @@ then `kill_sandbox`, or kill it by id.
   passes (it checks the name only), and every sandbox start fails with a 404.
   There is no fallback template. Set the tag back and restart.
 - Likely causes: an unpinned package moved (`npm install -g agent-browser
-  wrangler`, the pip list and `cloakbrowser` are not pinned), the NodeSource
+  wrangler` and the pip list are not pinned), the NodeSource
   or GitHub CLI apt repository is unreachable, or `agent-browser install
   --with-deps` changed its prompts.
+- `cloakbrowser` stays at 0.6.5, the last release that runs without a license
+  key. From 0.7.0 `ensure_binary()`, which the build and
+  `workspace/stealth-browser.sh` both call, raises without one.
 - Existing sandboxes keep the image they were created from. Only new threads
   get the new one.
 
@@ -1152,12 +1155,12 @@ read tool against it:
   conversation (`readableSlackFile`). A standalone canvas shared nowhere yet
   can be opened only in the thread that created it, for 24 hours or until a
   restart (`canvasThreads`).
-- Search results are re-checked per channel with the bot token.
-  `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
-
 - `list_canvases` with workspace scope drops every canvas `read_canvas` would
   refuse, so no title or link of a private one is shown (`fileAccess`). It says
   so in `note` when a check failed.
+- Search results are re-checked per channel with the bot token.
+  `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
+
 Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
 
 ### Write policy
