@@ -12,6 +12,7 @@ import { findMCPConnectionError } from '../../../mcp/user-servers';
 import { mcpServerSchema, toolPermissionSchema } from '../../../types';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
+import { guardedSave } from '../save';
 import { publishHome, refreshHome } from '../view';
 import { ids, MAX_SERVERS } from './ids';
 import { configureModal } from './views';
@@ -153,25 +154,27 @@ export function registerMCPServers(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    guarded(async (event) => {
-      if (event.privateMetadata) {
-        await setMCPServerPermission({
-          name: event.privateMetadata,
-          permission: toolPermissionSchema.parse(event.values.permission),
-          userId: event.user.userId,
-        });
-      }
-      refreshHome(event.user.userId);
+    guardedSave({
+      field: 'permission',
+      save: async (event) => {
+        if (event.privateMetadata) {
+          await setMCPServerPermission({
+            name: event.privateMetadata,
+            permission: toolPermissionSchema.parse(event.values.permission),
+            userId: event.user.userId,
+          });
+        }
+        refreshHome(event.user.userId);
+      },
     })
   );
 
   bot.onModalSubmit(
     ids.modal,
-    guarded((event) =>
-      addServer({
-        userId: event.user.userId,
-        values: event.values,
-      })
-    )
+    guardedSave({
+      field: 'name',
+      save: (event) =>
+        addServer({ userId: event.user.userId, values: event.values }),
+    })
   );
 }

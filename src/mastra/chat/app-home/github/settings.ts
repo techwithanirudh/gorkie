@@ -9,6 +9,7 @@ import { githubPermissionSchema } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
+import { guardedSave } from '../save';
 import { publishHome, refreshHome } from '../view';
 import { polling } from './connect';
 import { ids } from './ids';
@@ -72,14 +73,19 @@ export function registerSettings(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    guarded(async (event) => {
-      await setGitHubSettings({
-        permission: githubPermissionSchema.parse(event.values[ids.permission]),
-        threads: event.values[ids.scope] === 'threads',
-        userId: event.user.userId,
-      });
-      // Slack drops a modal submission not acked within 3 seconds.
-      refreshHome(event.user.userId);
+    guardedSave({
+      field: ids.scope,
+      save: async (event) => {
+        await setGitHubSettings({
+          permission: githubPermissionSchema.parse(
+            event.values[ids.permission]
+          ),
+          threads: event.values[ids.scope] === 'threads',
+          userId: event.user.userId,
+        });
+        // Slack drops a modal submission not acked within 3 seconds.
+        refreshHome(event.user.userId);
+      },
     })
   );
 
