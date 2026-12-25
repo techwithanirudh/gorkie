@@ -66,9 +66,7 @@ function moderationCommand(action: ModerationAction): SharedCommand {
     if (!parsed.success && /^\d/.test(first)) {
       return `I couldn't read \`${first}\` as a ban length. Use a number and a unit (s, m, h, d or w), like \`90m\` or \`6.5d\`, or \`perm\`.`;
     }
-    const reason = (parsed.success ? words : [first, ...words])
-      .join(' ')
-      .trim();
+    const reason = (parsed.success ? words : [first, ...words]).join(' ');
     await recordModeration({
       action,
       actorId,

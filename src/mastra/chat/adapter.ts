@@ -114,9 +114,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     const lookup = this.lookupLimit(async () => {
       try {
         const user = await super.lookupUser(userId);
-        if (user) {
-          this.unresolved.delete(userId);
-        } else {
+        if (!user) {
           this.unresolved.set(userId, true);
         }
         return user;

@@ -5,8 +5,7 @@ import { slackWebLogger } from '../lib/logger/slack';
 import { SlackAgentAdapter } from './adapter';
 import { slackFileTransport } from './file-transport';
 
-// Defined before the adapter, which reads the starters at construction.
-export const content = {
+const content = {
   starters: [
     {
       title: 'Research with sources',

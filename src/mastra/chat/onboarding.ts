@@ -28,9 +28,6 @@ export async function offerOptIn({
   thread: Thread<unknown>;
   user: Author;
 }): Promise<void> {
-  if (!env.OPT_IN_CHANNEL) {
-    return;
-  }
   try {
     await thread.post(
       Card({
@@ -81,9 +78,7 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
       messageId: event.messageId,
-      text: env.OPT_IN_CHANNEL
-        ? `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`
-        : "I couldn't opt you in just now. Try the button again in a minute.",
+      text: `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`,
       thread,
       user,
     });
