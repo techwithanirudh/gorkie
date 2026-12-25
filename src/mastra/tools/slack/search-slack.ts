@@ -5,6 +5,7 @@ import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { env } from '@/env';
+import { slackSearch } from '../../config';
 import { channelContext, searchAllowed } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
 import { slackWebLogger } from '../../lib/logger/slack';
@@ -74,14 +75,14 @@ function searchFailure(error: unknown): Error {
   );
 }
 
-let verifiedToken: string | undefined;
+let tokenVerified = false;
 
-async function assertPublicOnly(token: string): Promise<void> {
-  if (verifiedToken === token) {
+async function assertPublicOnly(): Promise<void> {
+  if (tokenVerified) {
     return;
   }
   const auth = authTestSchema.parse(
-    await searchClient.apiCall('auth.test', { token })
+    await searchClient.apiCall('auth.test', { token: env.SLACK_USER_TOKEN })
   );
   const scopes = auth.response_metadata?.scopes;
   if (!scopes) {
@@ -104,7 +105,7 @@ async function assertPublicOnly(token: string): Promise<void> {
       'SLACK_USER_TOKEN is missing search:read.public, so workspace search would only fail later. Reissue it with search:read.public.'
     );
   }
-  verifiedToken = token;
+  tokenVerified = true;
 }
 
 // Channels the token's user is not in. Asking with one fails and has to be asked
@@ -113,7 +114,10 @@ const unreachableContexts = new LRUCache<string, true>({
   max: 1000,
   ttl: 60 * 60_000,
 });
-const searchCache = new Map<string, { at: number; response: SearchResponse }>();
+const searchCache = new LRUCache<string, SearchResponse>({
+  max: 500,
+  ttl: 10 * 60_000,
+});
 
 async function runSearch({
   channelId,
@@ -121,21 +125,15 @@ async function runSearch({
   cursor,
   query,
   requestContext,
-  token,
 }: {
   channelId: string;
   content: 'messages' | 'channels';
   cursor?: string;
   query: string;
   requestContext?: RequestContext;
-  token: string;
 }): Promise<SearchResponse> {
   const key = JSON.stringify([content, query, cursor]);
-  const cached = () => {
-    const hit = searchCache.get(key);
-    return hit && Date.now() - hit.at < 10 * 60_000 ? hit.response : undefined;
-  };
-  const hit = cached();
+  const hit = searchCache.get(key);
   if (hit) {
     return hit;
   }
@@ -152,7 +150,7 @@ async function runSearch({
         include_context_messages: content === 'messages',
         limit: 10,
         query,
-        token,
+        token: env.SLACK_USER_TOKEN,
       })
     );
   // Keep the originating channel attached so Slack can enforce access
@@ -176,7 +174,7 @@ async function runSearch({
   };
   return await queueSearch(async () => {
     // Another turn may have run the same search while this one was queued.
-    const earlier = cached();
+    const earlier = searchCache.get(key);
     if (earlier) {
       return earlier;
     }
@@ -194,10 +192,7 @@ async function runSearch({
       throw searchFailure(error);
     }
     const response = searchResponseSchema.parse(raw);
-    if (searchCache.size > 500) {
-      searchCache.clear();
-    }
-    searchCache.set(key, { at: Date.now(), response });
+    searchCache.set(key, response);
     return response;
   });
 }
@@ -302,8 +297,7 @@ async function readableResults({
 
 export const searchSlackTool = createTool({
   id: 'search_slack',
-  description:
-    'Run one Slack search for past conversations, decisions, links, people, or internal references, or with content "channels" to find a channel and its id by name or topic. Use Slack search syntax to narrow by keywords, names, channels, senders, or dates. Public channels only: DMs, private channels, and Slack Connect conversations are never searched. This returns one result page with short surrounding context. Use Slack code mode when the task needs multiple queries, exhaustive pagination, filtering, aggregation, or full conversation reads. Search runs as the workspace-wide public identity, so it needs a person\'s message behind the turn: it works on a turn resumed by wait, never on scheduled ones. Everyone shares one small search limit and a turn gets 10 searches, so join synonyms with OR, repeat in:#channel to cover several channels at once, and do not loop over near-identical queries.',
+  description: `Run one Slack search for past conversations, decisions, links, people, or internal references, or with content "channels" to find a channel and its id by name or topic. Use Slack search syntax to narrow by keywords, names, channels, senders, or dates. Public channels only: DMs, private channels, and Slack Connect conversations are never searched. This returns one result page with short surrounding context. Use Slack code mode when the task needs multiple queries, exhaustive pagination, filtering, aggregation, or full conversation reads. Search runs as the workspace-wide public identity, so it needs a person's message behind the turn: it works on a turn resumed by wait, never on scheduled ones. Everyone shares one small search limit and a turn gets ${slackSearch.maxPerTurn} searches, so join synonyms with OR, repeat in:#channel to cover several channels at once, and do not loop over near-identical queries.`,
   inputSchema: input({
     query: z
       .string()
@@ -355,8 +349,8 @@ export const searchSlackTool = createTool({
     },
   },
   execute: async ({ query, content, cursor }, context) => {
-    spendSlackCall(context?.requestContext);
-    const channel = channelContext(context?.requestContext);
+    spendSlackCall(context.requestContext);
+    const channel = channelContext(context.requestContext);
     const { channelId, threadId } = channel;
     const searchChannelId = channelId ?? threadId;
     if (!(searchAllowed(channel) && searchChannelId)) {
@@ -364,16 +358,14 @@ export const searchSlackTool = createTool({
         'Slack search needs a live message in this thread. gorkie does not run the workspace search identity on scheduled or unattended runs. Ask the user to mention the bot, then search again.'
       );
     }
-    const token = env.SLACK_USER_TOKEN;
-    await assertPublicOnly(token);
+    await assertPublicOnly();
     return readableResults({
       response: await runSearch({
         channelId: searchChannelId,
         content,
         cursor,
         query,
-        requestContext: context?.requestContext,
-        token,
+        requestContext: context.requestContext,
       }),
       threadId,
     });
