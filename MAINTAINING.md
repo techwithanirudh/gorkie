@@ -72,7 +72,8 @@ The path of one message:
 1. **Socket Mode event.** `chat/client.ts` builds `SlackAgentAdapter`
    (`chat/adapter.ts`), a subclass of the Chat SDK `SlackAdapter`.
    `handleMessageEvent` drops a message before Chat SDK sees it when it starts
-   with `<>` anywhere, or with `##` outside a DM, unless it mentions the bot.
+   with `<>` anywhere, or is a side comment (`##`, `--` or an em dash first)
+   outside a DM, unless it mentions the bot.
    `chat/socket.ts` bounds reconnecting: 10 s for each request for a socket
    address, at most 10 s between tries, 15 s for the handshake (`config.ts`
    `slackSocket`). `[slack] socket reconnected` logs how long it was offline.
@@ -87,8 +88,7 @@ The path of one message:
    Slack's assistant status.
    - `onMention` ignores bots and batches with no mention in them. When the
      thread root is in the batch, it sets `respondOnThreadMessages: true`.
-   - `onSubscribedMessage` ignores bots and side comments (lines starting
-     with `##`, `--`, or an em dash), and messages older than
+   - `onSubscribedMessage` ignores bots and messages older than
      `dropMessagesBefore` (set by `!stop`). It continues only if the thread is
      followed (`respondOnThreadMessages`, or the root mentions the bot) or the
      batch mentions the bot. An unmentioned message also has to pass the
@@ -241,7 +241,7 @@ closes the plan itself through `runContexts` for that case.
 | Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
 | `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
-| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`) |
+| Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). Until then Mastra holds new messages for that run, and `heldForApproval` in `chat/handlers.ts` tells their senders. A message never answers the card |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
 | Run timeout | `*I stopped after <45 minutes>*, the longest one turn can run...` | `modelSettings.timeout.totalMs` (`config.ts` `agent.turnTimeoutMs`) ends the run with a `MastraTimeoutError`. No fallback is tried. Finished steps are saved. Nothing the model was about to write is posted, which is why the wrap-up warning below exists |
 | `!stop` | `_stopped the current turn, ..._` | `chat/commands/stop.ts`: sets `dropMessagesBefore`, cancels background tasks, `abortThreadStream` with `clearPendingSignals`, kills sandbox jobs, closes the plan. `onAbort` charges tokens, waits for those kills, then pauses the sandbox |
@@ -738,8 +738,9 @@ key was live is unreadable after switching back.
   upgrades `@mastra/pg`.
 - **Shutdown.** On SIGTERM Mastra drains with `drainTimeout` = 120 s in
   production (`config.ts` `shutdown.drainTimeoutMs`, 10 s in dev).
-  `TurnDrainWorker` (`chat/turn-drain.ts`) waits for running turns (it skips
-  ones suspended for approval), aborts the rest 10 s before the deadline, and
+  Mastra's own `shutdown()` aborts running turns at once, so `mastra/index.ts`
+  wraps it to call `drainTurns` (`chat/turn-drain.ts`) first. That waits for
+  running turns (it skips ones suspended for approval), aborts the rest 10 s before the deadline, and
   logs `[shutdown] waiting for turns to finish` and
   `[shutdown] aborting turns still running`. Mastra can spend the drain time
   twice, so the process manager's stop timeout must be more than 240 s, or
@@ -1422,8 +1423,8 @@ covers the rows marked yes.
 | `lib/memory.ts` | Finds a thread by metadata `channel_externalThreadId` | In a `.d.ts`, not documented | Yes |
 | `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
-| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
-| `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
+| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
+| `chat/follow-task.ts` | Shape `payload.payload.payload.output` of background-task stream chunks, and that a task with a `resourceId` streams only to a caller that passes it | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `lib/error-handling.ts` | `modelSettings.timeout` in the step and first-chunk timeout error messages | No | Yes |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |

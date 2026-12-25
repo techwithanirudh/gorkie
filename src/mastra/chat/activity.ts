@@ -1,5 +1,6 @@
 import type { ToolDisplayFn } from '@mastra/core/channels';
-import type { Adapter, PlanModel, Thread } from 'chat';
+import type { PlanModel, Thread } from 'chat';
+import { LRUCache } from 'lru-cache';
 import { activity as config } from '../config';
 import { logger } from '../lib/logger';
 import { formatDuration, sentenceCase } from '../lib/utils';
@@ -23,7 +24,10 @@ import { followTask } from './follow-task';
 // usually ended before turn-footer runs: the finished answer waits here for
 // it. The open entry covers the other order.
 const openAnswers = new Map<string, { footer?: TurnFooter }>();
-const endedAnswers = new Map<string, { id: string; markdown: string }>();
+// A stopped or failed turn never collects its entry, so the map is bounded.
+const endedAnswers = new LRUCache<string, { id: string; markdown: string }>({
+  max: 100,
+});
 
 async function appendFooter({
   answer,
@@ -72,19 +76,12 @@ export async function attachFooter({
 }
 
 async function showActivity({
-  adapter,
   stream,
   thread,
 }: {
-  adapter: Adapter;
   stream: AsyncIterable<unknown>;
   thread: Thread;
 }): Promise<void> {
-  if (!(adapter.postObject && adapter.editObject)) {
-    throw new Error('Activity display requires editable Plan support.');
-  }
-  const postObject = adapter.postObject.bind(adapter);
-  const editObject = adapter.editObject.bind(adapter);
   const steps = new Map<string, ActivityStep>();
   const openedAt = Date.now();
   let title = 'Working';
@@ -116,14 +113,11 @@ async function showActivity({
       title: withTime(title, startedAt, completedAt),
       // Slack caps a plan block at 50 tasks; the oldest drop off.
       tasks: [...steps.values()].slice(-50).map((step) => {
-        const details = typeof step.details === 'string' ? step.details : '';
-        const lines = details
-          ? details
-              .split('\n')
-              .filter((line) => line !== step.title)
-              .map(sentenceCase)
-              .reverse()
-          : [];
+        const lines = step.details
+          .split('\n')
+          .filter((line) => line && line !== step.title)
+          .map(sentenceCase)
+          .reverse();
         return {
           id: step.id,
           title: withTime(step.title, step.startedAt, step.completedAt),
@@ -139,10 +133,12 @@ async function showActivity({
       return;
     }
     if (messageId) {
-      await editObject(thread.id, messageId, 'plan', model);
+      await slack.editObject(thread.id, messageId, 'plan', model);
     } else if (hasDetails()) {
-      const posted = await postObject(thread.id, 'plan', model);
+      const posted = await slack.postObject(thread.id, 'plan', model);
       messageId = posted.id;
+    } else {
+      return;
     }
     lastSent = signature;
     lastSentAt = Date.now();
@@ -225,8 +221,10 @@ async function showActivity({
     title = 'Working';
     completedAt = undefined;
     for (const step of delegated) {
-      step.status = 'in_progress';
-      step.completedAt = undefined;
+      if (step.status !== 'error') {
+        step.status = 'in_progress';
+        step.completedAt = undefined;
+      }
     }
     enqueue();
     Promise.allSettled(
@@ -275,7 +273,7 @@ async function showActivity({
         continue;
       }
       const parsed = activityTaskSchema.safeParse(piece);
-      if (!(parsed.success && /^(phase|subagent|job)-/.test(parsed.data.id))) {
+      if (!(parsed.success && /^(phase|subagent)-/.test(parsed.data.id))) {
         continue;
       }
       const task = parsed.data;
@@ -329,7 +327,7 @@ async function showActivity({
       await enqueue();
     }
     if (messageId && (title === 'Skipped' || !hasDetails())) {
-      await adapter
+      await slack
         .deleteMessage(thread.id, messageId)
         .catch((error: unknown) => {
           logger.warn('[activity] could not delete an empty plan', {

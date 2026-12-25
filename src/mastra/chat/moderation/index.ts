@@ -10,12 +10,8 @@ import {
 } from '../../db/queries/moderation';
 import { chatChannelId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
-import {
-  type ModerationAction,
-  type ModerationEvent,
-  slackUserIdSchema,
-} from '../../types';
-import { publishHome } from '../app-home/view';
+import { type ModerationAction, slackUserIdSchema } from '../../types';
+import { refreshHome } from '../app-home/view';
 import { slack } from '../client';
 import { chat } from '../instance';
 import { notify } from '../notify';
@@ -39,7 +35,7 @@ export async function recordModeration({
   userId: string;
   durationMs?: number;
   reason?: string;
-}): Promise<ModerationEvent> {
+}): Promise<void> {
   const now = new Date();
   const event = await recordDecision({
     action,
@@ -53,12 +49,10 @@ export async function recordModeration({
         : undefined,
   });
   logger.info(`[moderation] ${action}`, { actorId, durationMs, userId });
-  publishHome(userId).catch((error: unknown) =>
-    logger.warn('[moderation] could not refresh App Home', { error, userId })
-  );
+  refreshHome(userId);
   if (!env.LOGS_CHANNEL) {
     logger.warn('[moderation] LOGS_CHANNEL is not set, card not posted');
-    return event;
+    return;
   }
   await chat()
     .channel(chatChannelId(env.LOGS_CHANNEL))
@@ -68,7 +62,6 @@ export async function recordModeration({
         error,
       })
     );
-  return event;
 }
 
 async function onReport(event: ActionEvent): Promise<void> {
@@ -103,11 +96,19 @@ async function onReport(event: ActionEvent): Promise<void> {
     .safeParse(event.raw).data?.message.text;
   const link = await slack.webClient.chat
     .getPermalink({ channel, message_ts: event.messageId })
-    .then(({ permalink }) => permalink)
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[moderation] could not link a reported message', { error });
+    });
   const posted = await chat()
     .channel(chatChannelId(env.LOGS_CHANNEL))
-    .post(reportCard({ link, reporterId: event.user.userId, senderId, text }))
+    .post(
+      reportCard({
+        link: link?.permalink,
+        reporterId: event.user.userId,
+        senderId,
+        text,
+      })
+    )
     .then(() => true)
     .catch((error: unknown) => {
       logger.error('[moderation] could not post a report', { error });

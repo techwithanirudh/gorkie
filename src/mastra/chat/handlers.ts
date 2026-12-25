@@ -3,18 +3,19 @@ import type {
   ChannelHandlerContext,
 } from '@mastra/core/channels';
 import { type ActionEvent, Message, parseMarkdown, type Thread } from 'chat';
-import { limitWindowHours } from '../config';
+import { agent as agentConfig, limitWindowHours } from '../config';
 import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
+import { memoryThread } from '../lib/memory';
 import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
 import { handleCommand } from './commands';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
-import { chat } from './instance';
-import { isComment, neutralizeBroadcasts } from './message';
+import { chat, getMastra } from './instance';
+import { neutralizeBroadcasts } from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -40,7 +41,7 @@ const runningTurns = new Map<string, number>();
 
 function restoreLiveStatus(thread: Thread): void {
   const text = liveStatus.get(thread.id);
-  if (text) {
+  if (text && runningTurns.has(thread.id)) {
     thread.startTyping(text).catch((error: unknown) => {
       logger.debug('[chat] could not restore the status', { error });
     });
@@ -50,11 +51,13 @@ function restoreLiveStatus(thread: Thread): void {
 async function runTurn({
   defaultHandler,
   message,
+  queued,
   skipped,
   thread,
 }: {
   defaultHandler: DefaultHandler;
   message: Message;
+  queued: boolean;
   skipped: readonly Message[];
   thread: Thread;
 }): Promise<void> {
@@ -65,7 +68,7 @@ async function runTurn({
       name: attachment.name,
       mimeType: attachment.mimeType,
       size: attachment.size,
-      url: attachment.url ?? attachment.fetchMetadata?.url,
+      url: attachment.url,
     })),
     text: message.text,
     // Whether Slack sent a per-person search token. Never log its value.
@@ -79,7 +82,7 @@ async function runTurn({
   // A message that joins a running turn would replace that turn's live status.
   const running = runningTurns.get(thread.id) ?? 0;
   runningTurns.set(thread.id, running + 1);
-  if (running === 0) {
+  if (running === 0 && !queued) {
     thread.startTyping('is thinking…').catch((error: unknown) => {
       logger.debug('[chat] could not set the first status', { error });
     });
@@ -116,9 +119,6 @@ async function runTurn({
   }
 }
 
-// Channels awaits the whole run in defaultHandler, and batching holds the thread
-// lock until this handler returns. Waiting would queue !stop behind the very run
-// it should stop.
 async function refusedByLimit({
   author,
   tellUser,
@@ -187,7 +187,13 @@ async function refusedByBan({
   return true;
 }
 
-async function rootMentionsBot(thread: Thread): Promise<boolean> {
+async function rootMentionsBot({
+  remember,
+  thread,
+}: {
+  remember: boolean;
+  thread: Thread;
+}): Promise<boolean> {
   const { channel, threadTs } = slack.decodeThreadId(thread.id);
   const replies = await slack.webClient.conversations
     .replies({ channel, ts: threadTs, limit: 1 })
@@ -202,13 +208,72 @@ async function rootMentionsBot(thread: Thread): Promise<boolean> {
     slack.botUserId &&
       replies?.messages?.[0]?.text?.includes(`<@${slack.botUserId}`)
   );
-  if (replies) {
+  if (replies && remember) {
     await setThreadState({
       thread,
       patch: { respondOnThreadMessages: following },
     });
   }
   return following;
+}
+
+// Mastra holds messages while a run waits on an approval card, and hands them to
+// that run once the card is answered. A reply never answers the card itself.
+async function heldForApproval({
+  message,
+  thread,
+}: {
+  message: Message;
+  thread: Thread;
+}): Promise<boolean> {
+  const requesters = (await threadState(thread))?.approvalRequesters;
+  if (!requesters) {
+    return false;
+  }
+  try {
+    const orchestrator = getMastra().getAgentById(agentConfig.id);
+    const memory = await memoryThread(thread.id);
+    const activeRunId =
+      memory &&
+      orchestrator.getActiveThreadRunId({
+        resourceId: memory.resourceId,
+        threadId: memory.id,
+      });
+    if (!activeRunId) {
+      return false;
+    }
+    const { runs } = await orchestrator.listSuspendedRuns({
+      threadId: memory.id,
+    });
+    const approval = runs
+      .find(({ runId }) => runId === activeRunId)
+      ?.toolCalls.find(({ requiresApproval }) => requiresApproval);
+    if (!approval) {
+      return false;
+    }
+    const requester = requesters[approval.toolCallId ?? ''];
+    let text =
+      "I'm waiting on an approval card that nobody can answer. Send `!stop`, then ask me again.";
+    if (requester === message.author.userId) {
+      text =
+        "I'm waiting for you to answer the approval card above, and I'll read this after that. To drop the request instead, send `!stop`, then ask me again.";
+    } else if (requester) {
+      text = `I'm waiting for <@${requester}> to answer the approval card above, and I'll read this after that.`;
+    }
+    await notify({
+      messageId: message.id,
+      text,
+      thread,
+      user: message.author,
+    });
+    return true;
+  } catch (error) {
+    logger.warn('[chat] could not check for a pending approval', {
+      error,
+      threadId: thread.id,
+    });
+    return false;
+  }
 }
 
 // The admission chain every message path shares: a ban refuses, someone not
@@ -262,12 +327,21 @@ async function admitTurn({
   if (shouldStart && !(await shouldStart())) {
     return;
   }
-  runTurn({ defaultHandler, message, skipped, thread })
+  const queued = await heldForApproval({ message, thread });
+  // Channels awaits the whole run in defaultHandler, and batching holds the thread
+  // lock until this handler returns. Waiting would queue !stop behind the very run
+  // it should stop.
+  runTurn({ defaultHandler, message, queued, skipped, thread })
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: thread.id });
       return thread.post(stoppedBeforeAnswering);
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[chat] could not say the turn failed', {
+        error,
+        threadId: thread.id,
+      });
+    });
 }
 
 export async function onMention(
@@ -309,7 +383,7 @@ export async function onSubscribedMessage(
   { skipped }: ChannelHandlerContext
 ): Promise<void> {
   restoreLiveStatus(thread);
-  if (isFromBot(message) || isComment(message)) {
+  if (isFromBot(message)) {
     return;
   }
   const state = await threadState(thread);
@@ -319,8 +393,10 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
+  // Without the saved state there may be a choice this would overwrite.
   const isFollowingThread =
-    state?.respondOnThreadMessages ?? (await rootMentionsBot(thread));
+    state?.respondOnThreadMessages ??
+    (await rootMentionsBot({ remember: state !== null, thread }));
   const mentioned = [...skipped, message].some(({ isMention }) => isMention);
   if (!(isFollowingThread || mentioned)) {
     return;

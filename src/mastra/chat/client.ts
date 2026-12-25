@@ -5,8 +5,7 @@ import { slackWebLogger } from '../lib/logger/slack';
 import { SlackAgentAdapter } from './adapter';
 import { slackFileTransport } from './file-transport';
 
-// Defined before the adapter, which reads the starters at construction.
-export const content = {
+const content = {
   starters: [
     {
       title: 'Research with sources',
@@ -31,6 +30,12 @@ export const content = {
   ],
 };
 
+export const webClientOptions = {
+  logger: slackWebLogger,
+  retryConfig: { factor: 3.86, retries: 5 },
+  timeout: 15_000,
+};
+
 export const slack = new SlackAgentAdapter({
   mode: 'socket',
   agentView: true,
@@ -44,9 +49,5 @@ export const slack = new SlackAgentAdapter({
   // re-post on finalize failure. See the CRITICAL item in TODO.md.
   nativeStreaming: false,
   suggestedPrompts: { prompts: content.starters },
-  webClientOptions: {
-    logger: slackWebLogger,
-    retryConfig: { factor: 3.86, retries: 5 },
-    timeout: 15_000,
-  },
+  webClientOptions,
 });

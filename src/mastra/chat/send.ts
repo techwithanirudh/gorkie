@@ -192,13 +192,20 @@ export async function deliver({
     })
     .catch((error: unknown) => {
       logger.warn('[send] delivery failed', { error, channel });
-      throw sendRefusalError(error);
+      throw slackError(error)
+        ? sendRefusalError(error)
+        : new Error(
+            'Slack never confirmed the message, so it may or may not have been posted. Check there before sending it again.',
+            { cause: error }
+          );
     });
   if (!sent.ts) {
     return;
   }
   const link = await slack.webClient.chat
     .getPermalink({ channel, message_ts: sent.ts })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[send] could not link the sent message', { error, channel });
+    });
   return link?.permalink;
 }

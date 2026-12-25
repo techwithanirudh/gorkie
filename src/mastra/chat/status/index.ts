@@ -5,12 +5,12 @@ import {
 } from '@mastra/core/channels';
 import type { RequestContext } from '@mastra/core/request-context';
 import { activity as config } from '../../config';
+import { logger } from '../../lib/logger';
 import {
   activitySchema,
   fallbackArgs,
   labelSchema,
   renderContext,
-  subagentToolNames,
   transformSchema,
 } from '../../types/progress';
 
@@ -61,29 +61,21 @@ function clean(text: string): string {
     .slice(0, config.maxTitleChars);
 }
 
-// Tools we do not own (Mastra's workspace tools, MCP servers) carry no label,
-// so they show their own description argument, title or name.
+// Tools we do not own (Mastra's workspace tools, the GitHub SDK, MCP servers)
+// carry no label, so they get one here from their arguments, title or name.
 function fallbackLabel({
   args,
   title,
-  toolName,
+  toolName: name,
 }: {
   args: unknown;
   title?: string;
   toolName: string;
-}): string | null {
-  const owner = subagentToolNames.find((agent) =>
-    toolName.startsWith(`${agent}_`)
-  );
-  const name = owner ? toolName.slice(owner.length + 1) : toolName;
-  if (name === 'ask_user') {
-    return null;
-  }
+}): string {
   const parsed = fallbackArgs.safeParse(args).data;
   if (parsed?.description) {
     return clean(parsed.description);
   }
-  // Mastra's workspace skill tools carry no display transform of their own.
   if (name === 'skill' && parsed?.name) {
     return clean(`using the ${parsed.name} skill`);
   }
@@ -101,18 +93,15 @@ function fallbackLabel({
     );
   }
   const target = parsed?.path ? posix.basename(parsed.path) : '';
-  // Mastra's workspace and process tools and the GitHub SDK tools carry no
-  // display transform, so they would otherwise show their raw tool name.
   const verbs: Record<string, string> = {
     read_file: 'reading',
     write_file: 'writing',
     edit_file: 'editing',
     delete_file: 'deleting',
     file_stat: 'checking',
-    view_image: 'looking at',
     list_files: 'listing files in',
   };
-  const verb = verbs[name.replace(/^mastra_workspace_/, '')];
+  const verb = verbs[name];
   if (verb) {
     return clean(
       `${verb} ${target && target !== '.' ? target : 'the workspace'}`
@@ -134,9 +123,7 @@ function fallbackLabel({
       parsed?.owner && parsed.repo ? ` in ${parsed.owner}/${parsed.repo}` : '';
     return clean(`GitHub: ${name.slice(7).replace(/_/g, ' ')}${repo}`);
   }
-  const readable = (title ?? name.replace(/^mastra_workspace_/, ''))
-    .replace(/[_-]+/g, ' ')
-    .trim();
+  const readable = (title ?? name).replace(/[_-]+/g, ' ').trim();
   return clean(`${readable}${target && target !== '.' ? ` ${target}` : ''}`);
 }
 
@@ -163,17 +150,21 @@ export async function toolLabel({
   toolName: string;
 }): Promise<string | null> {
   const input = transformSchema.safeParse(tool).data?.transform?.display?.input;
-  const label = input
-    ? displaySummary(
-        await input({
-          target: 'display',
-          phase: 'input-available',
-          toolName,
-          toolCallId: '',
-          input: args,
-        })
-      )
-    : undefined;
+  let label: string | null | undefined;
+  try {
+    // The arguments are not validated yet, so a display function can throw.
+    label = displaySummary(
+      await input?.({
+        target: 'display',
+        phase: 'input-available',
+        toolName,
+        toolCallId: '',
+        input: args,
+      })
+    );
+  } catch (error) {
+    logger.debug('[activity] could not label a tool call', { error, toolName });
+  }
   return label === undefined ? fallbackLabel({ args, title, toolName }) : label;
 }
 

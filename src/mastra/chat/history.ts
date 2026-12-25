@@ -37,24 +37,22 @@ export async function withHistory({
       break;
     }
     scanned++;
-    if (isComment(previous)) {
-      comments++;
+    if (inBatch.has(previous.id) || previous.author.isMe) {
       continue;
     }
-    if (!(inBatch.has(previous.id) || previous.author.isMe)) {
+    if (isComment(previous)) {
+      comments++;
+    } else {
       const mention = thread.mentionUser(previous.author.userId);
       const author = previous.author.fullName || previous.author.userName;
       const bot = previous.author.isBot === true ? ' (bot)' : '';
-      const text = previous.formatted
-        ? stringifyMarkdown(previous.formatted).trim()
-        : previous.text;
+      const text = stringifyMarkdown(previous.formatted).trim();
       const files =
         previous.attachments.length > 0
           ? ` [${previous.attachments.length} attachment${previous.attachments.length === 1 ? '' : 's'}: ${previous.attachments
               .map((file) => {
-                const url = file.url ?? file.fetchMetadata?.url;
-                const id = url?.match(/\bF[A-Z0-9]{6,}\b/)?.[0];
-                return [file.name ?? file.type, id ?? url]
+                const id = file.url?.match(/\bF[A-Z0-9]{6,}\b/)?.[0];
+                return [file.name ?? file.type, id ?? file.url]
                   .filter(Boolean)
                   .join(' ');
               })
@@ -88,7 +86,7 @@ export async function withHistory({
       : []),
     ...(comments > 0
       ? [
-          `[${comments} ${comments === 1 ? 'message' : 'messages'} starting with ## were left out. They are side comments nobody addressed to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
+          `[${comments} side ${comments === 1 ? 'comment' : 'comments'} left out. Nobody addressed them to you, so act on them only if asked. Read them with read_conversation_history and includeComments if you need them.]`,
         ]
       : []),
     ...(barePing

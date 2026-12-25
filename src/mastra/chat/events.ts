@@ -1,6 +1,4 @@
-import { logger } from '../lib/logger';
 import { registerAppHome } from './app-home';
-import { content, slack } from './client';
 import { onAgentSessionStopped } from './commands/stop';
 import {
   feedbackIds,
@@ -14,14 +12,6 @@ import { acceptOptIn, optInIds } from './onboarding';
 
 export function registerEvents(): void {
   const bot = chat();
-
-  bot.onAssistantContextChanged((event) =>
-    slack
-      .setSuggestedPrompts(event.channelId, event.threadTs, content.starters)
-      .catch((error: unknown) =>
-        logger.error('[events] setSuggestedPrompts failed', { error })
-      )
-  );
 
   bot.onAgentSessionStopped(onAgentSessionStopped);
 
