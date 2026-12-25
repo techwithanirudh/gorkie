@@ -794,10 +794,10 @@ that touch what changed, and watch Langfuse for errors for an hour.
 
 **What to know.** `bun.lock` records the exact installed versions, so
 `bun install --frozen-lockfile` reproduces them. `@mastra/core` 1.86.0 carries a local patch,
-`patches/@mastra+core@1.86.0.patch` (about 355 lines, ESM bundle only), listed
-in `patchedDependencies`. The patch never applies to a new version, because it
-edits bundle files whose names carry a content hash. It has to be re-ported by
-hand.
+`patches/@mastra+core@1.86.0.patch`, listed in `patchedDependencies`. Bun loads
+only the ESM bundles, so `.cjs` files need no patch. The patch never applies to
+a new version, because it edits bundle files whose names carry a content hash.
+It has to be re-ported by hand.
 
 `scripts/check-deps.ts` (`bun run check-deps`) is the guard. It runs on
 `postinstall`, after `postbuild` against `.mastra/output`, and in CI (the
@@ -818,36 +818,39 @@ confirms the script reports it.
 
 ### The patch, hunk by hunk
 
-All but the last hunk are in `dist/run-registry-<hash>.js` (now
-`run-registry-Bx06ZIN_.js`). Find each place by the function name, not the
-line number.
+The hunks are in `dist/run-registry-<hash>.js` (now
+`run-registry-Bx06ZIN_.js`) unless the row names another file. Find each place
+by the function name, not the line number.
 
 | # | Function to find | Change | Why |
 |---|---|---|---|
-| 1 | `async function runStreamingDriver(` (from `src/channels`) | Make `groupTasks` and `rendersToolsInPlan` `let`. Add activity state: `transientActivity`, `activityTitle`, `activityStartedAt`, `sentActivityTitle`, `pendingActivity` and `activityTasks` maps, `activityReplied`, `activityOutcome` | The activity card (item 4) |
+| 1 | `async function runStreamingDriver(` (from `src/channels`) | Add activity state: `transientActivity`, `activityTitle`, `activityStartedAt`, `sentActivityTitle`, `pendingActivity` and `activityTasks` maps, `activityReplied`, `activityOutcome` | The activity card (item 4) |
 | 2 | `openSession` inside `runStreamingDriver` | Track `finalText` from string pieces. In `done`, when `transientActivity && toolDisplayFn?.activity`, call `toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter })` and return instead of `chatThread.post(postable)`. The fallback uses `finalText`. In `finally`, clear the typing status | Hands the piece stream to `showActivity` |
 | 3 | `closeSession` inside `runStreamingDriver` | Take `{ completed, outcome }`; call `completeActivity` and `flushActivity`; push `{ type: "activity_end", outcome }`; reset activity state | Outcome titles |
 | 4 | After `pushToSession` | Add `flushActivity` (push pending task updates, then a `plan_update` when the title changed) and `completeActivity` (mark open tasks complete once the answer started) | Same |
-| 5 | Top of `for await (const chunk of stream)` in `runStreamingDriver` | Read `chunk.metadata?.gorkieActivity`; switch to grouped plan mode; set `typingGate.transientActivity`; record title, start time, tasks; flush | Reads what `processors/progress.ts` writes |
-| 6 | Observational Memory branch (`asOmChunk`) | Skip OM chunks when `toolDisplayFn` is set | Otherwise the plan is titled "Updating memory" |
-| 7 | `step-finish` branch | Do not close the session when `chunk.payload?.stepResult?.isContinued === true` | A retry or model escalation finalized the message early. Upstream bug |
-| 8 | `finish`, `error`, `abort`, `tripwire` branches and the end of the loop | `completeActivity()` on finish; `closeSession({ outcome: "Failed" })`, `"Stopped"`, `"Failed"`; `closeSession({ completed: true })` at the end | Outcome titles |
-| 9 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
-| 10 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread` | Approval requester on rebuilt contexts |
-| 11 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
-| 12 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
-| 13 | `AgentChannels` `withTypingStatus` | Run and clear the typing status also while `typingGate.transientActivity` | Status line during the activity card |
-| 14 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
-| 15 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
-| 16 | `dist/stream-<hash>.js` (the file that defines `ToolStream`), `ToolStream` constructor | Hold the instance through a `WeakRef` instead of the `const self = this` closure | Bun never collects a `WritableStream` whose sink references itself; one leaked per step. Needed while production runs on Bun |
+| 5 | Top of `for await (const chunk of stream)` in `runStreamingDriver` | Read `chunk.metadata?.gorkieActivity`; set `toolDisplay = "grouped"`, which keeps the session open between steps; set `typingGate.transientActivity`; record title, start time, tasks; flush | Reads what `processors/progress.ts` writes |
+| 6 | `step-finish` branch | Do not close the session when `chunk.payload?.stepResult?.isContinued === true` | A retry or model escalation finalized the message early. Upstream bug |
+| 7 | `finish`, `error`, `abort`, `tripwire` branches and the end of the loop | `completeActivity()` on finish; `closeSession({ outcome: "Failed" })`, `"Stopped"`, `"Failed"`; `closeSession({ completed: true })` at the end | Outcome titles |
+| 8 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
+| 9 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread` | Approval requester on rebuilt contexts |
+| 10 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
+| 11 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
+| 12 | `AgentChannels` `withTypingStatus` | Run and clear the typing status also while `typingGate.transientActivity` | Status line during the activity card |
+| 13 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
+| 14 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
+| 15 | `dist/stream-<hash>.js` (the file that defines `ToolStream`), `ToolStream` constructor | Hold the instance through a `WeakRef` instead of the `const self = this` closure | Bun never collects a `WritableStream` whose sink references itself; one leaked per step. Needed while production runs on Bun |
+| 16 | `MastraStateAdapter` | Add `sweepExpired` (at most once a minute, delete expired entries from `cache` and `lists`) and call it in `set`, `setIfNotExists` and `appendToList` | Expired entries were removed only when read again, so they piled up |
+| 17 | `createLLMExecutionStep`, before `steps.push(new DefaultStepResult(` | Drop `response.messages` and `request.body` from the previous step | Every step kept the whole prompt until the turn ended |
+| 18 | `dist/stream-<hash>.js` (the file that defines `MastraModelOutput`), before `self.#bufferedSteps.push(stepResult)` | Drop `request.body` from the previous step | Same |
 
-Hunks 1 to 9, 13 and 14 are the activity card. Without them the bot runs
+Hunks 1 to 8, 12 and 13 are the activity card. Without them the bot runs
 but `showActivity` is never called, so there is no plan, answer stream or
-footer through gorkie's renderer. Hunks 10 to 12 duplicate a check gorkie now
+footer through gorkie's renderer. Hunks 9 to 11 duplicate a check gorkie now
 makes itself: `refusedApproval` in `chat/handlers.ts` `onAction` refuses any
 approval click from someone other than the recorded requester, or with no
-recorded requester, before Mastra's handler runs. Hunk 15 is a reliability
-fix. Hunk 16 is a memory fix.
+recorded requester, before Mastra's handler runs. Hunk 14 is a reliability
+fix. Hunks 15 to 18 are memory fixes. Losing one shows up only as a process
+that grows until it is killed.
 
 ### Re-porting by hand
 
@@ -858,8 +861,9 @@ fix. Hunk 16 is a memory fix.
    expected until step 8.
 3. `bun patch @mastra/core` to prepare it for editing.
 4. In `node_modules/@mastra/core/dist/`, find the new bundle names:
-   `grep -l "async function runStreamingDriver" *.js` and
-   `grep -l "var ToolStream = class" *.js`. Ignore `.cjs` files.
+   `grep -l "async function runStreamingDriver" *.js`,
+   `grep -l "var ToolStream = class" *.js` and
+   `grep -l "var MastraModelOutput = class" *.js`. Ignore `.cjs` files.
 5. Make each change in the table, searching by function name.
 6. `bun patch --commit node_modules/@mastra/core`. This writes
    `patches/@mastra+core@<version>.patch` and restores `patchedDependencies`.

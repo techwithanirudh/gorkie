@@ -55,10 +55,8 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  */
  async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, toolDisplayFn, streamingOptions, channelToolNames, logger, onApprovalPosted, getPendingApproval, takePendingApproval, typingGate, formatError, textFormat }) {
  	const platform = adapter.name;
--	const groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
--	const rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
-+	let groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
-+	let rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
+ 	const groupTasks = toolDisplay === "timeline" ? "timeline" : toolDisplay === "grouped" ? "plan" : void 0;
+ 	const rendersToolsInPlan = toolDisplay === "timeline" || toolDisplay === "grouped";
 +	let transientActivity = false;
 +	let activityTitle;
 +	let activityStartedAt;
@@ -150,16 +148,14 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  	const pushToolDisplayResult = (result) => {
  		if (result.openIfEmpty === false && !sessionRef.current) return;
  		pushToSession(result.chunk);
-@@ -47929,6 +47968,25 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -47929,6 +47968,23 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		});
  	};
  	for await (const chunk of stream) {
 +		const activity = chunk.metadata?.gorkieActivity;
 +		if (activity) {
 +			transientActivity = true;
-+			groupTasks = "plan";
 +			toolDisplay = "grouped";
-+			rendersToolsInPlan = true;
 +			typingGate.transientActivity = true;
 +			activityTitle = activity.status;
 +			activityStartedAt = activity.startedAt;
@@ -176,17 +172,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  		if (aggregatedRecallRef.current) {
  			const probe = asOmChunk(chunk);
  			if (!(probe?.type === "data-om-activation" && probe.data.operationType === "observation")) aggregatedRecallRef.current = null;
-@@ -47941,7 +47999,8 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
- 			}
- 			const om = asOmChunk(chunk);
- 			if (om) {
--				if (!rendersToolsInPlan) continue;
-+				// Memory work would title the plan "Updating memory"; detailed shows tools only.
-+				if (!rendersToolsInPlan || toolDisplayFn) continue;
- 				if (om.data.cycleId) {
- 					if (!planTitleRef.current) {
- 						pushToSession({
-@@ -47993,7 +48052,10 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -47993,7 +48049,10 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "step-finish") {
@@ -198,7 +184,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			continue;
  		}
  		if (chunk.type === "file") {
-@@ -48006,11 +48068,12 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -48006,11 +48065,12 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "finish") {
@@ -212,7 +198,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			await postStreamError({
  				chunk,
  				chatThread,
-@@ -48022,7 +48085,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -48022,7 +48082,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  		if (chunk.type === "abort") {
@@ -221,7 +207,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			tracker.reset();
  			continue;
  		}
-@@ -48253,7 +48316,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -48253,7 +48313,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  		}
  		if (chunk.type === "tripwire") {
  			if (chunk.payload.retry) continue;
@@ -230,7 +216,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			await postTripwire({
  				chunk,
  				chatThread,
-@@ -48262,7 +48325,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
+@@ -48262,7 +48322,7 @@ async function runStreamingDriver({ stream, chatThread, adapter, toolDisplay, to
  			continue;
  		}
  	}
@@ -239,7 +225,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  }
  // src/channels/output-processor.ts
  /** Chunks that carry reply text, kept out of the channel by `textDisplay: 'hidden'`. */
-@@ -48382,8 +48445,13 @@ var ChatChannelOutputProcessor = class {
+@@ -48382,8 +48442,13 @@ var ChatChannelOutputProcessor = class {
  			session = this.#openSession(render, requestContext);
  			state.session = session;
  		}
@@ -254,7 +240,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			session.queue.close();
  			try {
  				await session.driverPromise;
-@@ -48413,7 +48481,7 @@ var ChatChannelOutputProcessor = class {
+@@ -48413,7 +48478,7 @@ var ChatChannelOutputProcessor = class {
  		}
  		const threadId = parseMemoryRequestContext(requestContext)?.thread?.id;
  		if (this.#agentChannels && threadId) {
@@ -263,7 +249,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			state.render = rebuilt ?? null;
  			return rebuilt ?? void 0;
  		}
-@@ -48826,6 +48894,7 @@ var MastraStateAdapter = class {
+@@ -48826,6 +48891,7 @@ var MastraStateAdapter = class {
  	locks = /* @__PURE__ */ new Map();
  	lists = /* @__PURE__ */ new Map();
  	queues = /* @__PURE__ */ new Map();
@@ -271,7 +257,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  	constructor(memoryStore, getOwnerId) {
  		this.memoryStore = memoryStore;
  		this.getOwnerId = getOwnerId;
-@@ -48884,12 +48953,14 @@ var MastraStateAdapter = class {
+@@ -48884,12 +48950,14 @@ var MastraStateAdapter = class {
  		return cached.value;
  	}
  	async set(key, value, ttlMs) {
@@ -286,7 +272,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  		const existing = this.cache.get(key);
  		if (existing) {
  			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
-@@ -48905,6 +48976,7 @@ var MastraStateAdapter = class {
+@@ -48905,6 +48973,7 @@ var MastraStateAdapter = class {
  		this.cache.delete(key);
  	}
  	async appendToList(key, value, options) {
@@ -294,7 +280,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  		let entry = this.lists.get(key);
  		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
  		const values = entry?.values ?? [];
-@@ -48971,6 +49043,13 @@ var MastraStateAdapter = class {
+@@ -48971,6 +49040,13 @@ var MastraStateAdapter = class {
  	async queueDepth(threadId) {
  		return this.queues.get(threadId)?.length ?? 0;
  	}
@@ -308,7 +294,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  	cleanExpiredLocks() {
  		const now = Date.now();
  		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
-@@ -49874,7 +49953,7 @@ var AgentChannels = class {
+@@ -49874,7 +49950,7 @@ var AgentChannels = class {
  							return;
  						}
  						const actorId = event.user?.userId;
@@ -317,7 +303,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
  								...actionEventContext,
  								requesterId
-@@ -50970,8 +51049,8 @@ var AgentChannels = class {
+@@ -50970,8 +51046,8 @@ var AgentChannels = class {
  	* `Thread` handle, which the Chat SDK materializes from the stored external id
  	* via `chat.thread(externalThreadId)`.
  	*/
@@ -328,7 +314,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  	}
  	/**
  	* The channel context and render context for a run on a channel-backed
-@@ -50996,7 +51075,7 @@ var AgentChannels = class {
+@@ -50996,7 +51072,7 @@ var AgentChannels = class {
  			render
  		};
  	}
@@ -337,7 +323,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  		const storage = this.getMastra()?.getStorage();
  		if (!storage) return null;
  		const memoryStore = await storage.getStore("memory");
-@@ -51015,7 +51094,7 @@ var AgentChannels = class {
+@@ -51015,7 +51091,7 @@ var AgentChannels = class {
  		const storedIsDM = thread.metadata?.[IS_DM_KEY];
  		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
  		if (!sender && isDM === chatThread.isDM) return {
@@ -346,7 +332,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51045,7 +51124,7 @@ var AgentChannels = class {
+@@ -51045,7 +51121,7 @@ var AgentChannels = class {
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -355,7 +341,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  			sender
  		};
  	}
-@@ -51111,7 +51190,7 @@ var AgentChannels = class {
+@@ -51111,7 +51187,7 @@ var AgentChannels = class {
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -364,7 +350,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -51144,7 +51223,7 @@ var AgentChannels = class {
+@@ -51144,7 +51220,7 @@ var AgentChannels = class {
  				yield chunk;
  			}
  		} finally {
@@ -373,7 +359,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  				this.log("debug", "Typing clear failed (best-effort)", {
  					platform,
  					threadId: chatThread.id,
-@@ -83387,7 +83466,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
+@@ -83387,7 +83463,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
  					});
  					await options.onError?.({ error });
  				},
@@ -388,7 +374,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -100436,6 +100521,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100436,6 +100518,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -405,7 +391,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100492,7 +100587,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100492,7 +100584,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -418,7 +404,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100521,7 +100620,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100521,7 +100617,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,
@@ -427,7 +413,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..1ae3489ad2e4226506bbafb74f737f79
  					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
  				};
  			}
-@@ -100663,6 +100762,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100663,6 +100759,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				metadata: processOutputStepTripwire.options?.metadata,
  				processorId: processOutputStepTripwire.processorId
  			} : void 0;

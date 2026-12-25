@@ -18,13 +18,11 @@ const patchMarkers = [
   'get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()',
   'typingGate.transientActivity',
   'advanceFallbackModel',
-  'rendersToolsInPlan || toolDisplayFn',
   'stepIsContinued',
   "gorkie's activity display throttles and dedupes its own edits",
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
   '"__mastra_chat_channel_render"',
-  'title: `Requesting approval: ',
 ];
 
 const sources = new Map<string, string>();
