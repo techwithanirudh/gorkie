@@ -1,7 +1,8 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { env } from '@/env';
-import { emoji } from '../config';
+import { emoji, image } from '../config';
+import { readSandboxImage } from '../lib/media';
 import { emojiNameSchema, input, output } from '../types/tools/index';
 import { requireSandbox } from '../workspace';
 
@@ -43,14 +44,16 @@ export const uploadEmojiTool = createTool({
     let response: Response;
     if (path) {
       const sandbox = await requireSandbox(context.requestContext);
-      const bytes = await sandbox.retryOnDead(() =>
-        sandbox.e2b.files.read(path, { format: 'bytes' })
-      );
+      const { data } = await readSandboxImage({
+        maxBytes: image.maxViewBytes,
+        path,
+        sandbox,
+      });
       const form = new FormData();
       form.set('name', name);
       form.set(
         'file',
-        new Blob([new Uint8Array(bytes)]),
+        new Blob([new Uint8Array(data)]),
         path.split('/').pop() ?? name
       );
       response = await fetch(`${emoji.proxyUrl}/upload`, {
