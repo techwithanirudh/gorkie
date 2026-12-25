@@ -21,10 +21,7 @@ class PermanentFetchError extends Error {}
 const retryable = (status: number) => status >= 500 || status === 429;
 
 /** fetch with a timeout, `ok` checked, and retries on network errors, 5xx and 429. */
-export async function fetchWithRetry(
-  url: string,
-  init: RequestInit = {}
-): Promise<Response> {
+export async function fetchWithRetry(url: string): Promise<Response> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     if (attempt > 0) {
@@ -33,7 +30,6 @@ export async function fetchWithRetry(
     }
     try {
       const response = await fetch(url, {
-        ...init,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (response.ok) {
@@ -91,10 +87,9 @@ interface SourceState<T> {
   suspect: number;
 }
 
-export interface SourceHealth {
+interface SourceHealth {
   ageMinutes: number | null;
   error?: string;
-  failures: number;
   items: number;
   source: string;
 }
@@ -103,21 +98,15 @@ const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 export function createSync<T>({
-  cachePath,
   intervalMs,
   name,
   sources,
 }: {
-  /** Where the last good data is kept across restarts; null keeps it in memory only. */
-  cachePath?: string | null;
   intervalMs: number;
   name: string;
   sources: Record<string, () => Promise<T[]>>;
 }) {
-  const path =
-    cachePath === undefined
-      ? join(homedir(), '.cache', 'gorkie', `${name}.json`)
-      : cachePath;
+  const path = join(homedir(), '.cache', 'gorkie', `${name}.json`);
   const states = new Map<string, SourceState<T>>();
   let lastSync = 0;
   let syncing: Promise<void> | undefined;
@@ -172,9 +161,6 @@ export function createSync<T>({
   }
 
   async function persist() {
-    if (!path) {
-      return;
-    }
     try {
       await mkdir(dirname(path), { recursive: true });
       const temp = `${path}.tmp`;
@@ -192,9 +178,6 @@ export function createSync<T>({
   }
 
   async function restore() {
-    if (!path) {
-      return;
-    }
     try {
       const saved = z
         .object({
@@ -248,7 +231,6 @@ export function createSync<T>({
     });
   }
 
-  /** Starts a sync unless one is running, and returns it. */
   function sync() {
     syncing ??= syncAll().finally(() => {
       syncing = undefined;
@@ -289,19 +271,11 @@ export function createSync<T>({
           ? Math.round((Date.now() - state.fetchedAt) / 60_000)
           : null,
         ...(state?.error ? { error: state.error } : {}),
-        failures: state?.failures ?? 0,
         items: state?.items.length ?? 0,
         source,
       };
     });
   }
 
-  function stop() {
-    if (timer) {
-      clearInterval(timer);
-      timer = undefined;
-    }
-  }
-
-  return { health, items, ready, stop, sync };
+  return { health, items, ready };
 }
