@@ -75,7 +75,6 @@ export const taskChunkSchema = z.looseObject({
           output: z
             .looseObject({
               type: z.string(),
-              metadata: z.record(z.string(), z.unknown()).optional(),
               payload: z
                 .looseObject({
                   args: z.unknown(),

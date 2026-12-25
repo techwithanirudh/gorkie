@@ -48,7 +48,7 @@ export async function prepareScheduledFire({
     return null;
   }
   if (
-    !(await isUserAllowed(creator)) ||
+    !isUserAllowed(creator) ||
     (await limitRefusal({ kind: 'tokens', userId: creator }))
   ) {
     logger.info('[schedules] skipped a fire for opt-in or usage', {

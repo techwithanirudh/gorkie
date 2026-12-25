@@ -12,7 +12,8 @@ export const banDurationSchema = z.union([
     .toLowerCase()
     .regex(/^\d+(\.\d+)?[smhdw]$/)
     .transform((text) => Math.round(ms(text as StringValue)))
-    .pipe(z.number().int().positive()),
+    // Beyond this the end date stops being one Postgres can store.
+    .pipe(z.number().int().positive().max(ms('1000y'))),
 ]);
 
 export type ModerationEvent = typeof moderationEvents.$inferSelect;

@@ -242,7 +242,7 @@ async function admitTurn({
   ) {
     return;
   }
-  if (!(await isUserAllowed(message.author.userId))) {
+  if (!isUserAllowed(message.author.userId)) {
     if (!tellUser) {
       return;
     }
@@ -360,7 +360,7 @@ async function sendFollowUp(event: ActionEvent): Promise<void> {
   if (!(event.value && event.thread)) {
     return;
   }
-  if (!(await isUserAllowed(event.user.userId))) {
+  if (!isUserAllowed(event.user.userId)) {
     await offerOptIn({ thread: event.thread, user: event.user });
     return;
   }

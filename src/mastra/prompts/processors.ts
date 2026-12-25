@@ -32,4 +32,4 @@ export const yswsCheckedPrompt =
   '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, use the newest value where it found a conflict, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
 
 export const yswsVerifiedPrompt =
-  '<ysws_verify>\nThe YSWS answer was checked and sent. This note no longer applies.\n</ysws_verify>';
+  '<ysws_verify>\nAny earlier YSWS note was for a previous run and no longer applies.\n</ysws_verify>';

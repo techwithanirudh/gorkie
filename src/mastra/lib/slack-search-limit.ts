@@ -3,9 +3,11 @@ import { slackSearch as config } from '../config';
 import { rateLimitSchema } from '../types/tools/index';
 import { logger } from './logger';
 
+// Runs a group of search calls with nothing else searching in between. A search
+// that is still queued when Slack blocks the token fails at once, unsent.
+export const queueSearch = pLimit(1);
 // Every turn searches with the same user token, so they share one Slack budget.
 // Going over it blocks search for everyone, for 5 minutes at a time.
-const queue = pLimit(1);
 const recent: number[] = [];
 let blockedUntil = 0;
 
@@ -22,17 +24,11 @@ function assertNotBlocked(): void {
 
 export function assertSearchReady(): void {
   assertNotBlocked();
-  if (queue.pendingCount >= config.maxQueued) {
+  if (queueSearch.pendingCount >= config.maxQueued) {
     throw new SearchPausedError(
       'Too many Slack searches are already waiting, so this one did not run. Answer from what you already have, and say once which points you could not cross-check in Slack.'
     );
   }
-}
-
-// Runs a group of search calls with nothing else searching in between. A search
-// that is still queued when Slack blocks the token fails at once, unsent.
-export function queueSearch<T>(work: () => Promise<T>): Promise<T> {
-  return queue(work);
 }
 
 // Every request to assistant.search.context goes through here, inside
@@ -55,7 +51,7 @@ export async function sendSearch<T>(send: () => Promise<T>): Promise<T> {
     if (seconds !== undefined) {
       blockedUntil = Date.now() + seconds * 1000;
       logger.warn('[search] Slack rate limited search', {
-        queued: queue.pendingCount,
+        queued: queueSearch.pendingCount,
         retryAfterSeconds: seconds,
       });
     }

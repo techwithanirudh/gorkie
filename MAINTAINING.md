@@ -188,10 +188,9 @@ stop the bot, delete the row and start it again: a running bot keeps the state
 in memory and writes the row back.
 
 **Chat SDK state.** Channels' `MastraStateAdapter` persists only thread
-subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps the
-opt-in allowlist (`lib/allowed-users.ts`), moderation report dedup keys (24
-hours) and the user profile cache (`chat/names.ts`, key
-`slack:user-profile:v4:<id>`, 24 hours) there, so all three are rebuilt or
+subscriptions. Its cache, locks and dedup keys are in memory. gorkie keeps
+moderation report dedup keys (24 hours) and the user profile cache
+(`chat/names.ts`, key `slack:user-profile:v4:<id>`, 24 hours) there, so both are
 forgotten on restart.
 
 **In-process memory, lost on restart:**
@@ -204,6 +203,7 @@ forgotten on restart.
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
 | `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
 | `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
+| `lib/allowed-users.ts` `allowedUsers` | The opt-in allowlist | Rebuilt from the channel on start |
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
 | `tools/code-mode/slack.ts` `instances` | Built code-mode tools | Rebuilt on next use |
@@ -334,7 +334,8 @@ two places, because Mastra skips output processors on abort:
 
 1. `tokenUsage.processOutputResult` (`processors/token-usage.ts`) for a run
    that ended normally.
-2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`) for an aborted run.
+2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`, `agents/subagent.ts`)
+   for an aborted run.
 
 Observational Memory's observer and reflector calls are not charged to anyone.
 
@@ -811,6 +812,8 @@ It has to be re-ported by hand.
   button ids, the `timeout.totalMs` error text, and where the Slack adapter
   sets `socketClient`;
 - that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
+- that span export leaves out the channel render context, which holds the Slack
+  tokens;
 - that `SlackAdapter.prototype` still has the members `SlackAgentAdapter`
   overrides or calls.
 
@@ -1015,8 +1018,7 @@ still run `/gorkie help`, `limits` and `connections`.
 
 **Failure behaviour.** A failed ban lookup returns `lookup-failed`, which
 every caller treats as banned: messages, actions and schedule fires are
-refused (`[moderation] ban lookup failed`). An opt-in read error also refuses
-(`[allowlist] failed to read opt-in cache`).
+refused (`[moderation] ban lookup failed`).
 
 ```sql
 select action, user_id, actor_id, reason, expires_at, created_at
@@ -1329,7 +1331,8 @@ every turn from the live result, so it is the current state, not history.
 
 1. Read `last_error` for their rows.
 2. Look for `[mcp] server failed url revalidation at connect`: their hostname
-   now resolves to a private address.
+   no longer resolves, or resolves to a private address. It is checked again on
+   every turn, and the server returns once it passes.
 3. If `CREDENTIALS_KEY` changed, or one stored token is corrupt, the whole
    list fails to decrypt, the Home tab shows "None yet", and the log has
    `[mcp] failed to list user servers` and `[app-home] section failed to load`
@@ -1415,7 +1418,8 @@ covers the rows marked yes.
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
-| `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
+| `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
+| `observability/slack-identity.ts` | `RequestContext.serializeForSpan` skips keys starting with `__mastra_`, so the Slack tokens in the render context stay out of spans | No | Yes |
 | `chat/activity.ts` | `toolDisplay.activity`, called only by patched code | Patch | Yes (markers) |
 | `processors/progress.ts` | Chunk `metadata.gorkieActivity` read by patched code | Patch | Yes (markers) |
 | `mcp/index.ts`, `mcp/user-servers/client.ts`, `mcp/user-servers/probe.ts` | `client.__setLogger` | Internal by name | No |

@@ -17,7 +17,7 @@ const SENSITIVE_FIELDS = [
 
 function redactPaths(): string[] {
   const paths: string[] = [];
-  for (const root of ['', '*.', 'error.', 'err.']) {
+  for (const root of ['', '*.']) {
     for (let depth = 0; depth <= 4; depth += 1) {
       const prefix = root + 'cause.'.repeat(depth);
       for (const field of SENSITIVE_FIELDS) {

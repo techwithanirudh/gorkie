@@ -1,18 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { MCPClient } from '@mastra/mcp';
-import { setMCPServerError } from '../../db/queries/mcps';
 import { logger } from '../../lib/logger';
 import type { MCPServerConfig } from '../../types';
 import { findMCPUrlError } from '../security';
 import { approvalFor } from './approval';
 
-export function serverConnection({
-  server,
-  url,
-}: {
-  server: MCPServerConfig;
-  url: URL;
-}) {
+export function serverConnection(server: MCPServerConfig) {
+  const url = new URL(server.url);
   return {
     url,
     allowedHosts: [url.host],
@@ -26,93 +20,73 @@ export function serverConnection({
   };
 }
 
-const clients = new Map<string, { key: string; promise: Promise<MCPClient> }>();
+const clients = new Map<
+  string,
+  { built: ReturnType<typeof buildClient>; key: string }
+>();
 
 async function buildClient({
   userId,
   servers,
-  stale,
 }: {
   userId: string;
   servers: MCPServerConfig[];
-  stale: Promise<MCPClient> | undefined;
-}): Promise<MCPClient> {
-  const staleClient = await stale?.catch(() => undefined);
-  if (staleClient) {
-    await staleClient.disconnect().catch((error: unknown) => {
-      logger.debug('[mcp] failed to disconnect stale client', {
-        error,
-        userId,
-      });
-    });
-  }
+}): Promise<{ blocked: Map<string, string>; client: MCPClient }> {
   // Re-run the SSRF URL check at connect, not just when the server was added:
   // a hostname that resolved to a public address at add time can be re-pointed
   // to an internal one (DNS rebinding), so re-resolve here and drop any that
-  // now fail, surfacing the reason in App Home via lastError.
-  const checked = await Promise.all(
-    servers.map(async (server) => ({
-      server,
-      error: await findMCPUrlError(server.url),
-    }))
-  );
-  const valid = checked.filter((c) => !c.error).map((c) => c.server);
+  // now fail. The caller surfaces the reason in App Home via lastError.
+  const blocked = new Map<string, string>();
   await Promise.all(
-    checked
-      .filter((c) => c.error)
-      .map(({ server, error }) => {
+    servers.map(async ({ name, url }) => {
+      const error = await findMCPUrlError(url);
+      if (error) {
+        blocked.set(name, error);
         logger.warn('[mcp] server failed url revalidation at connect', {
           error,
-          name: server.name,
+          name,
           userId,
         });
-        return setMCPServerError({
-          userId,
-          name: server.name,
-          error: error ?? null,
-        }).catch((writeError: unknown) => {
-          logger.debug('[mcp] failed to record revalidation error', {
-            error: writeError,
-            name: server.name,
-            userId,
-          });
-        });
-      })
+      }
+    })
   );
 
   const client = new MCPClient({
-    id: `user-mcp-${userId}`,
+    // Unique, because MCPClient disconnects an earlier client with the same id.
+    id: `user-mcp-${userId}-${randomUUID()}`,
     // See src/mastra/mcp/index.ts: exit-hook would cut the shutdown drain short.
     registerProcessHooks: false,
     servers: Object.fromEntries(
-      valid.map((server) => [
-        server.name,
-        {
-          ...serverConnection({ server, url: new URL(server.url) }),
-          requireToolApproval: approvalFor(server.permission),
-        },
-      ])
+      servers
+        .filter(({ name }) => !blocked.has(name))
+        .map((server) => [
+          server.name,
+          {
+            ...serverConnection(server),
+            requireToolApproval: approvalFor(server.permission),
+          },
+        ])
     ),
   });
   client.__setLogger(logger);
-  return client;
+  return { blocked, client };
 }
 
-export async function dropClient(userId: string): Promise<void> {
+// The person's other threads may still be waiting on a call through this
+// client, and MCPClient gives up on a call after 60 seconds.
+export function dropClient(userId: string): void {
   const cached = clients.get(userId);
   if (!cached) {
     return;
   }
   clients.delete(userId);
-  try {
-    const client = await cached.promise;
-    await client.disconnect();
-  } catch (error) {
-    logger.debug('[mcp] failed to disconnect client on removal', {
-      error,
-      userId,
-    });
-  }
+  setTimeout(() => {
+    cached.built
+      .then(({ client }) => client.disconnect())
+      .catch((error: unknown) => {
+        logger.debug('[mcp] failed to disconnect client', { error, userId });
+      });
+  }, 60_000).unref();
 }
 
 export function resolveClient({
@@ -121,7 +95,7 @@ export function resolveClient({
 }: {
   userId: string;
   servers: MCPServerConfig[];
-}): Promise<MCPClient> {
+}): ReturnType<typeof buildClient> {
   const key = servers
     .map((server) =>
       [
@@ -136,18 +110,23 @@ export function resolveClient({
     .sort((a, b) => a.localeCompare(b))
     .join('\n');
   const cached = clients.get(userId);
-  if (cached && cached.key === key) {
-    return cached.promise;
+  if (cached?.key === key) {
+    return cached.built;
   }
-  const promise = buildClient({ servers, stale: cached?.promise, userId });
-  const entry = { key, promise };
+  dropClient(userId);
+  const entry = { built: buildClient({ servers, userId }), key };
   clients.set(userId, entry);
-
-  promise.catch(() => {
-    if (clients.get(userId) === entry) {
-      clients.delete(userId);
+  entry.built.then(
+    ({ blocked }) => {
+      // A blocked server may only have had a DNS hiccup, so the next turn
+      // builds again instead of keeping a client that lacks it.
+      if (blocked.size > 0) {
+        entry.key = '';
+      }
+    },
+    () => {
+      entry.key = '';
     }
-  });
-
-  return promise;
+  );
+  return entry.built;
 }

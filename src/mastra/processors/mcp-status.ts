@@ -22,12 +22,13 @@ export const mcpStatus = {
     if (!userId) {
       return;
     }
-    const failed = (
-      await listMCPServers(userId).catch((error: unknown) => {
-        logger.debug('[mcp-status] could not load servers', { error, userId });
-        return [];
-      })
-    )
+    const servers = await listMCPServers(userId).catch((error: unknown) => {
+      logger.debug('[mcp-status] could not load servers', { error, userId });
+    });
+    if (!servers) {
+      return;
+    }
+    const failed = servers
       .filter((server) => server.lastError)
       .map((server) => server.name);
     if (failed.length > 0) {

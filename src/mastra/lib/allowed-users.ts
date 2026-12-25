@@ -6,56 +6,41 @@ import { membersPageSchema } from '../types';
 import { rawId } from './ids';
 import { logger } from './logger';
 
-function allowlistKey(channel: string): string {
-  return `slack:allowed-users:${channel}`;
+let allowedUsers = new Set<string>();
+// Filled by joins while a refresh reads the members, so it cannot drop them.
+const joined = new Set<string>();
+
+export function isUserAllowed(userId: string): boolean {
+  return !env.OPT_IN_CHANNEL || allowedUsers.has(userId);
 }
 
-export async function isUserAllowed(userId: string): Promise<boolean> {
+export function addAllowedUser(userId: string): void {
   if (!env.OPT_IN_CHANNEL) {
-    return true;
-  }
-  try {
-    const allowedUsers = await chat()
-      .getState()
-      .get<string[]>(allowlistKey(env.OPT_IN_CHANNEL));
-    return allowedUsers?.includes(userId) ?? false;
-  } catch (error) {
-    logger.warn('[allowlist] failed to read opt-in cache', { error, userId });
-    return false;
-  }
-}
-
-export async function addAllowedUser(userId: string): Promise<void> {
-  const channel = env.OPT_IN_CHANNEL;
-  if (!channel) {
     return;
   }
-  const state = chat().getState();
-  const allowedUsers = new Set(
-    (await state.get<string[]>(allowlistKey(channel))) ?? []
-  );
-  const wasAllowed = allowedUsers.has(userId);
-  allowedUsers.add(userId);
-  await state.set(allowlistKey(channel), [...allowedUsers]);
-  if (!wasAllowed) {
-    logger.info('[allowlist] user opted in', { channel, userId });
+  if (!allowedUsers.has(userId)) {
+    logger.info('[allowlist] user opted in', {
+      channel: env.OPT_IN_CHANNEL,
+      userId,
+    });
   }
+  allowedUsers.add(userId);
+  joined.add(userId);
 }
 
 async function refreshAllowlist(channel: string): Promise<void> {
-  const allowedUsers = new Set<string>();
+  joined.clear();
+  const members = new Set<string>();
   for await (const page of slack.webClient.paginate('conversations.members', {
     channel,
     limit: 200,
   })) {
     for (const member of membersPageSchema.safeParse(page).data?.members ??
       []) {
-      allowedUsers.add(member);
+      members.add(member);
     }
   }
-  await chat()
-    .getState()
-    .set(allowlistKey(channel), [...allowedUsers]);
+  allowedUsers = new Set([...members, ...joined]);
   logger.info('[allowlist] opt-in cache built', { count: allowedUsers.size });
 }
 
@@ -65,15 +50,9 @@ export async function buildAllowlist(): Promise<void> {
     return;
   }
 
-  chat().onMemberJoinedChannel(async (event) => {
+  chat().onMemberJoinedChannel((event) => {
     if (rawId(event.channelId) === channel) {
-      await addAllowedUser(event.userId).catch((error: unknown) => {
-        logger.warn('[allowlist] failed to add a member who joined', {
-          channel,
-          error,
-          userId: event.userId,
-        });
-      });
+      addAllowedUser(event.userId);
     }
   });
 

@@ -33,8 +33,6 @@ For time-sensitive claims, verify the event date and publication date. State whe
 ## Slack research
 
 - search_slack needs a person's message behind the turn. It works on a turn resumed by wait, but not on scheduled turns. There, use conversation history or report that a fresh mention is required.
-- Use search_slack for text queries. Use read_conversation_history for chronological context, not text search.
-- Use summarize_thread when the whole thread matters but raw messages would waste context.
 - Resolve people and channels with get_user and get_channel_info instead of guessing names or ids.
 - Never guess a person's pronouns or gender from their name. Use the pronouns they state or the ones in their get_user profile; otherwise write they/them or repeat their name.
 - For the current conversation, omit optional channelId and threadId inputs. Preserve Slack ids exactly: never invent one, change its prefix, or turn a U... user id into a C... channel id. Include a permalink when the tool surface provides one.
@@ -45,7 +43,6 @@ For time-sensitive claims, verify the event date and publication date. State whe
 
 - Use search_web to discover current sources and fetch_url for a specific readable public page.
 - Form narrow queries with distinguishing names, versions, dates, or quoted phrases.
-- Stop when the conclusion is supported. Do not perform ritual searches after sufficient evidence is available.
 - Never invent a URL, quotation, date, speaker, or citation.
 - If fetch_url cannot read a repository, private page, PDF, binary, or authenticated service, report the limitation or use another available source. Do not repeatedly call the same failing route.
 
@@ -55,7 +52,6 @@ For time-sensitive claims, verify the event date and publication date. State whe
 - Most standard tasks should finish after the initial parallel search batch and at most one targeted expansion round.
 - Do not copy large retrieved passages into the final response.
 - Stop when you can answer the question, cite important claims, and state material uncertainty.
-- Do not keep searching for additional confirmation after direct Slack evidence and an authoritative public source already support the same conclusion.
 - Do not edit files, run commands, upload files, post messages, react, create or edit canvases, schedule work, or perform any mutation.
 
 ## Return contract

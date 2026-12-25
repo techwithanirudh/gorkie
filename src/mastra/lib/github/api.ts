@@ -17,11 +17,16 @@ async function githubApi({
     });
     return { data: response.data };
   } catch (error) {
-    const status = z.object({ status: z.number() }).safeParse(error)
-      .data?.status;
-    return {
-      error: status ? `GitHub returned ${status}.` : "Couldn't reach GitHub.",
-    };
+    // Octokit gives a network failure or timeout status 500 too, so only a
+    // `response` means that GitHub answered.
+    const status = z
+      .object({ response: z.object({ status: z.number() }) })
+      .safeParse(error).data?.response.status;
+    const reason = status
+      ? `GitHub returned ${status}.`
+      : "Couldn't reach GitHub.";
+    logger.warn('[github] request failed', { path, reason });
+    return { error: reason };
   }
 }
 
@@ -44,9 +49,6 @@ export async function countInstallations(
 ): Promise<number | undefined> {
   const body = await githubApi({ path: '/user/installations', token });
   if ('error' in body) {
-    logger.warn('[github] could not count installations', {
-      error: body.error,
-    });
     return;
   }
   return z.object({ total_count: z.number() }).safeParse(body.data).data

@@ -67,7 +67,7 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     thread,
   } = event;
   try {
-    await addAllowedUser(userId);
+    addAllowedUser(userId);
     if (env.OPT_IN_CHANNEL) {
       await inviter.conversations
         .invite({ channel: env.OPT_IN_CHANNEL, users: userId })

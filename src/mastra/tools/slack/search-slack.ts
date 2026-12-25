@@ -1,6 +1,6 @@
 import type { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
-import { WebClient } from '@slack/web-api';
+import { WebAPIHTTPError, WebAPIRequestError, WebClient } from '@slack/web-api';
 import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
@@ -29,11 +29,18 @@ import {
 // On a 429 the shared client pauses its whole queue for Slack's retry-after, so
 // one search stalls every Slack call in the process for minutes. This client
 // rejects a 429 at once and retries only network errors and 5xx responses.
-const searchClient = new WebClient(undefined, {
+const clientOptions = {
   logger: slackWebLogger,
   rejectRateLimitedCalls: true,
   retryConfig: { retries: 2, factor: 2 },
   timeout: 15_000,
+};
+const searchClient = new WebClient(undefined, clientOptions);
+// Searches never retry inside the client, because sendSearch would not see and
+// pace those requests.
+const pacedClient = new WebClient(undefined, {
+  ...clientOptions,
+  retryConfig: { retries: 0 },
 });
 
 function searchFailure(error: unknown): Error {
@@ -141,7 +148,7 @@ async function runSearch({
   spendSearch(requestContext);
   const search = (contextChannel: string | undefined) =>
     sendSearch(() =>
-      searchClient.apiCall('assistant.search.context', {
+      pacedClient.apiCall('assistant.search.context', {
         context_channel_id: contextChannel,
         // Slack expects comma-separated strings, not JSON-encoded arrays.
         channel_types: 'public_channel',
@@ -181,7 +188,11 @@ async function runSearch({
     let raw: unknown;
     try {
       raw = await attempt().catch(async (error: unknown) => {
-        const wait = rateLimitSchema.safeParse(error).data?.retryAfter;
+        const wait =
+          error instanceof WebAPIHTTPError ||
+          error instanceof WebAPIRequestError
+            ? 1
+            : rateLimitSchema.safeParse(error).data?.retryAfter;
         if (wait === undefined || wait > 60) {
           throw error;
         }

@@ -14,15 +14,18 @@ export const exploreAgent = new Agent({
   instructions: explore.prompt,
   workspace,
   tools: exploreTools,
-  defaultOptions: {
-    ...base.defaultOptions,
-    activeTools: [
-      'read_file',
-      'list_files',
-      'grep',
-      'file_stat',
-      ...Object.keys(exploreTools),
-    ],
-    modelSettings: { ...base.defaultOptions.modelSettings, topP: 0.95 },
+  defaultOptions: (context) => {
+    const options = base.defaultOptions(context);
+    return {
+      ...options,
+      activeTools: [
+        'read_file',
+        'list_files',
+        'grep',
+        'file_stat',
+        ...Object.keys(exploreTools),
+      ],
+      modelSettings: { ...options.modelSettings, topP: 0.95 },
+    };
   },
 });
