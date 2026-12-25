@@ -51,9 +51,10 @@ export const editCanvasTool = createTool({
           if (index === 0) {
             throw error;
           }
-          throw new Error(`Slack refused change ${index + 1}.${applied}`, {
-            cause: error,
-          });
+          throw new Error(
+            `Change ${index + 1} failed: ${error instanceof Error ? error.message : String(error)}.${applied}`,
+            { cause: error }
+          );
         });
     }
     return { canvasId };
