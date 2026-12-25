@@ -42,9 +42,9 @@ One Mastra `Agent` (`orchestrator`) serves Slack through Mastra's built-in
 `channels`, delegating to `research` and `explore` for scoped subagent work.
 Channels owns Socket Mode, streaming, live tool widgets, typing
 status, and `MastraStateAdapter`. Thread-history backfill is gorkie's own:
-`withHistory` in `src/mastra/chat/history.ts` prepends messages the thread has not seen.
-Channels' backfill is off (`threadContext.maxMessages: 0`), because it only
-runs on the first mention and turning it on would send history twice.
+`withHistory` in `src/mastra/chat/history.ts` prepends messages the thread has
+not seen. Channels' backfill is off (`threadContext.maxMessages: 0`), because it
+only runs on the first mention and turning it on would send history twice.
 
 The agent brain runs on the host. Code execution runs in a per-thread **E2B** sandbox (isolated cloud Linux VM). Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
 
