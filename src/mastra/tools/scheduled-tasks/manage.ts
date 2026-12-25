@@ -19,7 +19,7 @@ export const manageScheduledTaskTool = createTool({
     },
   },
   description:
-    'Pause, resume, or permanently delete a recurring schedule in the current Slack conversation. Pausing keeps the schedule so it can be resumed later.',
+    'Pause, resume, or permanently delete a scheduled task, repeating or one-off, in the current Slack conversation. Pausing keeps the task so it can be resumed later.',
   inputSchema: input({
     id: z.string().min(1).describe('Schedule ID.'),
     action: z.enum(['pause', 'resume', 'delete']),
