@@ -181,7 +181,12 @@ export class SlackAgentAdapter extends SlackAdapter {
     tree.children = tree.children.map((node) =>
       isTableNode(node) ? codeBlock(tableToAscii(node)) : node
     );
-    return { ...message, markdown: stringifyMarkdown(tree) };
+    const markdown = stringifyMarkdown(tree);
+    // Aligning pads every row to the widest cell, which can push an answer past
+    // the length Slack accepts. Raw pipes read better than a rejected message.
+    return markdown.length > activity.maxMarkdownChars
+      ? message
+      : { ...message, markdown };
   }
 
   // The base adapter turns any bare @name in a reply into a real <@USER_ID>
