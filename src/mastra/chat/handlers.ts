@@ -65,7 +65,7 @@ async function runTurn({
       name: attachment.name,
       mimeType: attachment.mimeType,
       size: attachment.size,
-      url: attachment.url ?? attachment.fetchMetadata?.url,
+      url: attachment.url,
     })),
     text: message.text,
     // Whether Slack sent a per-person search token. Never log its value.
@@ -116,9 +116,6 @@ async function runTurn({
   }
 }
 
-// Channels awaits the whole run in defaultHandler, and batching holds the thread
-// lock until this handler returns. Waiting would queue !stop behind the very run
-// it should stop.
 async function refusedByLimit({
   author,
   tellUser,
@@ -262,12 +259,20 @@ async function admitTurn({
   if (shouldStart && !(await shouldStart())) {
     return;
   }
+  // Channels awaits the whole run in defaultHandler, and batching holds the thread
+  // lock until this handler returns. Waiting would queue !stop behind the very run
+  // it should stop.
   runTurn({ defaultHandler, message, skipped, thread })
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: thread.id });
       return thread.post(stoppedBeforeAnswering);
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[chat] could not say the turn failed', {
+        error,
+        threadId: thread.id,
+      });
+    });
 }
 
 export async function onMention(

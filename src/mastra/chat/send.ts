@@ -199,6 +199,8 @@ export async function deliver({
   }
   const link = await slack.webClient.chat
     .getPermalink({ channel, message_ts: sent.ts })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[send] could not link the sent message', { error, channel });
+    });
   return link?.permalink;
 }

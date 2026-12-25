@@ -175,6 +175,12 @@ export function answerStream({ thread }: { thread: Thread }) {
     }
     const patch = patchLine.safeParse(trimmed).data;
     if (!patch) {
+      if (trimmed) {
+        logger.warn('[card] dropped a line that is not a patch', {
+          line: trimmed.slice(0, 200),
+          threadId: thread.id,
+        });
+      }
       return;
     }
     const value = element({
