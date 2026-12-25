@@ -5,7 +5,7 @@ import { slack } from '../../chat/client';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { upload } from '../../config';
 import { channelContext } from '../../lib/context';
-import { spendUpload } from '../../lib/slack-budget';
+import { refundUpload, spendUpload } from '../../lib/slack-budget';
 import { targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
@@ -130,22 +130,25 @@ export const uploadFileTool = createTool({
   execute: async ({ files, comment, target }, context) => {
     const sandbox = await requireSandbox(context.requestContext);
 
-    const sized = await Promise.all(
-      files.map(async ({ path, filename }) => {
-        const { size } = await sandbox
-          .retryOnDead(() => sandbox.e2b.files.getInfo(path))
-          .catch((error: unknown) => {
-            throw notPosted({ error, path });
-          });
-        if (size > upload.maxBytes) {
-          throw new Error(
-            `${path} is ${Math.round(size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit, so nothing was posted.`
-          );
-        }
-        const name = filename ?? (posix.basename(path) || 'file');
-        return { name, path, size };
-      })
-    );
+    const sized: { name: string; path: string; size: number }[] = [];
+    for (const { path, filename } of files) {
+      // biome-ignore lint/performance/noAwaitInLoops: when the sandbox has timed out, retryOnDead restarts it for one call and fails the others beside it
+      const { size } = await sandbox
+        .retryOnDead(() => sandbox.e2b.files.getInfo(path))
+        .catch((error: unknown) => {
+          throw notPosted({ error, path });
+        });
+      if (size > upload.maxBytes) {
+        throw new Error(
+          `${path} is ${Math.round(size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit, so nothing was posted.`
+        );
+      }
+      sized.push({
+        name: filename ?? (posix.basename(path) || 'file'),
+        path,
+        size,
+      });
+    }
 
     const ctx = channelContext(context.requestContext);
     const resolved =
@@ -199,12 +202,17 @@ export const uploadFileTool = createTool({
       throw new Error('No files to upload.');
     }
     spendUpload(context.requestContext);
-    await slack.webClient.files.completeUploadExternal({
-      channel_id: channel,
-      files: [first, ...rest],
-      initial_comment: comment && neutralizeBroadcasts(comment),
-      thread_ts: destination.threadTs,
-    });
+    await slack.webClient.files
+      .completeUploadExternal({
+        channel_id: channel,
+        files: [first, ...rest],
+        initial_comment: comment && neutralizeBroadcasts(comment),
+        thread_ts: destination.threadTs,
+      })
+      .catch((error: unknown) => {
+        refundUpload(context.requestContext);
+        throw error;
+      });
     return { files: sent };
   },
 });
