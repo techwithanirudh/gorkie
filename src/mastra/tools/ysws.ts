@@ -89,11 +89,10 @@ async function taiyaki(): Promise<YswsItem[]> {
       description: item.description ?? '',
       hours: item.cost,
       allowedIn: item.regions,
-      blockedIn: [],
     }));
 }
 
-const CROSSROADS_COLUMNS = ['item', 'hours_after'];
+const CROSSROADS_COLUMNS = ['item', 'hours_after', 'excluded_countries'];
 
 // Crossroads keeps its live shop behind a login but publishes a dated price
 // sheet in its repo; the newest file is the current one.
@@ -115,7 +114,7 @@ async function crossroads(): Promise<YswsItem[]> {
   const response = await fetchWithRetry(
     `https://raw.githubusercontent.com/hackclub/crossroads/HEAD/planning/${latest}`
   );
-  const [header = '', ...rows] = (await response.text()).trim().split('\n');
+  const [header = '', ...rows] = (await response.text()).trim().split(/\r?\n/);
   const columns = header.split(',');
   const missing = CROSSROADS_COLUMNS.filter((name) => !columns.includes(name));
   if (missing.length > 0) {
@@ -131,10 +130,9 @@ async function crossroads(): Promise<YswsItem[]> {
       const cell = (name: string) => cells[columns.indexOf(name)] ?? '';
       return {
         name: cell('item'),
-        description: cell('notes'),
+        description: '',
         hours: Number(cell('hours_after')),
         usdPerHour: Number(cell('US $/hour')) || undefined,
-        allowedIn: [],
         blockedIn: cell('excluded_countries').split(' ').filter(Boolean),
       };
     })
@@ -158,8 +156,6 @@ async function tty(): Promise<YswsItem[]> {
       description: prize.description ?? '',
       price: { amount: prize.shells, unit: 'tty shells' },
       hours: roundHours(prize.shells / shellsPerHour),
-      allowedIn: [],
-      blockedIn: [],
     }));
 }
 
@@ -202,8 +198,6 @@ async function embassy(): Promise<YswsItem[]> {
       hours: roundHours(stamps / EMBASSY_STAMPS_PER_HOUR_WITH_ZINE),
       when: `with an accepted zine (${EMBASSY_STAMPS_PER_HOUR_WITH_ZINE} stamps an hour)`,
     },
-    allowedIn: [],
-    blockedIn: [],
   }));
 }
 
@@ -217,8 +211,6 @@ async function torque(): Promise<YswsItem[]> {
     name: item.name,
     description: item.description ?? '',
     price: { amount: item.price, unit: 'torque volts' },
-    allowedIn: [],
-    blockedIn: [],
   }));
 }
 
@@ -240,8 +232,6 @@ async function forge(): Promise<YswsItem[]> {
       amount: item.coin_cost,
       unit: 'forge coins (rest-of-world price)',
     },
-    allowedIn: [],
-    blockedIn: [],
   }));
 }
 
@@ -426,14 +416,13 @@ async function snapshot() {
       items: shopSync.items(program),
     }))
     .filter(({ items }) => items.length > 0);
-  const fetchedAt = Math.min(
-    ...eventSync
-      .health()
-      .map(({ ageMinutes }) => Date.now() - (ageMinutes ?? 0) * 60_000)
-  );
+  const ages = eventSync.health().flatMap(({ ageMinutes }) => ageMinutes ?? []);
   return {
     dataProblems: problems(),
-    fetchedAt,
+    fetchedAt:
+      ages.length > 0
+        ? new Date(Date.now() - Math.max(...ages) * 60_000).toISOString()
+        : undefined,
     instructions: files.instructions,
     notes: files.notes,
     ongoing,
@@ -529,7 +518,7 @@ export const yswsLookupTool = createTool({
   }),
   outputSchema: output({
     instructions: z.string(),
-    fetchedAt: z.string(),
+    fetchedAt: z.string().optional(),
     ongoing: z.array(z.record(z.string(), z.unknown())),
     upcoming: z.array(z.record(z.string(), z.unknown())),
     closed: z.array(z.record(z.string(), z.unknown())),
@@ -572,7 +561,9 @@ export const yswsLookupTool = createTool({
     const alternatives = [
       ...requested,
       ...requested.flatMap((query) =>
-        query.flatMap((word) => (SYNONYMS[word] ?? []).map(words))
+        query
+          .filter((word) => Object.hasOwn(SYNONYMS, word))
+          .flatMap((word) => (SYNONYMS[word] ?? []).map(words))
       ),
     ];
     const code = country?.toUpperCase();
@@ -637,7 +628,7 @@ export const yswsLookupTool = createTool({
     // A program named in `item` ("crossroads") counts as asked about too;
     // the model often puts it there, and then got no facts back.
     const programKeys = new Set(
-      verified.flatMap(({ apiSlug, name }) => [key(name), key(apiSlug ?? '')])
+      verified.flatMap(({ apiSlug, name }) => [key(name), key(apiSlug ?? name)])
     );
     const namedInItem = (item ?? '')
       .split(ITEM_SEPARATOR)
@@ -646,7 +637,7 @@ export const yswsLookupTool = createTool({
     const wanted = [
       ...(asked ?? '').split(',').map(key),
       ...namedInItem,
-    ].filter((name) => name.length > 2);
+    ].filter((name) => name.length > 2 || programKeys.has(name));
     // Programs that pay for an item without stocking it (Tickets' cinema
     // snacks, a grant only described in Slack) show up only in their facts.
     const factText = (entry: YswsVerifiedProgram) =>
@@ -687,6 +678,12 @@ export const yswsLookupTool = createTool({
             description: undefined,
           }
     );
+    const channelsOf = (entry: (typeof all)[number]) => {
+      if ('channels' in entry && entry.channels) {
+        return entry.channels;
+      }
+      return 'channel' in entry && entry.channel ? [`#${entry.channel}`] : [];
+    };
     const openPrograms = all.filter(({ status }) => OPEN_STATUSES.has(status));
     const soon = all.filter(
       ({ status }) => status === 'upcoming' || status === 'not-launched'
@@ -696,7 +693,17 @@ export const yswsLookupTool = createTool({
       .map(({ name, statusNote }) => ({ name, statusNote }));
     const unconfirmed = all
       .filter(({ status }) => status === 'unconfirmed')
-      .map(({ name, statusNote, url }) => ({ name, statusNote, url }));
+      .map((entry) => ({
+        name: entry.name,
+        statusNote: entry.statusNote,
+        url: entry.url,
+        channels: channelsOf(entry),
+      }));
+    const hoursFor = (entry: YswsItem) =>
+      (code &&
+        (entry.regionalHours?.[code.toLowerCase()] ??
+          entry.regionalHours?.worldwide)) ||
+      entry.hours;
     // Dollars per hour only where the shop states both numbers: its own
     // column, or a dollar amount in the item name over its hour price.
     const usdPerHour = (entry: YswsItem) => {
@@ -707,13 +714,15 @@ export const yswsLookupTool = createTool({
       // Phantom names a grant plainly and puts "$50" in its description.
       const [, before, after] =
         /\$(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\$/.exec(
-          /\d\$|\$\d/.test(entry.name) || !GRANT_NAME.test(entry.name)
+          (/\d\$|\$\d/.test(entry.name) || !GRANT_NAME.test(entry.name)
             ? entry.name
             : entry.description
+          ).replaceAll(',', '')
         ) ?? [];
       const dollars = Number(before ?? after);
-      return entry.hours && dollars
-        ? Math.round((dollars / entry.hours) * 100) / 100
+      const hours = hoursFor(entry);
+      return hours && dollars
+        ? Math.round((dollars / hours) * 100) / 100
         : undefined;
     };
     const picked = shops.flatMap(({ program: slug, source, items: list }) =>
@@ -757,33 +766,25 @@ export const yswsLookupTool = createTool({
           program: slug,
           item: entry.name,
           ...(entry.price ? { price: entry.price } : {}),
-          ...(entry.hours === undefined
-            ? {}
-            : {
-                hours:
-                  (code &&
-                    (entry.regionalHours?.[code.toLowerCase()] ??
-                      entry.regionalHours?.worldwide)) ||
-                  entry.hours,
-              }),
+          hours: hoursFor(entry),
           ...(entry.hoursWithBonus
             ? { hoursWithBonus: entry.hoursWithBonus }
             : {}),
           ...(entry.locked ? { locked: entry.locked } : {}),
           ...(rate ? { usdPerHour: rate } : {}),
           ...(entry.verifiedOnly ? { verifiedOnly: true } : {}),
-          ...(entry.blockedIn.length > 0
-            ? { notShippedTo: entry.blockedIn }
-            : {}),
-          ...(entry.allowedIn.length > 0
+          ...(entry.blockedIn?.length ? { notShippedTo: entry.blockedIn } : {}),
+          ...(entry.allowedIn?.length
             ? { onlyShippedTo: entry.allowedIn }
             : {}),
           ...(code
             ? {
                 availableInCountry:
-                  !entry.blockedIn.includes(code) &&
-                  (entry.allowedIn.length === 0 ||
-                    entry.allowedIn.includes(code)),
+                  entry.allowedIn || entry.blockedIn
+                    ? !entry.blockedIn?.includes(code) &&
+                      (!entry.allowedIn?.length ||
+                        entry.allowedIn.includes(code))
+                    : 'unknown',
               }
             : {}),
           source,
@@ -802,15 +803,13 @@ export const yswsLookupTool = createTool({
         .filter(({ shop }) => shop?.includes('login'))
         .map(({ name }) => name)
     );
-    const channelsOf = (entry: (typeof openPrograms)[number]) =>
-      'channels' in entry && entry.channels ? entry.channels : [];
     const loginChannels = hidden
       .filter((entry) => loginShops.has(entry.name))
       .flatMap((entry) => channelsOf(entry).slice(0, 1))
       .map((channel) => `in:${channel}`);
     return {
       instructions,
-      fetchedAt: new Date(fetchedAt).toISOString(),
+      fetchedAt,
       verifiedAt,
       programsMentioningItem: mentioning,
       ongoing: openPrograms,

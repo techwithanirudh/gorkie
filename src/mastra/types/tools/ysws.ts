@@ -113,8 +113,9 @@ export const slackHistoryPageSchema = z.object({
 });
 
 export interface YswsItem {
-  allowedIn: string[];
-  blockedIn: string[];
+  // Both unset when the shop publishes no shipping limits.
+  allowedIn?: string[];
+  blockedIn?: string[];
   description: string;
   // Set when the shop prices in hours; otherwise `price` is in its currency.
   hours?: number;

@@ -184,16 +184,21 @@ export function createSync<T>({
           lastSync: z.number(),
           sources: z.record(
             z.string(),
-            z.object({ fetchedAt: z.number(), items: z.array(z.unknown()) })
+            z.object({
+              error: z.string().optional(),
+              fetchedAt: z.number(),
+              items: z.array(z.unknown()),
+            })
           ),
         })
         .parse(JSON.parse(await readFile(path, 'utf8')));
-      for (const [source, { fetchedAt, items }] of Object.entries(
+      for (const [source, { error, fetchedAt, items }] of Object.entries(
         saved.sources
       )) {
         if (source in sources && !states.has(source)) {
           // The file is only ever written by this sync, from typed data.
           states.set(source, {
+            error,
             failures: 0,
             fetchedAt,
             items: items as T[],
@@ -201,7 +206,10 @@ export function createSync<T>({
           });
         }
       }
-      ({ lastSync } = saved);
+      // A source added since the file was saved needs a sync now.
+      if (Object.keys(sources).every((source) => states.has(source))) {
+        ({ lastSync } = saved);
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         logger.warn('[ysws] could not read the sync cache', {
@@ -217,10 +225,13 @@ export function createSync<T>({
     await Promise.all(
       Object.entries(sources).map(([source, load]) => refresh(source, load))
     );
-    lastSync = Date.now();
+    // With nothing ever loaded, the next lookup tries again.
+    if ([...states.values()].some(({ fetchedAt }) => fetchedAt > 0)) {
+      lastSync = Date.now();
+    }
     await persist();
     logger.info('[ysws] sync done', {
-      ms: lastSync - started,
+      ms: Date.now() - started,
       name,
       sources: Object.fromEntries(
         [...states].map(([source, state]) => [
