@@ -939,7 +939,9 @@ update the manifest in the same commit.
   `metadata.kind = 'wait'`, and deletes this thread's earlier waits that have
   already fired.
 - Both wake the thread with `ifIdle: { behavior: 'wake' }` and the original
-  channel context, and persist a signal if a turn is running.
+  channel context. If a turn is running, a single run from
+  `create_scheduled_task` joins it; a repeating task or a `wait` is only saved
+  to the thread and starts no run.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
   `index.ts`). Without polling, a schedule created while the server runs is
   missed until a restart.

@@ -86,7 +86,8 @@ export const createScheduledTaskTool = createTool({
         threadId,
         resourceId,
         signalType: 'notification',
-        ifActive: { behavior: 'persist' },
+        // A persisted fire starts no run, and a single run has no later fire.
+        ifActive: { behavior: runAt ? 'deliver' : 'persist' },
         ifIdle: {
           behavior: 'wake',
           streamOptions: {
