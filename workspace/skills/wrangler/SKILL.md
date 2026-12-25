@@ -7,9 +7,9 @@ description: Cloudflare Workers CLI for deploying and developing Workers and the
 
 ## No Auth
 
-gorkie has **no Cloudflare account and cannot log in**. Never run `wrangler login` or `wrangler whoami`: they will hang waiting for a browser. For static sites, serve them as a Worker with static assets instead (see [config-and-bindings.md](references/config-and-bindings.md)) and deploy with `wrangler deploy`.
+gorkie has **no Cloudflare account and cannot log in**. Never run `wrangler login` or `wrangler whoami`: they will hang waiting for a browser. For static sites, serve them as a Worker with static assets instead (see [config-and-bindings.md](references/config-and-bindings.md)) and deploy with `wrangler deploy --temporary`.
 
-Instead use **Temporary Accounts for Agents** (`--temporary`), which only works with `wrangler deploy`:
+Instead use **Temporary Accounts for Agents**. Pass `--temporary` to every command that reaches Cloudflare: `deploy`, `delete`, `tail`, `rollback`, `versions`, `secret`, `kv`, `d1`, `hyperdrive` and `queues`. `wrangler help` does not list the flag. Without it they fail asking for `CLOUDFLARE_API_TOKEN`:
 
 ```bash
 # Deploy without any account. Provisions a throwaway account, deploys, and prints
@@ -48,12 +48,12 @@ npx create-cloudflare@latest my-app
 | Task | Command |
 |------|---------|
 | Start local dev server | `wrangler dev` |
-| Deploy to Cloudflare | `wrangler deploy` |
+| Deploy to Cloudflare | `wrangler deploy --temporary` |
 | Deploy dry run | `wrangler deploy --dry-run` |
 | Generate TypeScript types | `wrangler types` |
 | Profile Worker startup time | `wrangler check startup` |
-| View live logs | `wrangler tail` |
-| Delete Worker | `wrangler delete` |
+| View live logs | `wrangler tail --temporary` |
+| Delete Worker | `wrangler delete --temporary` |
 
 ---
 

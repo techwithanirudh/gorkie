@@ -36,6 +36,10 @@
       { "name": "COUNTER", "class_name": "Counter" }
     ]
   },
+  // Every Durable Object class must be declared here, or the first deploy fails
+  "exports": {
+    "Counter": { "type": "durable-object", "storage": "sqlite" }
+  },
 
   // Cron triggers
   "triggers": {
@@ -93,35 +97,37 @@ sites (HTML/CSS/JS, no server framework) as a Worker instead, then deploy with
 
 ```bash
 # Create namespace
-wrangler kv namespace create MY_KV
+wrangler kv namespace create MY_KV --temporary
 
 # List namespaces
-wrangler kv namespace list
+wrangler kv namespace list --temporary
 
 # Delete namespace
-wrangler kv namespace delete --namespace-id <ID>
+wrangler kv namespace delete --namespace-id <ID> --temporary
 ```
 
 ### Manage Keys
 
+Without `--remote` these only touch local dev storage.
+
 ```bash
 # Put value
-wrangler kv key put --namespace-id <ID> "key" "value"
+wrangler kv key put --namespace-id <ID> "key" "value" --remote --temporary
 
 # Put with expiration (seconds)
-wrangler kv key put --namespace-id <ID> "key" "value" --expiration-ttl 3600
+wrangler kv key put --namespace-id <ID> "key" "value" --ttl 3600 --remote --temporary
 
 # Get value
-wrangler kv key get --namespace-id <ID> "key"
+wrangler kv key get --namespace-id <ID> "key" --remote --temporary
 
 # List keys
-wrangler kv key list --namespace-id <ID>
+wrangler kv key list --namespace-id <ID> --remote --temporary
 
 # Delete key
-wrangler kv key delete --namespace-id <ID> "key"
+wrangler kv key delete --namespace-id <ID> "key" --remote --temporary
 
 # Bulk put from JSON
-wrangler kv bulk put --namespace-id <ID> data.json
+wrangler kv bulk put --namespace-id <ID> data.json --remote --temporary
 ```
 
 ---
@@ -132,29 +138,29 @@ wrangler kv bulk put --namespace-id <ID> data.json
 
 ```bash
 # Create database
-wrangler d1 create my-database
+wrangler d1 create my-database --temporary
 
 # Create with location
-wrangler d1 create my-database --location wnam
+wrangler d1 create my-database --location wnam --temporary
 
 # List databases
-wrangler d1 list
+wrangler d1 list --temporary
 
 # Get database info
-wrangler d1 info my-database
+wrangler d1 info my-database --temporary
 
 # Delete database
-wrangler d1 delete my-database
+wrangler d1 delete my-database --temporary
 ```
 
 ### Execute SQL
 
 ```bash
 # Execute SQL command (remote)
-wrangler d1 execute my-database --remote --command "SELECT * FROM users"
+wrangler d1 execute my-database --remote --command "SELECT * FROM users" --temporary
 
 # Execute SQL file (remote)
-wrangler d1 execute my-database --remote --file ./schema.sql
+wrangler d1 execute my-database --remote --file ./schema.sql --temporary
 
 # Execute locally
 wrangler d1 execute my-database --local --command "SELECT * FROM users"
@@ -173,17 +179,17 @@ wrangler d1 migrations list my-database --local
 wrangler d1 migrations apply my-database --local
 
 # Apply migrations to remote
-wrangler d1 migrations apply my-database --remote
+wrangler d1 migrations apply my-database --remote --temporary
 ```
 
 ### Export/Backup
 
 ```bash
 # Export schema and data
-wrangler d1 export my-database --remote --output backup.sql
+wrangler d1 export my-database --remote --output backup.sql --temporary
 
 # Export schema only
-wrangler d1 export my-database --remote --output schema.sql --no-data
+wrangler d1 export my-database --remote --output schema.sql --no-data --temporary
 ```
 
 ### Config Binding
@@ -214,24 +220,24 @@ wrangler hyperdrive create my-hyperdrive \
   --origin-port 5432 \
   --database my-database \
   --origin-user db-user \
-  --origin-password "$DB_PASSWORD"
+  --origin-password "$DB_PASSWORD" --temporary
 
 # Or using a connection string from an environment variable
 wrangler hyperdrive create my-hyperdrive \
-  --connection-string "$HYPERDRIVE_CONNECTION_STRING"
+  --connection-string "$HYPERDRIVE_CONNECTION_STRING" --temporary
 
 # List configs
-wrangler hyperdrive list
+wrangler hyperdrive list --temporary
 
 # Get config details
-wrangler hyperdrive get <HYPERDRIVE_ID>
+wrangler hyperdrive get <HYPERDRIVE_ID> --temporary
 
 # Update config
 wrangler hyperdrive update <HYPERDRIVE_ID> \
-  --origin-password "$DB_PASSWORD"
+  --origin-password "$DB_PASSWORD" --temporary
 
 # Delete config
-wrangler hyperdrive delete <HYPERDRIVE_ID>
+wrangler hyperdrive delete <HYPERDRIVE_ID> --temporary
 ```
 
 The binding is in the full config above. Keep `"compatibility_flags": ["nodejs_compat"]` with it.
@@ -244,19 +250,19 @@ The binding is in the full config above. Keep `"compatibility_flags": ["nodejs_c
 
 ```bash
 # Create queue
-wrangler queues create my-queue
+wrangler queues create my-queue --temporary
 
 # List queues
-wrangler queues list
+wrangler queues list --temporary
 
 # Delete queue
-wrangler queues delete my-queue
+wrangler queues delete my-queue --temporary
 
 # Add consumer to queue
-wrangler queues consumer add my-queue my-worker
+wrangler queues consumer add my-queue my-worker --temporary
 
 # Remove consumer
-wrangler queues consumer remove my-queue my-worker
+wrangler queues consumer remove my-queue my-worker --temporary
 ```
 
 ### Config Binding

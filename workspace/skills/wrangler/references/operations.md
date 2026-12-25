@@ -36,16 +36,16 @@ DATABASE_URL=postgres://localhost:5432/dev
 
 ```bash
 # Deploy to production
-wrangler deploy
+wrangler deploy --temporary
 
 # Deploy specific environment
-wrangler deploy --env staging
+wrangler deploy --env staging --temporary
 
 # Dry run (validate without deploying)
 wrangler deploy --dry-run
 
 # Minify code
-wrangler deploy --minify
+wrangler deploy --minify --temporary
 ```
 
 ### Manage Secrets
@@ -56,35 +56,35 @@ wrangler deploy --minify
 
 ```bash
 # Set secret: interactive prompt (preferred, wrangler will ask for the value securely)
-wrangler secret put API_KEY
+wrangler secret put API_KEY --temporary
 
 # Set secret from a file (useful for PEM keys, CI environments)
-wrangler secret put PRIVATE_KEY < path/to/private-key.pem
+wrangler secret put PRIVATE_KEY --temporary < path/to/private-key.pem
 
 # List secrets
-wrangler secret list
+wrangler secret list --temporary
 
 # Delete secret
-wrangler secret delete API_KEY
+wrangler secret delete API_KEY --temporary
 
 # Bulk secrets from JSON file (do not commit this file to version control)
-wrangler secret bulk secrets.json
+wrangler secret bulk secrets.json --temporary
 ```
 
 ### Versions and Rollback
 
 ```bash
 # List recent versions
-wrangler versions list
+wrangler versions list --temporary
 
 # View specific version
-wrangler versions view <VERSION_ID>
+wrangler versions view <VERSION_ID> --temporary
 
 # Rollback to previous version
-wrangler rollback
+wrangler rollback --temporary
 
 # Rollback to specific version
-wrangler rollback <VERSION_ID>
+wrangler rollback <VERSION_ID> --temporary
 ```
 
 ## Observability
@@ -93,19 +93,19 @@ wrangler rollback <VERSION_ID>
 
 ```bash
 # Stream live logs
-wrangler tail
+wrangler tail --temporary
 
 # Tail specific Worker
-wrangler tail my-worker
+wrangler tail my-worker --temporary
 
 # Filter by status
-wrangler tail --status error
+wrangler tail --status error --temporary
 
 # Filter by search term
-wrangler tail --search "error"
+wrangler tail --search "error" --temporary
 
 # JSON output
-wrangler tail --format json
+wrangler tail --format json --temporary
 ```
 
 ### Config Logging
@@ -124,21 +124,16 @@ wrangler tail --format json
 ### Local Testing with Vitest
 
 ```bash
-npm install -D @cloudflare/vitest-pool-workers vitest
+npm install -D @cloudflare/vitest-plugin vitest
 ```
 
 `vitest.config.ts`:
 ```typescript
-import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
 
-export default defineWorkersConfig({
-  test: {
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: "./wrangler.jsonc" },
-      },
-    },
-  },
+export default defineConfig({
+  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
 });
 ```
 
@@ -159,7 +154,7 @@ curl http://localhost:8787/__scheduled
 | Issue | Solution |
 |-------|----------|
 | `command not found: wrangler` | Install: `npm install -D wrangler` |
-| Auth errors | gorkie has no account; deploy with `wrangler deploy --temporary`, never `wrangler login` |
+| Auth errors | gorkie has no account; rerun the command with `--temporary`, never `wrangler login` |
 | Startup time limit exceeded | Run `wrangler check startup` to profile startup and generate CPU profiles |
 | Type errors after config change | Run `wrangler types` |
 | Local storage not persisting | Check `.wrangler/state` directory |
