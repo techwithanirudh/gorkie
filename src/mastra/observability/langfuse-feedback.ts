@@ -30,7 +30,10 @@ export class LangfuseFeedbackExporter extends BaseExporter {
       dataType: numeric ? 'NUMERIC' : 'CATEGORICAL',
       // Traces carry NODE_ENV; without it scores land in `default`.
       environment: env.NODE_ENV,
-      id: `${feedback.traceId}:${user}:${feedback.feedbackType}`,
+      // A repeated thumbs click replaces the last one. Written reports are kept.
+      id: numeric
+        ? `${feedback.traceId}:${user}:${feedback.feedbackType}`
+        : feedback.feedbackId,
       metadata: feedback.metadata,
       name: feedback.feedbackType,
       observationId: feedback.spanId,
