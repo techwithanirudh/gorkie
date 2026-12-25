@@ -48,7 +48,7 @@ function explainGithubError({
   }
   if (status.status === 404 && !isWriteTool(name)) {
     return new Error(
-      `${status.message}\n\nA 404 on a repository that exists usually means it is not in the repositories this GitHub App installation covers; GitHub says "not found" rather than "forbidden". They can add it at https://github.com/settings/installations.`,
+      `${status.message}\n\nIf you have already read this repository, the path, ref or number is what does not exist, so check it. Otherwise a 404 on a repository that exists usually means it is not in the repositories this GitHub App installation covers; GitHub says "not found" rather than "forbidden". They can add it at https://github.com/settings/installations.`,
       { cause: error }
     );
   }
@@ -108,9 +108,8 @@ async function runGithubTool({
       search &&
       !/\b(?:is|type):(?:issue|pr|pull-request)\b/i.test(search.query)
     ) {
-      return await execute(
-        { ...search, query: `${search.query} is:issue` },
-        options
+      throw new Error(
+        'Add is:issue or is:pr to the query and search again. One search covers one kind.'
       );
     }
     return await execute(args, options);
