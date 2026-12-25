@@ -734,8 +734,9 @@ key was live is unreadable after switching back.
   upgrades `@mastra/pg`.
 - **Shutdown.** On SIGTERM Mastra drains with `drainTimeout` = 120 s in
   production (`config.ts` `shutdown.drainTimeoutMs`, 10 s in dev).
-  `TurnDrainWorker` (`chat/turn-drain.ts`) waits for running turns (it skips
-  ones suspended for approval), aborts the rest 10 s before the deadline, and
+  Mastra's own `shutdown()` aborts running turns at once, so `mastra/index.ts`
+  wraps it to call `drainTurns` (`chat/turn-drain.ts`) first. That waits for
+  running turns (it skips ones suspended for approval), aborts the rest 10 s before the deadline, and
   logs `[shutdown] waiting for turns to finish` and
   `[shutdown] aborting turns still running`. Mastra can spend the drain time
   twice, so the process manager's stop timeout must be more than 240 s, or

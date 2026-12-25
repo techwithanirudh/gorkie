@@ -12,7 +12,7 @@ import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
 import { setChat, setMastra } from './chat/instance';
-import { TurnDrainWorker } from './chat/turn-drain';
+import { drainTurns } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
 import { buildAllowlist } from './lib/allowed-users';
@@ -31,7 +31,6 @@ process.on('uncaughtException', (err: Error) => {
 
 export const mastra = new Mastra({
   agents: { orchestrator, summarizer, research, explore },
-  workers: [new TurnDrainWorker()],
   // Socket Mode needs no inbound traffic, and this API has no auth of its own.
   server: { drainTimeout: shutdown.drainTimeoutMs, host: env.HOST },
   backgroundTasks: {
@@ -97,6 +96,14 @@ export const mastra = new Mastra({
   }),
   logger,
 });
+
+// The generated server entry calls mastra.shutdown() on SIGTERM.
+const shutdownMastra = mastra.shutdown.bind(mastra);
+mastra.shutdown = async ({ drainTimeout = shutdown.drainTimeoutMs } = {}) => {
+  const deadline = Date.now() + drainTimeout;
+  await drainTurns({ drainTimeout, mastra });
+  await shutdownMastra({ drainTimeout: Math.max(0, deadline - Date.now()) });
+};
 
 await runMigrations();
 setMastra(mastra);
