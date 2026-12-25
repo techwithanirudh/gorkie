@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { isComment } from '../../chat/message';
 import { channelContext } from '../../lib/context';
-import { chatChannelId } from '../../lib/ids';
+import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output, slackMessageSchema } from '../../types/tools/index';
 import {
@@ -40,7 +40,7 @@ export const readConversationHistoryTool = createTool({
       .boolean()
       .default(false)
       .describe(
-        'Include messages whose first line starts with ##. People use those for side remarks they are not asking you to act on, so they are left out unless you ask for them. The result says so when any were dropped.'
+        'Include messages whose first line starts with ##, -- or an em dash. People use those for side remarks they are not asking you to act on, so they are left out unless you ask for them. The result says so when any were dropped.'
       ),
   }),
   outputSchema: output({
@@ -52,7 +52,9 @@ export const readConversationHistoryTool = createTool({
   transform: {
     display: {
       input: async ({ input }) => {
-        const channel = await channelLabel(input?.threadId ?? input?.channelId);
+        const channel = await channelLabel(
+          parseSlackId(input?.threadId, { channel: input?.channelId }).channel
+        );
         const page = input?.cursor ? ' (next page)' : '';
         if (input?.threadId) {
           return {
@@ -94,9 +96,14 @@ export const readConversationHistoryTool = createTool({
       ? await slack.fetchMessages(tid, { limit, cursor })
       : await slack.fetchChannelMessages(chId, { limit, cursor });
 
-    const kept = includeComments
-      ? result.messages
-      : result.messages.filter((message) => !isComment(message));
+    const isDM = rawId(chId).startsWith('D');
+    const kept =
+      includeComments || isDM
+        ? result.messages
+        : result.messages.filter(
+            (message) =>
+              message.isMention || message.author.isMe || !isComment(message)
+          );
     const omitted = result.messages.length - kept.length;
 
     return {
@@ -105,7 +112,7 @@ export const readConversationHistoryTool = createTool({
       nextCursor: result.nextCursor,
       note:
         omitted > 0
-          ? `${omitted} ${omitted === 1 ? 'message' : 'messages'} starting with ## were left out of this page. They are side comments nobody addressed to you. Call this again with includeComments: true if you need them.`
+          ? `${omitted} ${omitted === 1 ? 'message' : 'messages'} starting with ##, -- or an em dash were left out of this page. They are side comments nobody addressed to you. Call this again with includeComments: true if you need them.`
           : undefined,
     };
   },

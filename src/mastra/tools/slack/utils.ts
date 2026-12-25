@@ -168,7 +168,11 @@ export function assertCanPostTo({
   }
 }
 
-const joinedChannels = new Set<string>();
+// Expires because nothing tells gorkie when it is removed from a channel.
+const joinedChannels = new LRUCache<string, true>({
+  max: 1000,
+  ttl: 10 * 60_000,
+});
 
 export async function joinChannel(channelId: string): Promise<void> {
   const id = rawId(channelId);
@@ -177,7 +181,7 @@ export async function joinChannel(channelId: string): Promise<void> {
   }
   try {
     await slack.webClient.conversations.join({ channel: id });
-    joinedChannels.add(id);
+    joinedChannels.set(id, true);
   } catch (error) {
     // A failure may be transient, so it is not cached and a later call retries.
     logger.debug('[slack] could not join the channel', { channelId, error });
