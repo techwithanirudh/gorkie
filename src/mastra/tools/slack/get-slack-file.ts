@@ -76,9 +76,11 @@ export const getSlackFileTool = createTool({
     });
     const path = p('downloads', name);
     await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
-    const partPath = `${path}.part`;
-    const nextPath = `${path}.next`;
-    const mergePath = `${path}.merge`;
+    // Keyed by file id, so a partial download never resumes into another file
+    // saved under the same name.
+    const partPath = p('downloads', `${fileId}.part`);
+    const nextPath = p('downloads', `${fileId}.next`);
+    const mergePath = p('downloads', `${fileId}.merge`);
     const formatResult = (size: number) => ({
       path,
       filename: name,
@@ -96,11 +98,15 @@ export const getSlackFileTool = createTool({
     assertSlackFileHost(url);
     const expectedSize = fileInfo.size;
 
-    const existingFinal = await sandbox
-      .retryOnDead(() => sandbox.e2b.files.getInfo(path))
-      .catch(() => undefined);
-    if (expectedSize !== undefined && existingFinal?.size === expectedSize) {
-      return formatResult(expectedSize);
+    // Only the default name holds the file id. A file under a chosen name can be
+    // a different one of the same size.
+    if (!filename && expectedSize !== undefined) {
+      const existing = await sandbox
+        .retryOnDead(() => sandbox.e2b.files.getInfo(path))
+        .catch(() => undefined);
+      if (existing?.size === expectedSize) {
+        return formatResult(expectedSize);
+      }
     }
 
     if (expectedSize === 0) {
@@ -140,10 +146,8 @@ export const getSlackFileTool = createTool({
       url,
     });
     // fetchSlackFile throws on a non-2xx, but a server that ignores the range
-    // answers 200 with the whole file, which must not be appended.
-    if (resumeOffset > 0 && response.status !== 206) {
-      throw new Error(`Failed to download Slack file: ${response.status}`);
-    }
+    // answers 200 with the whole file, which must replace the part, not extend it.
+    const resumed = response.status === 206;
     if (!response.body) {
       throw new Error('Slack file response did not include a body.');
     }
@@ -154,7 +158,7 @@ export const getSlackFileTool = createTool({
     // dead sandbox mid-download surfaces as an error; the next call resumes
     // from the `.part` file instead.
     await sandbox.e2b.files.write(
-      resumeOffset > 0 ? nextPath : partPath,
+      resumed ? nextPath : partPath,
       response.body.pipeThrough(
         new TransformStream<Uint8Array, Uint8Array>({
           transform(chunk, controller) {
@@ -168,7 +172,7 @@ export const getSlackFileTool = createTool({
     );
     context.abortSignal?.throwIfAborted();
 
-    if (resumeOffset > 0) {
+    if (resumed) {
       await sandbox
         .retryOnDead(() =>
           sandbox.e2b.commands.run(
