@@ -690,8 +690,8 @@ Order matters:
 4. Start the bot.
 
 If the bot runs with the new key before the rows are cleared, GitHub shows
-"Unavailable" in App Home, and one undecryptable MCP token makes the whole
-list fail for that person (item 18). The key is read once at import
+"Unavailable" in App Home, and each MCP server with a token shows a warning
+and is not connected (item 18). The key is read once at import
 (`lib/crypto.ts`), so every change needs a restart. The `v1.` prefix carries
 no key id, so two keys cannot be live at once, and a token saved while a wrong
 key was live is unreadable after switching back.
@@ -1349,12 +1349,12 @@ every turn from the live result, so it is the current state, not history.
 2. Look for `[mcp] server failed url revalidation at connect`: their hostname
    no longer resolves, or resolves to a private address. It is checked again on
    every turn, and the server returns once it passes.
-3. If `CREDENTIALS_KEY` changed, or one stored token is corrupt, the whole
-   list fails to decrypt, the Home tab shows "None yet", and the log has
-   `[mcp] failed to list user servers` and `[app-home] section failed to load`
-   with the cause. Fix
-   with `update mcp_servers set token = null where token is not null` and ask
-   people to add their tokens again (item 10).
+3. If `CREDENTIALS_KEY` changed, or a stored token is corrupt, the servers it
+   affects are not connected. The rest keep working. The Home tab shows a
+   warning under each broken one, and the log has `[mcp] could not decrypt a
+   server token` with the cause. The person adds the server again with the same
+   name, or removes it. The warning is worked out on each read and is not in
+   `last_error`.
 
 `mcp/errors.ts` builds the text people see from upstream error strings (see
 the internals table). After a `@mastra/mcp` upgrade, add a server with a

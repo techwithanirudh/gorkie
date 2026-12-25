@@ -27,6 +27,12 @@ export const mcpServerSchema = z.object({
 
 export type MCPServerConfig = z.infer<typeof mcpServerSchema>;
 
+export type StoredMCPServer = MCPServerConfig & {
+  lastError?: string;
+  // The stored token did not decrypt, so the server cannot be connected.
+  tokenUnreadable: boolean;
+};
+
 export const errorBodySchema = z.object({
   error: z
     .union([
