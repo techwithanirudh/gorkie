@@ -13,7 +13,9 @@ The branch a pull request merges into is not always `main`. Ask which one they w
 
 ## 2. Work in the sandbox
 
-`github_checkout`, then edit and commit on a feature branch. Never `main` or `master`: `github_push_branch` refuses both, so a change committed on a default branch has to be moved before it can go anywhere.
+`github_checkout`, then edit and commit on a feature branch. Never the default branch, `main` or `master`: `github_push_branch` refuses them, so a change committed on a default branch has to be moved before it can go anywhere.
+
+`github_checkout` creates a new branch from the default branch. When the base from step 1 is another branch, check that one out first, then run `git checkout -b <feature-branch>` in the sandbox.
 
 ## 3. Run what CI runs, before pushing
 
@@ -27,11 +29,13 @@ Give up on running them locally only when installing genuinely fails: no network
 
 ## 4. Push
 
-Push to the original repository first. There is no way to check access beforehand: `github_get_repository` does not report permissions, so the push attempt is the check. Then `github_create_pull_request` into the base branch from step 1, and report the URL from the result.
+`github_checkout` reports whether you can push: its note says so, and says when the GitHub App is not installed on the repository even though the account could push. Trust that note. Never probe access by pushing a test branch or opening a pull request to see what happens.
 
-A push rejected as forbidden means write access is missing, not that the work is lost. The commit is still in the sandbox.
+`github_push_branch`, then `github_create_pull_request` into the base branch from step 1, and report the URL from the result.
 
-There is no fork tool, because the GitHub App can only reach repositories it is installed on. Say so, and offer to hand over the patch or have the person install the App on that repository.
+A rejected push is not lost work: the commit is still in the sandbox. The push error names the cause (a workflow file the App may not edit, a remote branch with newer commits, no write access), so act on that cause rather than retrying.
+
+There is no fork tool, because the GitHub App can only reach repositories it is installed on. When there is no push access, say so, and offer to hand over the patch or have the person add the repository to the App installation.
 
 **Done when** the pull request exists and you have quoted its URL from a tool result.
 
@@ -41,13 +45,15 @@ There is no fork tool, because the GitHub App can only reach repositories it is 
 
 Checks take minutes. Use `wait` between looks rather than polling in a tight loop, and say what you are waiting on.
 
-Read the failure before changing anything. A test that fails on your change and a test that was already broken on the base branch want opposite responses, and `github_get_ci_failure_context` shows you which.
+Read the failure before changing anything. A test that fails on your change and a test that was already broken on the base branch want opposite responses. `github_get_ci_failure_context` covers one ref, so call it for the base branch too and compare the failing checks.
 
 **Done when** every check is green, or a named check is failing for a cause outside this change and you have said which check and why.
 
 ## 6. Answer every comment
 
 `github_get_pull_request_context` for the review state, `github_list_pull_request_reviews` and `github_list_issue_comments` for what people wrote.
+
+No tool returns comments left on specific lines, and a review with an empty body usually means there are some. On a public repository read them in the sandbox with `curl -s https://api.github.com/repos/<owner>/<repo>/pulls/<number>/comments`. On a private one, say you cannot see line comments and ask the person to paste them. Never say every comment is answered while some are unread.
 
 Every comment gets one of two responses: a commit that addresses it, or a reply with `github_add_pull_request_comment` explaining why not. Silence is not a response. There is no tool that resolves a review thread, so say what you changed and let the reviewer resolve it.
 

@@ -7,15 +7,15 @@ Connecting happens in Gorkie's **Home** tab. There is no token to create for the
 Everyone installs on their own account, so both steps apply to each person.
 
 1. Click **Gorkie** in the Slack sidebar, then open the **Home** tab.
-2. Click **Sign in with GitHub**. Both steps below then appear in the modal that opens.
+2. In the GitHub section, click **Connect** (**Reconnect** if they connected before). Both steps below then appear in the modal that opens.
 3. **Choose repositories**: the modal links straight to the install page. This decides what Gorkie can reach. "Only select repositories" is the narrow choice.
 4. **Prove who they are**: open <https://github.com/login/device>, enter the code shown, approve. The Home tab updates on its own.
 
-The code lasts about 15 minutes. If it runs out, click **Sign in with GitHub** again for a new one.
+The code lasts about 15 minutes. If it runs out, click **Connect** (or **Reconnect**) again for a new one.
 
-Signing in on its own grants no access to any code. That is the confusing case, because Gorkie can still search public repositories, so it looks connected while every write fails. The Home tab says "Not installed on any repositories, so Gorkie cannot reach your code" when this has happened, next to a **Choose repositories** button. Anyone reporting that Gorkie cannot see their repo, or sees too many, is asking about step 3.
+Signing in on its own grants no access to any code. That is the confusing case, because Gorkie can still search public repositories, so it looks connected while every write fails. The GitHub section of the Home tab says "Not installed on any repositories, so Gorkie cannot reach code" when this has happened, followed by a **choose repositories** link. Anyone reporting that Gorkie cannot see their repo, or sees too many, is asking about step 3.
 
-Once connected, **Manage repositories** links to <https://github.com/settings/installations>, where they add or remove repositories at any time.
+Once connected, the **Configure** modal has a **Change which ones** link to <https://github.com/settings/installations>, where they add or remove repositories at any time.
 
 ## What they are granting
 
@@ -27,9 +27,9 @@ Picking "All repositories" at step 3 hands over every repo on the account, which
 
 ## Settings in the Home tab
 
-**Configure** holds two settings per connection, GitHub's own and one for each MCP server they have added.
+GitHub's **Configure** holds two settings. Each MCP server they have added has its own **Configure** with only the first.
 
-The first is when Gorkie stops and asks. The default asks before writing or deleting; the alternatives are asking for every call, or never asking. Someone who finds the prompts tiring should change that setting rather than be talked out of caring.
+The first is when Gorkie stops and asks. GitHub starts at asking for everything, reads included; the alternatives are asking before writing or deleting, or never asking, which is offered only while GitHub is limited to DMs. An MCP server starts at asking before writing or deleting; the alternatives are asking for everything, or only before deleting. Someone who finds the prompts tiring should change that setting rather than be talked out of caring.
 
 The second is where GitHub tools may run. By default they run only in a DM, and in a shared thread they hand back a plan to send instead, because a thread is shared and the account is one person's. The other option lets them run in shared threads too, and says plainly what that costs.
 

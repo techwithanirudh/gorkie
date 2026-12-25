@@ -1,18 +1,19 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   getGitHubCredential,
   setGitHubCredential,
 } from '../../../db/queries/github';
 import {
   awaitDeviceLogin,
-  type DeviceLogin,
   githubUser,
   startDeviceLogin,
 } from '../../../lib/github';
 import { logger } from '../../../lib/logger';
+import type { DeviceLogin } from '../../../types';
 import { slack } from '../../client';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
-import { publishHome } from '../view';
+import { refreshHome } from '../view';
 import { ids } from './ids';
 import { connectView } from './views/connect';
 import { connectedModal, failedModal, pendingModal } from './views/result';
@@ -74,11 +75,15 @@ async function settleLogin({
   if (current?.controller !== controller) {
     return;
   }
-  const resolved = await completeLogin({ controller, login, userId });
+  const resolved = await completeLogin({ controller, login, userId }).catch(
+    (error: unknown) => {
+      logger.error('[github] could not finish the sign-in', { error, userId });
+    }
+  );
   if (polling.get(userId)?.controller === controller) {
     polling.delete(userId);
   }
-  await publishHome(userId);
+  refreshHome(userId);
   if (!current.viewId) {
     return;
   }
@@ -106,9 +111,16 @@ async function openConnect({
 }): Promise<void> {
   let device: DeviceLogin;
   try {
-    device = await startDeviceLogin();
+    // Slack's trigger expires after 3 seconds, and no modal can open after it.
+    device = await Promise.race([
+      startDeviceLogin(),
+      delay(2000).then(() => {
+        throw new Error('GitHub did not answer within 2 seconds.');
+      }),
+    ]);
   } catch (error) {
     logger.error('[github] could not start device login', { error, userId });
+    await slack.openModal(triggerId, failedModal('unreachable'));
     return;
   }
 
@@ -145,7 +157,7 @@ async function openConnect({
 
 async function finishDeviceLogin(userId: string) {
   const pending = polling.get(userId);
-  if (pending?.device) {
+  if (pending) {
     return { action: 'update' as const, modal: pendingModal(pending.device) };
   }
   if (await getGitHubCredential(userId)) {

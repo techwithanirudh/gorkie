@@ -8,19 +8,16 @@ import { input, output } from '../../types/tools/index';
 export const joinThreadTool = createTool({
   id: 'join_thread',
   description:
-    'Rejoin the current thread: start auto-responding to its messages again after leaving it. Use this when someone asks you to come back, follow along, or start listening again. Without it a thread you left only wakes on a direct @mention of its very first message.',
+    'Rejoin the current thread: start auto-responding to its messages again after leaving it. Use this when someone asks you to come back, follow along, or start listening again. Without it, a thread you left only wakes you when someone @mentions you, and a mention in a reply does not start auto-responding again.',
   inputSchema: input({}),
   outputSchema: output({ threadId: z.string() }),
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: `rejoined thread ${output?.threadId ?? ''}`,
-      }),
     },
   },
   execute: async (_input, context) => {
-    const { threadId } = channelContext(context?.requestContext);
+    const { threadId } = channelContext(context.requestContext);
     if (!threadId) {
       throw new Error('No current thread.');
     }

@@ -2,14 +2,15 @@ import type {
   ProcessOutputResultArgs,
   ProcessOutputStreamArgs,
 } from '@mastra/core/processors';
-import { formatDuration, intervalToDuration } from 'date-fns';
-import { z } from 'zod';
+import { attachFooter } from '../chat/activity';
 import { slack } from '../chat/client';
-import { stoppedByUser } from '../chat/commands/stop';
-import { feedbackBlock } from '../chat/feedback';
+import { wasStoppedByUser } from '../chat/commands/stop';
+import { answeredTurns, stoppedBeforeAnswering, turnKey } from '../chat/state';
 import { closeActivity } from '../chat/status';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
+import { formatDuration } from '../lib/utils';
+import { rejectedInput } from '../types';
 
 export const turnFooter = {
   id: 'turn-footer',
@@ -25,16 +26,16 @@ export const turnFooter = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { messageId, threadId } = channelContext(args.requestContext);
-    // A message that joins a running turn becomes its messageId, so the run's
-    // own start is the floor; the message time counts setup before the run.
-    const starts: number[] = [];
-    if (messageId) {
-      starts.push(Number(messageId) * 1000);
-    }
-    if (typeof args.state.startTime === 'number') {
-      starts.push(args.state.startTime);
-    }
-    const startTime = starts.length > 0 ? Math.min(...starts) : undefined;
+    const sentAt = messageId ? Number(messageId) * 1000 : undefined;
+    const runStart =
+      typeof args.state.startTime === 'number'
+        ? args.state.startTime
+        : (sentAt ?? Date.now());
+    const waited = sentAt === undefined ? 0 : runStart - sentAt;
+    const startTime =
+      waited > 0 && waited <= 60_000 && sentAt !== undefined
+        ? sentAt
+        : runStart;
 
     if (!threadId) {
       return args.messages;
@@ -42,20 +43,37 @@ export const turnFooter = {
     if (args.result.finishReason === 'aborted') {
       await closeActivity(args.requestContext);
     }
+    const { steps } = args.result;
+    const failed =
+      args.result.finishReason === 'aborted' ||
+      args.result.finishReason === 'error';
+    // Only the last tool calls can explain a silent ending: a reaction followed
+    // by real work still owes an answer, and so does a skip or wait that failed.
+    const last = steps.filter(({ toolCalls }) => toolCalls.length > 0).at(-1);
+    const endedSilently =
+      last?.toolCalls.some(({ payload }) => payload.toolName === 'react') ||
+      last?.toolResults.some(
+        ({ payload }) =>
+          ['skip', 'wait'].includes(payload.toolName) &&
+          !rejectedInput.safeParse(payload.result).success
+      );
+    const key = turnKey({ messageId, threadId });
+    if (
+      !failed &&
+      (args.state.replySent === true || endedSilently) &&
+      answeredTurns.has(key)
+    ) {
+      answeredTurns.set(key, true);
+    }
     if (args.state.replySent !== true) {
-      const { steps } = args.result;
-      // An aborted turn already got the orchestrator's onAbort notice, and a
-      // stop is not always reported as an aborted finish.
+      // An errored turn already got channels' formatError message.
       const endedOnPurpose =
-        args.result.finishReason === 'aborted' ||
-        stoppedByUser({ since: startTime ?? Date.now() - 60_000, threadId }) ||
-        steps.some(
-          (step) =>
-            (step.pendingToolCalls?.length ?? 0) > 0 ||
-            step.toolCalls.some(({ payload }) =>
-              ['skip', 'wait', 'react'].includes(payload.toolName)
-            )
-        );
+        failed ||
+        endedSilently ||
+        (await wasStoppedByUser({
+          since: startTime,
+          threadId,
+        }));
       if (!endedOnPurpose) {
         logger.warn('[turn-footer] turn ended without a reply', {
           threadId,
@@ -64,8 +82,7 @@ export const turnFooter = {
         });
         await slack
           .postMessage(threadId, {
-            markdown:
-              'Something went wrong and I stopped before answering. Mention me again to retry.',
+            markdown: stoppedBeforeAnswering,
           })
           .catch((error: unknown) =>
             logger.warn('[turn-footer] failed to post', { threadId, error })
@@ -74,34 +91,27 @@ export const turnFooter = {
       }
       return args.messages;
     }
-    if (typeof startTime !== 'number') {
+    if (failed) {
+      await slack.startTyping(threadId, '');
       return args.messages;
     }
 
-    const elapsed = formatDuration(
-      intervalToDuration({ start: startTime, end: Date.now() }),
-      { format: ['hours', 'minutes', 'seconds'] }
-    );
-    const text = `done in ${elapsed || 'under a second'}`;
-    const traceId = args.tracingContext?.currentSpan?.traceId;
-    try {
-      const { channel, threadTs } = slack.decodeThreadId(threadId);
-      await slack.webClient.chat.postMessage({
-        channel,
-        thread_ts: threadTs || undefined,
-        blocks: [
-          {
-            type: 'context',
-            elements: [{ type: 'mrkdwn', text: `_${text}_` }],
-          },
-          // buildFeedbackButtonsBlock is typed as a plain record.
-          z.looseObject({ type: z.string() }).parse(feedbackBlock(traceId)),
-        ],
-        text,
-      });
-    } catch (error) {
-      logger.warn('[turn-footer] failed to post', { threadId, error });
-    }
+    const elapsed = formatDuration({
+      ms: Date.now() - startTime,
+      verbose: true,
+    });
+    const wait =
+      waited > 60_000
+        ? `, after waiting ${formatDuration({
+            ms: Math.floor(waited / 60_000) * 60_000,
+            verbose: true,
+          })}`
+        : '';
+    const footer = {
+      text: `done in ${elapsed || 'under a second'}${wait}`,
+      traceId: args.tracingContext?.currentSpan?.traceId,
+    };
+    await attachFooter({ footer, threadId });
     // Mastra skips its own clear while a plan edit is in flight, and Slack
     // only clears a status on a new message, so a stale "is …" could stay.
     await slack.startTyping(threadId, '');

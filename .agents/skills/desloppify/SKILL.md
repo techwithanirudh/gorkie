@@ -36,9 +36,8 @@ Do not add an abstraction unless it removes more code and concepts than it intro
 
 Classify recurring findings:
 
-- expressible syntax shape → oxlint selector
-- wrong placement/import direction → boundary matrix
-- missing durable knowledge → scoped `AGENTS.md`
+- expressible syntax shape or import direction → Biome rule in `biome.jsonc`
+- missing durable knowledge → `CODING_STANDARDS.md`
 - context-specific judgment → review only
 
 The second recurrence of the same stable class should produce a low-noise mechanical guard rather than another prose rule.

@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { getMastra } from '../chat/mastra-instance';
+import { getMastra } from '../chat/instance';
 import { channelContext } from '../lib/context';
 import { rawId } from '../lib/ids';
 import { logger } from '../lib/logger';
@@ -9,7 +9,7 @@ import { input, output } from '../types/tools/index';
 export const submitFeedbackTool = createTool({
   id: 'submit_feedback',
   description:
-    "Record feedback about gorkie itself so it reaches the maintainers. Use this when someone reports that you're broken or wrong, praises something you did, or asks for a change or new capability. Write the feedback in your own words as a clear, self-contained report: what they were doing, what happened, and what they expected. Do not use this for feedback about anything other than gorkie, and do not use it as a substitute for actually answering the person.",
+    'Record feedback about gorkie itself (a bug, praise, or a requested change) so it reaches the maintainers.',
   inputSchema: input({
     kind: z
       .enum(['bug', 'praise', 'suggestion', 'other'])
@@ -27,9 +27,6 @@ export const submitFeedbackTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'saving feedback' }),
-      output: ({ output: result }) => ({
-        summary: `logged ${result?.kind ?? ''} feedback`,
-      }),
     },
   },
   execute: async ({ kind, body }, context) => {

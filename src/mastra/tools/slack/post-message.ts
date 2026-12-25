@@ -4,31 +4,16 @@ import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { neutralizeBroadcasts } from '../../chat/message';
 import { assertCanSendTo, deliver } from '../../chat/send';
-import { type Target, targetSchema } from '../../chat/target';
-import { limits, limitWindowHours } from '../../config';
-import { readUsage, refundUsage } from '../../db/queries/usage';
+import { refundUsage } from '../../db/queries/usage';
 import { channelContext } from '../../lib/context';
 import { parseSlackId, rawId } from '../../lib/ids';
-import { assertWithinLimit } from '../../lib/limits';
+import { assertWithinLimit, limitRefusal } from '../../lib/limits';
+import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
 import type { ChannelContext } from '../../types';
+import { type Target, targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
-
-function destinationOf(target: Target) {
-  if (target.type === 'user') {
-    const userId = rawId(target.id);
-    return { userId, label: `a DM to <@${userId}>` };
-  }
-  if (target.type === 'channel') {
-    const channel = rawId(target.id);
-    return { channel, label: `<#${channel}>` };
-  }
-  const { channel, ts } = parseSlackId(target.id);
-  if (!(channel && ts)) {
-    throw new Error(`${target.id} is not a Slack thread id.`);
-  }
-  return { channel, threadTs: ts, label: `a thread in <#${channel}>` };
-}
+import { slackDestination } from './utils';
 
 function isDmToRequester({
   ctx,
@@ -39,8 +24,27 @@ function isDmToRequester({
 }): boolean {
   return (
     target.type === 'user' &&
-    Boolean(ctx.userId) &&
-    rawId(target.id) === rawId(ctx.userId ?? '')
+    ctx.userId !== undefined &&
+    rawId(target.id) === rawId(ctx.userId)
+  );
+}
+
+// Nobody is around to approve a scheduled run, and upload_file already posts in
+// this channel without asking, so only leaving the channel needs a person.
+function isScheduledPostHere({
+  ctx,
+  target,
+}: {
+  ctx: ChannelContext;
+  target: Target;
+}): boolean {
+  if (ctx.messageId || ctx.waitedMessageId || target.type === 'user') {
+    return false;
+  }
+  const channel =
+    target.type === 'thread' ? parseSlackId(target.id).channel : target.id;
+  return Boolean(
+    channel && ctx.channelId && rawId(channel) === rawId(ctx.channelId)
   );
 }
 
@@ -54,7 +58,7 @@ async function checkDestination({
   if (!(ctx.userId && ctx.channelId)) {
     throw new Error('Sending on behalf needs a person here to approve it.');
   }
-  const destination = destinationOf(target);
+  const destination = slackDestination(target);
   if (destination.userId) {
     const { user } = await slack.webClient.users
       .info({ user: destination.userId })
@@ -83,14 +87,13 @@ async function checkDestination({
       );
     }
   }
-  // Checked again here so someone at the limit is told before approving.
-  const sent = (await readUsage(ctx.userId)).find(
-    ({ kind }) => kind === 'send'
-  );
-  if (sent && sent.used >= limits.send.max) {
-    throw new Error(
-      `This person has sent ${limits.send.max} messages through gorkie in the last ${limitWindowHours} hours, the most allowed. Tell them to try again later.`
-    );
+  const refused = await limitRefusal({
+    charge: false,
+    kind: 'send',
+    userId: ctx.userId,
+  });
+  if (refused) {
+    throw new Error(refused);
   }
   if (destination.channel) {
     await assertCanSendTo({
@@ -106,11 +109,11 @@ export const postMessageTool = createTool({
   id: 'post_message',
   description: `Send a markdown message to a different Slack thread, channel, or person, on behalf of the person asking.
 
-Never use this to answer the current conversation or to report progress: answer in your text and use status_update.
+Use this only when the person explicitly asks to send something to a different Slack destination. Never use it to answer the current conversation or to report progress: answer in your text and use status_update.
 
-A DM to the person asking goes out directly. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
+A DM to the person asking goes out directly. So does a scheduled task's post in the channel it was created in, including another thread there; if that post was the whole task, call skip afterwards instead of reporting it here. Anything else waits for the person to approve it on a card in this thread, and you get the result once they decide.
 
-The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking, which comes from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
+The message goes out with the person's avatar, named "Name [gorkie]", with a "Sent by" line, except a DM to the person asking or a scheduled post in its own channel, which come from gorkie. Don't add attribution yourself. Find a channel id with search_slack, content "channels".`,
   inputSchema: input({
     target: targetSchema.describe('Destination outside this conversation.'),
     message: z.string().min(1).max(6000).describe('Markdown message body.'),
@@ -121,12 +124,12 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     link: z.string().optional(),
     reason: z.string().optional(),
   }),
-  requireApproval: (input, ctx) =>
-    !isDmToRequester({
-      ctx: channelContext(ctx?.requestContext),
-      target: input.target,
-    }),
-  // Rejects a destination before a card is shown for it.
+  requireApproval: ({ target }, { requestContext } = {}) => {
+    const ctx = channelContext(requestContext);
+    return !(
+      isDmToRequester({ ctx, target }) || isScheduledPostHere({ ctx, target })
+    );
+  },
   beforeApproval: async ({ target }, ctx) => {
     try {
       await checkDestination({
@@ -147,20 +150,16 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: output?.status === 'sent' ? 'message sent' : 'not sent',
-      }),
     },
   },
   execute: async ({ target, message }, context) => {
-    const ctx = channelContext(context?.requestContext);
+    const ctx = channelContext(context.requestContext);
     const text = neutralizeBroadcasts(message);
     if (isDmToRequester({ ctx, target })) {
-      const dm = await chat().openDM(ctx.userId ?? '');
+      const dm = await chat().openDM(rawId(target.id));
       await dm.post({ markdown: text });
       return { status: 'sent' as const, destination: 'your DMs' };
     }
-    // The approval can sit for a while, so the checks run again here.
     const { destination, requesterId } = await checkDestination({
       ctx,
       target,
@@ -188,25 +187,23 @@ The message goes out with the person's avatar, named "Name [gorkie]", with a "Se
     }
     await assertWithinLimit({
       kind: 'send',
-      requestContext: context?.requestContext,
+      requestContext: context.requestContext,
     });
-    const requester = await chat()
-      .getUser(requesterId)
-      .catch(() => null);
     const link = await deliver({
-      avatarUrl: requester?.avatarUrl,
       channel,
+      fallbackName: ctx.userName || 'someone',
       message: text,
       requesterId,
+      scheduled: isScheduledPostHere({ ctx, target }),
       threadTs: destination.threadTs,
-      username:
-        `${requester?.userName || ctx.userName || 'someone'} [gorkie]`.slice(
-          0,
-          80
-        ),
     }).catch(async (error: unknown) => {
-      // Slack refused it, so nothing went out to count.
-      await refundUsage({ kind: 'send', userId: requesterId });
+      try {
+        await refundUsage({ kind: 'send', userId: requesterId });
+      } catch (refundError) {
+        logger.error('[post_message] could not refund the send', {
+          error: refundError,
+        });
+      }
       throw error;
     });
     return { status: 'sent' as const, destination: destination.label, link };

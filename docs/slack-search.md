@@ -1,14 +1,25 @@
 # Slack search setup
 
-Gorkie's `search_slack` tool runs one Slack message search per call over
-**public channels only**. DMs, private channels, and Slack Connect
+Gorkie's `search_slack` tool runs one Slack search per call, for messages or
+for channels, over **public channels only**. DMs, private channels, and Slack Connect
 conversations are never searched.
 
 Search runs as a single workspace identity: the user token in
 `SLACK_USER_TOKEN`. It calls `assistant.search.context` pinned to
-`channel_types: public_channel`, needs a live message in the thread (it never
-runs on scheduled or App Home turns, since it searches as a real person), and
-re-checks the visibility of every result channel before returning it.
+`channel_types: public_channel`, needs a person's message behind the turn (it
+never runs on scheduled or App Home turns, since it searches as a real person;
+a turn resumed by `wait` may search until the message it answers is 24 hours
+old), and re-checks the visibility of every result channel before returning it.
+
+## Rate limits
+
+Slack allows this token about 10 searches a minute, with a daily limit behind
+it, and blocks search for 5 minutes when it is exceeded. Every turn shares that
+budget, so `lib/slack-search-limit.ts` sends searches one at a time, at most 2
+every 15 seconds. After a 429 nothing is sent until Slack's `Retry-After` has
+passed, and searches already queued fail at once. A turn gets 10 searches. The
+numbers are `slackSearch` in `config.ts`. Each 429 logs
+`[search] Slack rate limited search`.
 
 ## The token
 
@@ -59,7 +70,7 @@ unaffected by revoking.
 Confirm the granted scopes without trusting the config page:
 
 ```
-curl -s https://slack.com/api/auth.test -d token=xoxp-... | jq .response_metadata.scopes
+curl -s -o /dev/null -D - https://slack.com/api/auth.test -d token=xoxp-... | grep -i x-oauth-scopes
 ```
 
 It should list `search:read.public` and none of the DM or private variants.

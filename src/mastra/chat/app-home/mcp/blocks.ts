@@ -1,19 +1,12 @@
-import type { MCPServerConfig } from '../../../types';
-import { heading, note, section } from '../blocks';
-import type { HomeSection } from '../limit';
+import type { HomeSection, StoredMCPServer } from '../../../types';
+import { button, heading, note, section } from '../blocks';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 
-export function mcpServersBlocks(
-  servers: (MCPServerConfig & { lastError?: string })[]
-): HomeSection {
+export function mcpServersBlocks(servers: StoredMCPServer[]): HomeSection {
   const header = {
     ...heading('MCP Servers'),
-    accessory: {
-      type: 'button',
-      text: { type: 'plain_text', text: 'Add' },
-      action_id: ids.add,
-    },
+    accessory: button({ id: ids.add, label: 'Add' }),
   };
 
   if (servers.length === 0) {
@@ -24,7 +17,6 @@ export function mcpServersBlocks(
           'None yet. Add a server to give Gorkie extra tools, just for you.'
         ),
       ],
-      trailing: [{ type: 'divider' }],
     };
   }
 
@@ -37,35 +29,20 @@ export function mcpServersBlocks(
       {
         type: 'actions',
         elements: [
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'Configure' },
-            action_id: ids.configure,
+          button({ id: ids.configure, label: 'Configure', value: server.name }),
+          button({
+            id: ids.remove,
+            label: 'Remove',
             value: server.name,
-          },
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'Remove' },
-            action_id: ids.remove,
-            value: server.name,
-            style: 'danger',
             confirm: {
-              title: { type: 'plain_text', text: 'Remove server?' },
-              text: {
-                type: 'plain_text',
-                text: `This removes ${server.name} and its stored token.`,
-              },
-              confirm: { type: 'plain_text', text: 'Remove' },
-              deny: { type: 'plain_text', text: 'Keep' },
+              title: 'Remove server?',
+              text: `This removes ${server.name} and its stored token.`,
+              yes: 'Remove',
+              no: 'Keep',
             },
-          },
+          }),
         ],
       },
     ]),
-    overflow: (dropped) =>
-      section(
-        `_\u2026and ${dropped} more server${dropped === 1 ? '' : 's'}, hidden because the Home tab is full._`
-      ),
-    trailing: [{ type: 'divider' }],
   };
 }

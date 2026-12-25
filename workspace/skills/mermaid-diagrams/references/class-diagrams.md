@@ -252,77 +252,15 @@ classDiagram
     Order --> OrderStatus
 ```
 
-## Domain-Driven Design Patterns
-
-### Entities
-```mermaid
-classDiagram
-    class User {
-        <<entity>>
-        -UUID id
-        +String email
-        +String name
-    }
-```
-
-### Value Objects
-```mermaid
-classDiagram
-    class Money {
-        <<value object>>
-        +Decimal amount
-        +String currency
-        +add(other: Money) Money
-    }
-    
-    class Address {
-        <<value object>>
-        +String street
-        +String city
-        +String postalCode
-    }
-```
-
-### Aggregates
-```mermaid
-classDiagram
-    class Order {
-        <<aggregate root>>
-        -UUID id
-        +addLineItem(item)
-        +removeLineItem(item)
-    }
-    
-    Order *-- LineItem
-```
-
 ## Tips for Effective Class Diagrams
 
-1. **Start with core entities** - Add attributes and methods incrementally
-2. **Show only relevant details** - Omit obvious getters/setters unless important
-3. **Use appropriate relationships** - Choose between association, aggregation, and composition carefully
-4. **Add multiplicity** - Clarifies how many instances participate
-5. **Group related classes** - Use notes or visual proximity
-6. **Document invariants** - Use notes to explain business rules
+1. **Show only relevant details** - Omit obvious getters/setters unless important
+2. **Use appropriate relationships** - Choose between association, aggregation, and composition carefully
+3. **Add multiplicity** - Clarifies how many instances participate
+4. **Group related classes** - Use notes or visual proximity
+5. **Document invariants** - Use notes to explain business rules
 
 ## Common Patterns
-
-### Repository Pattern
-```mermaid
-classDiagram
-    class IRepository~T~ {
-        <<interface>>
-        +save(entity: T)
-        +findById(id: UUID) T
-        +delete(entity: T)
-    }
-    
-    class UserRepository {
-        +findByEmail(email: String) User
-    }
-    
-    IRepository~User~ <|.. UserRepository
-```
 
 ### Factory Pattern
 ```mermaid
@@ -339,23 +277,4 @@ classDiagram
     ShapeFactory ..> Shape : creates
     Shape <|-- Circle
     Shape <|-- Rectangle
-```
-
-### Strategy Pattern
-```mermaid
-classDiagram
-    class PaymentProcessor {
-        -PaymentStrategy strategy
-        +setStrategy(strategy: PaymentStrategy)
-        +processPayment(amount: Decimal)
-    }
-    
-    class PaymentStrategy {
-        <<interface>>
-        +pay(amount: Decimal)*
-    }
-    
-    PaymentStrategy <|.. CreditCardPayment
-    PaymentStrategy <|.. PayPalPayment
-    PaymentProcessor --> PaymentStrategy
 ```

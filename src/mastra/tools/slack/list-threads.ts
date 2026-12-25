@@ -10,6 +10,8 @@ import {
   channelLabel,
   formatMessage,
   joinChannel,
+  slackDate,
+  threadReplies,
 } from './utils';
 
 export const listThreadsTool = createTool({
@@ -37,20 +39,18 @@ export const listThreadsTool = createTool({
       })
     ),
     nextCursor: z.string().optional(),
+    note: z.string().optional(),
   }),
   transform: {
     display: {
       input: async ({ input }) => ({
         summary: `listing threads${await channelLabel(input?.channelId).then((c) => (c ? ` in ${c}` : ''))}${input?.cursor ? ' (next page)' : ''}`,
       }),
-      output: ({ input, output }) => ({
-        summary: `found ${output?.threads.length ?? 0} threads in ${input?.channelId ?? output?.channelId ?? 'the current channel'}`,
-      }),
     },
   },
   execute: async ({ channelId, limit, cursor }, context) => {
-    spendSlackCall(context?.requestContext);
-    const ctx = channelContext(context?.requestContext);
+    spendSlackCall(context.requestContext);
+    const ctx = channelContext(context.requestContext);
     const id = channelId ?? ctx.channelId;
     if (!id) {
       throw new Error('No channel to list threads from.');
@@ -63,16 +63,37 @@ export const listThreadsTool = createTool({
     });
     await joinChannel(chId);
 
-    const result = await slack.listThreads(chId, { limit, cursor });
+    // slack.listThreads drops every thread past `limit` on a page and still
+    // returns a cursor beyond them, so no later page would show them.
+    const page = await slack.fetchChannelMessages(chId, {
+      limit: Math.min(limit * 3, 200),
+      cursor,
+    });
+    const threads = page.messages
+      .flatMap((message) => {
+        const { count, latestAt } = threadReplies(message);
+        return count > 0
+          ? [
+              {
+                id: message.threadId,
+                replyCount: count,
+                lastReplyAt: latestAt,
+                rootMessage: formatMessage(message),
+              },
+            ]
+          : [];
+      })
+      .reverse();
+    const shown = threads.slice(0, limit);
+    const nextCursor =
+      threads.length > limit ? shown.at(-1)?.rootMessage.id : page.nextCursor;
     return {
       channelId: chId,
-      threads: result.threads.map((thread) => ({
-        id: thread.id,
-        replyCount: thread.replyCount,
-        lastReplyAt: thread.lastReplyAt?.toISOString(),
-        rootMessage: formatMessage(thread.rootMessage),
-      })),
-      nextCursor: result.nextCursor,
+      threads: shown,
+      nextCursor,
+      note: nextCursor
+        ? `Threads started before ${slackDate(nextCursor)} are not listed here, even ones with newer replies. Pass nextCursor to list them.`
+        : undefined,
     };
   },
 });

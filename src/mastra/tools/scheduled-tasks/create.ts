@@ -1,5 +1,5 @@
 import { createTool } from '@mastra/core/tools';
-import { computeNextFireAt, validateCron } from '@mastra/core/workflows';
+import { computeNextFireAt } from '@mastra/core/workflows';
 import { z } from 'zod';
 import { agent as agentConfig, scheduledTasks } from '../../config';
 import { channelContext } from '../../lib/context';
@@ -14,7 +14,6 @@ function assertMinimumInterval({
   cron: string;
   timezone?: string;
 }): void {
-  validateCron(cron, timezone);
   let previous = computeNextFireAt(cron, { timezone });
   for (let i = 1; i < 5; i += 1) {
     let fire: number;
@@ -36,20 +35,20 @@ function assertMinimumInterval({
 export const createScheduledTaskTool = createTool({
   id: 'create_scheduled_task',
   transform: { display: { input: () => ({ summary: 'scheduling a task' }) } },
-  description:
-    minMinutes > 0
-      ? `Create a schedule for the current Slack conversation. Use a valid cron expression and optional IANA timezone. For a single run at a set date and time, write that date as the cron and set once: true. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`
-      : 'Create a schedule for the current Slack conversation. Use a valid cron expression and optional IANA timezone. For a single run at a set date and time, write that date as the cron and set once: true. No minimum interval in this environment; any cadence is allowed.',
+  description: `Create a schedule for the current Slack conversation: a cron expression with an optional IANA timezone for repeating work, or runAt for a single run at a set date and time. Minimum interval is ${minMinutes} minutes between fires, each run costs model credits: never request a faster cadence, refuse and offer the nearest ${minMinutes}-minute-or-slower option instead.`,
   inputSchema: input({
     task: z.string().min(1).describe('Prompt to run on the schedule.'),
+    runAt: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        'For a single run: an ISO 8601 date-time with its UTC offset, such as 2026-12-01T09:00:00-05:00. Leave cron unset.'
+      ),
     cron: z
       .string()
       .min(1)
-      .describe(
-        minMinutes > 0
-          ? `Cron expression for when to run. Minimum interval: ${minMinutes} minutes between fires.`
-          : 'Cron expression for when to run. Any cadence is allowed in this environment.'
-      ),
+      .optional()
+      .describe('Cron expression for when to run.'),
     name: z
       .string()
       .min(1)
@@ -61,15 +60,9 @@ export const createScheduledTaskTool = createTool({
       .min(1)
       .optional()
       .describe('IANA timezone, such as America/New_York.'),
-    once: z
-      .boolean()
-      .default(false)
-      .describe(
-        'Run a single time and then delete the schedule. A date cron such as "0 9 14 11 *" otherwise repeats every year.'
-      ),
   }),
   outputSchema: output({ schedule: z.unknown() }),
-  execute: async ({ task, cron, name, timezone, once }, context) => {
+  execute: async ({ task, cron, runAt, name, timezone }, context) => {
     const service = context.mastra?.schedules;
     const threadId = context.agent?.threadId;
     const resourceId = context.agent?.resourceId;
@@ -80,17 +73,19 @@ export const createScheduledTaskTool = createTool({
       throw new Error('No Mastra schedule service is available.');
     }
 
-    assertMinimumInterval({ cron, timezone });
+    if (cron) {
+      assertMinimumInterval({ cron, timezone });
+    }
 
     return {
       schedule: await service.create({
         agentId: agentConfig.id,
         cron,
+        runAt: runAt ? Date.parse(runAt) : undefined,
         prompt: task,
         threadId,
         resourceId,
         signalType: 'notification',
-        ifActive: { behavior: 'persist' },
         ifIdle: {
           behavior: 'wake',
           streamOptions: {
@@ -98,11 +93,11 @@ export const createScheduledTaskTool = createTool({
               channel: {
                 ...channelContext(context.requestContext),
                 messageId: undefined,
+                waitedMessageId: undefined,
               },
             },
           },
         },
-        ...(once ? { metadata: { kind: 'once' } } : {}),
         ...(name ? { name } : {}),
         ...(timezone ? { timezone } : {}),
       }),

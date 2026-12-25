@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { Modal, TextInput } from 'chat';
 import {
   listMCPServers,
@@ -12,7 +13,8 @@ import { findMCPConnectionError } from '../../../mcp/user-servers';
 import { mcpServerSchema, toolPermissionSchema } from '../../../types';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
-import { publishHome } from '../view';
+import { guardedSave } from '../save';
+import { publishHome, refreshHome } from '../view';
 import { ids, MAX_SERVERS } from './ids';
 import { configureModal } from './views';
 
@@ -42,13 +44,17 @@ async function addServer({
   const isGitHub = new URL(parsed.data.url).host === 'api.githubcopilot.com';
   if (isGitHub || parsed.data.name.toLowerCase() === 'github') {
     const message =
-      'GitHub has its own section above. Use Sign in with GitHub instead.';
+      'GitHub has its own section above. Use its Connect button instead.';
     return {
       action: 'errors',
       errors: isGitHub ? { url: message } : { name: message },
     };
   }
-  const urlError = await findMCPUrlError(parsed.data.url);
+  // Slack needs the ack within 3 seconds, and a dead nameserver takes longer.
+  const urlError = await Promise.race([
+    findMCPUrlError(parsed.data.url),
+    delay(2000, "Couldn't resolve that hostname."),
+  ]);
   if (urlError) {
     return { action: 'errors', errors: { url: urlError } };
   }
@@ -63,8 +69,6 @@ async function addServer({
       errors: { name: `You can connect at most ${MAX_SERVERS} servers.` },
     };
   }
-  await publishHome(userId);
-
   // Probe after storing: the connection check can outlast Slack's modal-submit
   // ack window. A failed probe lands as the row's lastError on the next publish.
   const server = parsed.data;
@@ -75,15 +79,16 @@ async function addServer({
         name: server.name,
         error: connectionError ?? null,
       });
-      await publishHome(userId);
+      refreshHome(userId);
     })
     .catch((error: unknown) => {
-      logger.debug('[mcp] background connection probe failed', {
+      logger.warn('[mcp] could not record the connection check', {
         error,
         name: server.name,
         userId,
       });
     });
+  refreshHome(userId);
 }
 
 export function registerMCPServers(): void {
@@ -92,10 +97,6 @@ export function registerMCPServers(): void {
   bot.onAction(
     ids.add,
     guarded(async (event) => {
-      const servers = await listMCPServers(event.user.userId);
-      if (servers.length >= MAX_SERVERS) {
-        return;
-      }
       await event.openModal(
         Modal({
           callbackId: ids.modal,
@@ -158,28 +159,27 @@ export function registerMCPServers(): void {
 
   bot.onModalSubmit(
     ids.configureModal,
-    guarded(async (event) => {
-      const permission = toolPermissionSchema.safeParse(
-        event.values.permission
-      );
-      if (event.privateMetadata && permission.success) {
-        await setMCPServerPermission({
-          name: event.privateMetadata,
-          permission: permission.data,
-          userId: event.user.userId,
-        });
-      }
-      await publishHome(event.user.userId);
+    guardedSave({
+      field: 'permission',
+      save: async (event) => {
+        if (event.privateMetadata) {
+          await setMCPServerPermission({
+            name: event.privateMetadata,
+            permission: toolPermissionSchema.parse(event.values.permission),
+            userId: event.user.userId,
+          });
+        }
+        refreshHome(event.user.userId);
+      },
     })
   );
 
   bot.onModalSubmit(
     ids.modal,
-    guarded((event) =>
-      addServer({
-        userId: event.user.userId,
-        values: event.values,
-      })
-    )
+    guardedSave({
+      field: 'name',
+      save: (event) =>
+        addServer({ userId: event.user.userId, values: event.values }),
+    })
   );
 }

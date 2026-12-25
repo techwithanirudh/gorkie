@@ -3,80 +3,152 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
 import { neutralizeBroadcasts } from '../../chat/message';
-import { type Target, targetSchema } from '../../chat/target';
 import { upload } from '../../config';
 import { channelContext } from '../../lib/context';
-import { parseSlackId, rawId } from '../../lib/ids';
+import { refundUpload, spendUpload } from '../../lib/slack-budget';
+import { targetSchema } from '../../types/target';
 import { input, output } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { assertCanPostTo, joinChannel } from './utils';
+import { assertCanPostTo, joinChannel, slackDestination } from './utils';
 
-async function slackDestination(
-  target: Target
-): Promise<{ channel: string; threadTs: string | undefined }> {
-  if (target.type === 'user') {
-    const dm = await slack.webClient.conversations.open({
-      users: rawId(target.id),
-    });
-    return { channel: dm.channel?.id ?? '', threadTs: undefined };
+function notPosted({ error, path }: { error: unknown; path: string }): Error {
+  return new Error(
+    `${path} could not be uploaded, so nothing was posted to Slack. ${error instanceof Error ? error.message : String(error)}`,
+    { cause: error }
+  );
+}
+
+async function sendToSlack({
+  file: { name, path, size },
+  sandbox,
+  signal,
+}: {
+  file: { name: string; path: string; size: number };
+  sandbox: Awaited<ReturnType<typeof requireSandbox>>;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const created = await slack.webClient.files.getUploadURLExternal({
+    filename: name,
+    length: size,
+  });
+  if (!(created.upload_url && created.file_id)) {
+    throw new Error('Slack did not return an upload URL.');
   }
-  if (target.type === 'thread') {
-    const { channel, ts } = parseSlackId(target.id);
-    return { channel: channel ?? '', threadTs: ts };
+  const source = await sandbox.retryOnDead(() =>
+    sandbox.e2b.files.read(path, { format: 'stream', signal })
+  );
+  let uploaded = 0;
+  const body = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        uploaded += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    })
+  );
+  // Node's undici requires `duplex: 'half'` for a stream body, and the DOM
+  // `RequestInit` type does not declare it.
+  const streamed: RequestInit & { duplex: 'half' } = {
+    body,
+    duplex: 'half',
+    method: 'POST',
+    signal,
+  };
+  const sent = await fetch(created.upload_url, streamed);
+  if (!sent.ok) {
+    throw new Error(`Upload to Slack failed with ${sent.status}.`);
   }
-  return { channel: rawId(target.id), threadTs: undefined };
+  // A stream E2B reclaims server-side ends cleanly rather than erroring, and
+  // Slack accepts a body shorter than the promised length, so a truncated
+  // file would otherwise publish looking intact.
+  if (uploaded !== size) {
+    throw new Error(
+      `It was truncated in transit: sent ${uploaded} of ${size} bytes. Try the upload again.`
+    );
+  }
+  return created.file_id;
 }
 
 export const uploadFileTool = createTool({
   id: 'upload_file',
-  description:
-    'Upload a file from the sandbox to Slack. Defaults to the current thread; pass target to send it elsewhere. Channel and thread targets must be in the channel this conversation is already in; user targets must be the requester themselves.',
+  description: `Upload files from the sandbox to Slack as one message, in the order given. Put files that belong together in one call: a turn can post at most ${upload.maxPerTurn} of these messages. If any file fails, nothing is posted. Defaults to the current thread; pass target to send it elsewhere. Channel and thread targets must be in the channel this conversation is already in; user targets must be the requester themselves.`,
   inputSchema: input({
-    path: z
-      .string()
+    files: z
+      .array(
+        z.strictObject({
+          path: z
+            .string()
+            .min(1)
+            .describe(
+              'Path to the file in the sandbox (relative to the working dir).'
+            ),
+          filename: z
+            .string()
+            .optional()
+            .describe('Optional filename shown in Slack.'),
+        })
+      )
       .min(1)
+      .max(
+        upload.maxFiles,
+        `One message holds at most ${upload.maxFiles} files, so nothing was posted. Zip them all in the sandbox and upload that one archive instead of splitting them over several calls.`
+      )
       .describe(
-        'Path to the file in the sandbox (relative to the working dir).'
+        `Up to ${upload.maxFiles} files. For more, zip them in the sandbox and send the one archive.`
       ),
-    filename: z
-      .string()
-      .optional()
-      .describe('Optional filename shown in Slack.'),
     comment: z
       .string()
       .optional()
-      .describe('Optional message to post alongside the file.'),
+      .describe('Optional message to post alongside the files.'),
     target: targetSchema
       .optional()
       .describe('Optional destination other than the current thread.'),
   }),
   outputSchema: output({
-    filename: z.string(),
-    path: z.string(),
-    fileId: z.string().optional(),
+    files: z.array(
+      z.strictObject({
+        filename: z.string(),
+        path: z.string(),
+        fileId: z.string(),
+      })
+    ),
   }),
   transform: {
     display: {
-      input: ({ input }) => ({
-        summary: `uploading ${input?.path ? posix.basename(input.path) : 'a file'}`,
-      }),
-      output: ({ output }) => ({
-        summary: `uploaded ${output?.filename ?? 'file'}`,
-      }),
+      input: ({ input }) => {
+        const files = input?.files ?? [];
+        const [first] = files;
+        return {
+          summary:
+            files.length === 1 && first?.path
+              ? `uploading ${posix.basename(first.path)}`
+              : `uploading ${files.length || 'some'} files`,
+        };
+      },
     },
   },
-  execute: async ({ path, filename, comment, target }, context) => {
+  execute: async ({ files, comment, target }, context) => {
     const sandbox = await requireSandbox(context.requestContext);
 
-    const stat = await sandbox.retryOnDead(() =>
-      sandbox.e2b.files.getInfo(path)
-    );
-    if (stat.size > upload.maxBytes) {
-      throw new Error(
-        `${path} is ${Math.round(stat.size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit.`
-      );
+    const sized: { name: string; path: string; size: number }[] = [];
+    for (const { path, filename } of files) {
+      // biome-ignore lint/performance/noAwaitInLoops: when the sandbox has timed out, retryOnDead restarts it for one call and fails the others beside it
+      const { size } = await sandbox
+        .retryOnDead(() => sandbox.e2b.files.getInfo(path))
+        .catch((error: unknown) => {
+          throw notPosted({ error, path });
+        });
+      if (size > upload.maxBytes) {
+        throw new Error(
+          `${path} is ${Math.round(size / 1_000_000)}MB, over the ${upload.maxBytes / 1_000_000}MB upload limit, so nothing was posted.`
+        );
+      }
+      sized.push({
+        name: filename ?? (posix.basename(path) || 'file'),
+        path,
+        size,
+      });
     }
-    const name = filename ?? path.split('/').pop() ?? 'file';
 
     const ctx = channelContext(context.requestContext);
     const resolved =
@@ -88,67 +160,59 @@ export const uploadFileTool = createTool({
       throw new Error('No current thread to upload to.');
     }
     assertCanPostTo({ target: resolved, ctx });
-    if (resolved.type !== 'user') {
-      await joinChannel(resolved.id);
+    const destination = slackDestination(resolved);
+    if (destination.channel) {
+      await joinChannel(destination.channel);
     }
-    const destination = await slackDestination(resolved);
-
-    const created = await slack.webClient.files.getUploadURLExternal({
-      filename: name,
-      length: stat.size,
-    });
-    if (!(created.upload_url && created.file_id)) {
-      throw new Error('Slack did not return an upload URL.');
-    }
-    const source = await sandbox.retryOnDead(() =>
-      // The read is drained at whatever rate Slack accepts bytes, and the idle
-      // window defaults to the 60s request timeout, so a large file over a
-      // slow link trips it partway through. 0 disables it.
-      sandbox.e2b.files.read(path, {
-        format: 'stream',
-        streamIdleTimeoutMs: 0,
-      })
-    );
-    let uploaded = 0;
-    const body = source.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          uploaded += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-      })
-    );
-    // Node's undici requires `duplex: 'half'` for a stream body, and the DOM
-    // `RequestInit` type does not declare it.
-    const streamed: RequestInit & { duplex: 'half' } = {
-      body,
-      duplex: 'half',
-      method: 'POST',
-    };
-    const sent = await fetch(created.upload_url, streamed);
-    if (!sent.ok) {
-      throw new Error(`Upload to Slack failed with ${sent.status}.`);
-    }
-    // A stream E2B reclaims server-side ends cleanly rather than erroring, and
-    // Slack accepts a body shorter than the promised length, so a truncated
-    // file would otherwise publish looking intact.
-    if (uploaded !== stat.size) {
+    const channel = destination.userId
+      ? (
+          await slack.webClient.conversations.open({
+            users: destination.userId,
+          })
+        ).channel?.id
+      : destination.channel;
+    if (!channel) {
       throw new Error(
-        `${path} was truncated in transit: sent ${uploaded} of ${stat.size} bytes. Nothing was posted to Slack, try the upload again.`
+        'That destination has no channel to upload to, so nothing was uploaded.'
       );
     }
-    await slack.webClient.files.completeUploadExternal({
-      channel_id: destination.channel,
-      files: [{ id: created.file_id, title: name }],
-      initial_comment: comment && neutralizeBroadcasts(comment),
-      thread_ts: destination.threadTs,
-    });
-    const fileId = created.file_id;
 
-    return {
-      filename: name,
-      path,
-      fileId,
-    };
+    const sent = await Promise.all(
+      sized.map(async (file) => {
+        try {
+          const fileId = await sendToSlack({
+            file,
+            sandbox,
+            signal: context.abortSignal,
+          });
+          return { filename: file.name, path: file.path, fileId };
+        } catch (error) {
+          context.abortSignal?.throwIfAborted();
+          throw notPosted({ error, path: file.path });
+        }
+      })
+    );
+    // Mastra stops waiting for a stopped tool but does not cancel it.
+    context.abortSignal?.throwIfAborted();
+    const [first, ...rest] = sent.map(({ fileId, filename }) => ({
+      id: fileId,
+      title: filename,
+    }));
+    if (!first) {
+      throw new Error('No files to upload.');
+    }
+    spendUpload(context.requestContext);
+    await slack.webClient.files
+      .completeUploadExternal({
+        channel_id: channel,
+        files: [first, ...rest],
+        initial_comment: comment && neutralizeBroadcasts(comment),
+        thread_ts: destination.threadTs,
+      })
+      .catch((error: unknown) => {
+        refundUpload(context.requestContext);
+        throw error;
+      });
+    return { files: sent };
   },
 });

@@ -1,24 +1,17 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { env } from '@/env';
-import { input, output } from '../types/tools/index';
+import { emoji, image } from '../config';
+import { readSandboxImage } from '../lib/media';
+import { emojiNameSchema, input, output } from '../types/tools/index';
 import { requireSandbox } from '../workspace';
-
-const EMOJI_PROXY_URL =
-  'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji';
 
 export const uploadEmojiTool = createTool({
   id: 'upload_emoji',
   description:
     'Add a custom Slack emoji. Pass path (a sandbox image file) to upload a new emoji, or aliasFor (an existing emoji name) to create an alias instead. Exactly one of the two is required.',
   inputSchema: input({
-    name: z
-      .string()
-      .regex(
-        /^[a-z0-9_+-]+$/,
-        'Emoji names are lowercase letters, numbers, dashes, and underscores only, no spaces or colons.'
-      )
-      .describe('The new emoji name, without colons.'),
+    name: emojiNameSchema.describe('The new emoji name, without colons.'),
     path: z
       .string()
       .optional()
@@ -38,9 +31,6 @@ export const uploadEmojiTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: 'uploading an emoji' }),
-      output: ({ output: out }) => ({
-        summary: `added :${out?.name ?? ''}:`,
-      }),
     },
   },
   execute: async ({ name, path, aliasFor }, context) => {
@@ -52,31 +42,30 @@ export const uploadEmojiTool = createTool({
     const headers = { authorization: `Bearer ${env.EMOJI_PROXY_TOKEN}` };
 
     let response: Response;
-    if (aliasFor) {
-      response = await fetch(`${EMOJI_PROXY_URL}/alias`, {
-        method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ name, alias_for: aliasFor }),
-      });
-    } else {
-      if (!path) {
-        throw new Error('Pass path to upload a new emoji.');
-      }
+    if (path) {
       const sandbox = await requireSandbox(context.requestContext);
-      const bytes = await sandbox.retryOnDead(() =>
-        sandbox.e2b.files.read(path, { format: 'bytes' })
-      );
+      const { data } = await readSandboxImage({
+        maxBytes: image.maxViewBytes,
+        path,
+        sandbox,
+      });
       const form = new FormData();
       form.set('name', name);
       form.set(
         'file',
-        new Blob([new Uint8Array(bytes)]),
+        new Blob([new Uint8Array(data)]),
         path.split('/').pop() ?? name
       );
-      response = await fetch(`${EMOJI_PROXY_URL}/upload`, {
+      response = await fetch(`${emoji.proxyUrl}/upload`, {
         method: 'POST',
         headers,
         body: form,
+      });
+    } else {
+      response = await fetch(`${emoji.proxyUrl}/alias`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ name, alias_for: aliasFor }),
       });
     }
 

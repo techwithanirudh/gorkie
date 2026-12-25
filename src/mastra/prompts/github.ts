@@ -20,6 +20,9 @@ export async function githubPrompt({
   if (access.state === 'disconnected') {
     return '<github>\nGitHub is not connected for the person asking, so no github_ tool can run. Point them at Home in App Home to sign in.\n</github>';
   }
+  if (!access.direct) {
+    return `<github>\nGitHub is connected for the person asking, as ${access.credential.login}, but it does not run in this thread: every github_ tool here only hands the work over to a DM with them, and github_checkout and github_push_branch are not available. When the task needs their GitHub, call the github_ tool that fits and follow the handoff it returns. Do not start the work here or suggest connecting.\n</github>`;
+  }
 
   return `<github>\nGitHub is connected for the person asking, as ${access.credential.login}. Every github_ tool is already loaded; do not search for one and do not suggest connecting. If you have no github_ tools despite this, they failed to load: say GitHub tools could not load just now and to try again shortly. A tool that refuses explains why and what to do instead, so follow what it hands back rather than looking for another way through.\n</github>`;
 }

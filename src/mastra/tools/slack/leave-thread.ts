@@ -14,13 +14,10 @@ export const leaveThreadTool = createTool({
   transform: {
     display: {
       input: () => ({ summary: null }),
-      output: ({ output }) => ({
-        summary: `left thread ${output?.threadId ?? ''}`,
-      }),
     },
   },
   execute: async (_input, context) => {
-    const { threadId } = channelContext(context?.requestContext);
+    const { threadId } = channelContext(context.requestContext);
     if (!threadId) {
       throw new Error('No current thread.');
     }

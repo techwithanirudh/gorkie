@@ -1,23 +1,11 @@
-const SLACK_APP_HOME_BLOCK_LIMIT = 100;
-
-type Block = Record<string, unknown>;
-
-export interface HomeSection {
-  fixed: Block[];
-  overflow?: (dropped: number) => Block;
-  rows?: Block[][];
-  trailing?: Block[];
-}
+import type { Block, HomeSection } from '../../types';
 
 export function fitHome(sections: HomeSection[]): Block[] {
   const reserved = sections.filter((section) => section.rows?.length).length;
+  // Slack caps an App Home view at 100 blocks.
   let budget =
-    SLACK_APP_HOME_BLOCK_LIMIT -
-    sections.reduce(
-      (total, section) =>
-        total + section.fixed.length + (section.trailing?.length ?? 0),
-      0
-    ) -
+    100 -
+    sections.reduce((total, section) => total + section.fixed.length + 1, 0) -
     reserved;
 
   return sections.flatMap((section) => {
@@ -32,7 +20,7 @@ export function fitHome(sections: HomeSection[]): Block[] {
       ...section.fixed,
       ...rows.slice(0, taken).flat(),
       ...(dropped > 0 && section.overflow ? [section.overflow(dropped)] : []),
-      ...(section.trailing ?? []),
+      { type: 'divider' },
     ];
   });
 }

@@ -7,14 +7,14 @@ import { countInstallations } from '../../lib/github';
 import { githubAccessToken } from '../../lib/github/token';
 import { usage } from '../../lib/limits';
 import { logger } from '../../lib/logger';
-import type { GitHubCredential } from '../../types';
+import type { HomeSection } from '../../types';
 import { slack } from '../client';
 import { banNotice } from '../moderation/cards';
 import { banStatus } from '../moderation/gate';
-import { heading, note } from './blocks';
+import { heading, note, unavailable } from './blocks';
 import { githubBlocks } from './github';
 import { customInstructionsBlocks } from './instructions';
-import { fitHome, type HomeSection } from './limit';
+import { fitHome } from './limit';
 import { mcpServersBlocks } from './mcp';
 import { scheduledTasksBlocks } from './scheduled-tasks';
 import { usageBlocks } from './usage';
@@ -46,43 +46,32 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
       ],
     };
   }
-  const credentialResult: Promise<{
-    credential: GitHubCredential | undefined;
-    unreadable: boolean;
-  }> = getGitHubCredential(userId).then(
-    (credential) => ({ credential, unreadable: false }),
-    (error) => {
-      logger.error('[app-home] section failed to load', {
-        error,
+  const [instructions, mcpServers, github, scheduled, usageRows] =
+    await Promise.all([
+      settled({
+        label: 'instructions',
+        userId,
+        work: getInstructions(userId).then((text) => ({ text })),
+      }),
+      settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
+      settled({
         label: 'github',
         userId,
-      });
-      return { credential: undefined, unreadable: true };
-    }
-  );
-
-  const [
-    instructions,
-    mcpServers,
-    { credential, unreadable },
-    github,
-    scheduled,
-    usageRows,
-  ] = await Promise.all([
-    settled({ label: 'instructions', userId, work: getInstructions(userId) }),
-    settled({ label: 'mcp', userId, work: listMCPServers(userId) }),
-    credentialResult,
-    settled({ label: 'settings', userId, work: getGitHubSettings(userId) }),
-    settled({
-      label: 'scheduled',
-      userId,
-      work: scheduledTasksBlocks(userId),
-    }),
-    settled({ label: 'usage', userId, work: usage(userId) }),
-  ]);
+        work: Promise.all([
+          getGitHubCredential(userId),
+          getGitHubSettings(userId),
+        ]).then(([credential, settings]) => ({ credential, ...settings })),
+      }),
+      settled({
+        label: 'scheduled',
+        userId,
+        work: scheduledTasksBlocks(userId),
+      }),
+      settled({ label: 'usage', userId, work: usage(userId) }),
+    ]);
   // The stored token lasts 8 hours and only githubAccessToken refreshes it, so
   // checking with it directly fails for anyone idle that long.
-  const token = credential
+  const token = github?.credential
     ? await githubAccessToken(userId).catch((error: unknown) => {
         logger.warn('[app-home] could not refresh the GitHub token', {
           error,
@@ -109,19 +98,14 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
             ],
           })
         ),
-        { type: 'divider' },
       ],
     },
     ...(usageRows ? [usageBlocks(usageRows)] : []),
-    customInstructionsBlocks(instructions),
-    githubBlocks({
-      credential,
-      installations,
-      permission: github?.permission ?? 'write',
-      threads: github?.threads === true,
-      unreadable,
-    }),
-    mcpServersBlocks(mcpServers ?? []),
+    instructions
+      ? customInstructionsBlocks(instructions.text)
+      : unavailable('Custom Instructions'),
+    githubBlocks({ github, installations }),
+    mcpServers ? mcpServersBlocks(mcpServers) : unavailable('MCP Servers'),
     ...(scheduled ? [scheduled] : []),
   ];
 
@@ -130,4 +114,12 @@ async function buildHomeView(userId: string): Promise<Record<string, unknown>> {
 
 export async function publishHome(userId: string): Promise<void> {
   await slack.publishHomeView(userId, await buildHomeView(userId));
+}
+
+// Not awaited from a modal submit: Slack needs the ack within 3 s, and a
+// publish that runs past it shows "trouble connecting" over a saved change.
+export function refreshHome(userId: string): void {
+  publishHome(userId).catch((error: unknown) => {
+    logger.error('[app-home] publishHome failed', { error, userId });
+  });
 }

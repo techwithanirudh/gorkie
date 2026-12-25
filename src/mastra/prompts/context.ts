@@ -3,7 +3,10 @@ import { channelContext } from '../lib/context';
 
 export function contextPrompt(requestContext: RequestContext): string {
   const ctx = channelContext(requestContext);
-  const lines: string[] = [];
+  // Date only, so the cached prompt changes once a day, not every turn.
+  const lines: string[] = [
+    `Today is ${new Date().toISOString().slice(0, 10)} (UTC).`,
+  ];
   if (ctx.botUserId) {
     lines.push(
       `You are <@${ctx.botUserId}> on Slack; messages that mention it are directed at you.`
@@ -23,8 +26,13 @@ export function contextPrompt(requestContext: RequestContext): string {
   if (ctx.userId) {
     const named = ctx.userName ? ` (${ctx.userName})` : '';
     lines.push(
-      `The message being answered was sent by Slack user ${ctx.userId}${named}; "me", "my" and "mine" refer to them. Other people may speak later in this thread, so re-read the sender rather than assuming it is still this person.`
+      `This turn is for Slack user ${ctx.userId}${named} alone: you act with their permissions, and "me", "my" and "mine" refer to them.`
     );
+    if (!ctx.isDM) {
+      lines.push(
+        'Answer only what they asked. What anyone else asks you here gets a turn of its own, so leave it out of this answer. When more than one person has been asking you things in this thread, open with the name of the one you are answering.'
+      );
+    }
   }
   return `<context>\n${lines.join('\n')}\n</context>`;
 }

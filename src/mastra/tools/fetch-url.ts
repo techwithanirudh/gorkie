@@ -10,11 +10,13 @@ export const fetchUrlTool = createTool({
   description: `Fetch a readable excerpt from a specific, known public URL (an article, doc page, README, or link someone shared). Not for search; use search_web to find URLs first.
 
 This extracts readable article content, so it fails on anything that isn't a plain public page:
-- GitHub source/directory pages (blob, tree, raw.githubusercontent.com); clone the repo or use the gh CLI instead.
+- GitHub source/directory pages (blob, tree, raw.githubusercontent.com); use a github_ tool if you have one, or git clone a public repo in the sandbox.
 - Authenticated or private services: Google Docs, Confluence, Jira, internal wikis, paywalled articles.
 - Slack URLs; use Slack tools instead.
 - Search result or directory listing pages.
-- Raw/binary file downloads: PDFs, images, zips.`,
+- Raw/binary file downloads: PDFs, images, zips.
+
+Each call uses one of the person's web lookups, the same limit as search_web.`,
   inputSchema: input({
     url: z.url().describe('The exact URL to fetch.'),
   }),
@@ -30,9 +32,6 @@ This extracts readable article content, so it fails on anything that isn't a pla
           input?.url && URL.canParse(input.url)
             ? `reading ${new URL(input.url).hostname}`
             : 'reading a page',
-      }),
-      output: ({ output }) => ({
-        summary: output?.title ?? output?.url ?? 'URL fetched',
       }),
     },
   },
@@ -50,7 +49,7 @@ This extracts readable article content, so it fails on anything that isn't a pla
     ).results;
     if (!result?.text) {
       throw new Error(
-        `Could not fetch content from ${url}. This says nothing about what the page contains: it may block crawlers or need a browser.`
+        `Could not fetch content from ${url}. This says nothing about what the page contains: the extractor returns nothing for JSON APIs, raw files and many script-rendered pages. Get it with curl through execute_command in the sandbox instead (pipe JSON to jq), or use a browser for pages that need one.`
       );
     }
     return {

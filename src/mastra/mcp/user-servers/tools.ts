@@ -1,7 +1,9 @@
+import { userMCP } from '../../config';
 import { listMCPServers, setMCPServerError } from '../../db/queries/mcps';
 import { logger } from '../../lib/logger';
+import { annotatedTool } from '../../types';
 import { describeMCPError } from '../errors';
-import { annotatedTool, coverageKey, unlabelledServers } from './approval';
+import { coverageKey, unlabelledServers } from './approval';
 import { dropClient, resolveClient } from './client';
 
 export async function userMCPTools({
@@ -10,22 +12,27 @@ export async function userMCPTools({
   userId: string;
 }): Promise<Record<string, unknown>> {
   try {
-    const servers = await listMCPServers(userId);
+    const servers = (await listMCPServers(userId)).filter(
+      ({ tokenUnreadable }) => !tokenUnreadable
+    );
     if (servers.length === 0) {
-      await dropClient(userId);
+      dropClient(userId);
       return {};
     }
-    const client = await resolveClient({ servers, userId });
-    const { tools, errorDetails } = await client.listToolsWithErrors();
+    const { blocked, client } = await resolveClient({ servers, userId });
+    const { tools, errorDetails } = await client.listToolsWithErrors({
+      perServerTimeoutMs: userMCP.discoveryTimeoutMs,
+    });
 
+    const listed = Object.values(tools).map(
+      (tool) => annotatedTool.safeParse(tool).data
+    );
     for (const server of servers) {
-      const own = Object.keys(tools).filter((id) =>
-        id.startsWith(`${server.name}_`)
+      const own = listed.filter(
+        (tool) => tool?.mcpMetadata?.serverName === server.name
       );
       const labelled = own.some(
-        (id) =>
-          annotatedTool.safeParse(tools[id]).data?.mcp?.annotations
-            ?.readOnlyHint !== undefined
+        (tool) => tool?.mcp?.annotations?.readOnlyHint !== undefined
       );
       const key = coverageKey({ serverName: server.name, userId });
       if (own.length > 0 && !labelled) {
@@ -38,16 +45,24 @@ export async function userMCPTools({
     await Promise.all(
       servers.map(async (server) => {
         const details = errorDetails[server.name];
-        await setMCPServerError({
-          userId,
-          name: server.name,
-          error: details ? await describeMCPError({ server, details }) : null,
-        });
+        const error =
+          blocked.get(server.name) ??
+          (details ? await describeMCPError({ server, details }) : null);
+        if (error !== (server.lastError ?? null)) {
+          await setMCPServerError({ userId, name: server.name, error }).catch(
+            (writeError: unknown) =>
+              logger.warn('[mcp] failed to record a server error', {
+                error: writeError,
+                name: server.name,
+                userId,
+              })
+          );
+        }
       })
     );
     return tools;
   } catch (error) {
-    logger.debug('[mcp] failed to list user servers', { error, userId });
+    logger.warn('[mcp] failed to list user servers', { error, userId });
     return {};
   }
 }

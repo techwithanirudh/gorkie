@@ -8,7 +8,6 @@ import {
   Workspace,
 } from '@mastra/core/workspace';
 import { E2BSandbox } from '@mastra/e2b';
-import { sandbox as config } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
 import { E2BFilesystem } from './filesystem';
@@ -35,35 +34,27 @@ export function usedSandbox(requestContext: RequestContext): boolean {
 export async function requireSandbox(
   requestContext: RequestContext
 ): Promise<E2BSandbox> {
-  // Without a thread the `sandbox` resolver hands back the shared
-  // `__unscoped__` scratch sandbox, which a tool must never run commands in.
   if (!channelContext(requestContext).threadId) {
     throw new Error(
       'No Slack thread bound for this run, so a sandbox tool cannot run here.'
     );
   }
   const sandbox = await getSandbox(requestContext);
-  if (!sandbox) {
-    throw new Error('No sandbox available.');
-  }
   await sandbox.ensureRunning();
   return sandbox;
 }
 
 export async function getSandbox(
   requestContext: RequestContext
-): Promise<E2BSandbox | undefined> {
+): Promise<E2BSandbox> {
   const sandbox = await workspace.resolveSandbox({ requestContext });
   if (!(sandbox instanceof E2BSandbox)) {
-    return;
+    throw new Error('No sandbox available.');
   }
   reached.add(requestContext);
   return sandbox;
 }
 
-// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
-// `onAbort`/`onError` call this too, or the sandbox stays live until its own
-// timeout.
 export async function pauseSandbox(
   requestContext: RequestContext
 ): Promise<void> {
@@ -73,7 +64,7 @@ export async function pauseSandbox(
   const { threadId } = channelContext(requestContext);
   try {
     const sandbox = await getSandbox(requestContext);
-    await sandbox?.retryOnDead(() => sandbox.e2b.pause());
+    await sandbox.retryOnDead(() => sandbox.e2b.pause());
   } catch (error) {
     logger.debug('[sandbox] failed to pause', { error });
   }
@@ -84,6 +75,17 @@ export async function pauseSandbox(
 
 export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
+
+// The dev server and the built bundle run from different directories.
+const foundSkillsPath = [
+  resolve(process.cwd(), 'workspace/skills'),
+  resolve(process.cwd(), '../../../workspace/skills'),
+  resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
+].find(existsSync);
+if (!foundSkillsPath) {
+  throw new Error(`No workspace/skills folder found from ${process.cwd()}.`);
+}
+export const skillsPath = foundSkillsPath;
 
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',
@@ -97,28 +99,11 @@ export const workspace: Workspace = new Workspace({
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
-    if (!sandbox) {
-      throw new Error('No E2B sandbox available for filesystem.');
-    }
-
-    return new E2BFilesystem({
-      sandbox,
-      basePath: config.workdir,
-    });
+    return new E2BFilesystem(sandbox);
   },
   sandboxCacheKey: ({ requestContext }) =>
     channelContext(requestContext).threadId ?? '__unscoped__',
-  skillSource: new LocalSkillSource({
-    basePath:
-      [
-        resolve(process.cwd(), 'workspace/skills'),
-        resolve(process.cwd(), '../../../workspace/skills'),
-        resolve(
-          dirname(fileURLToPath(import.meta.url)),
-          '../../workspace/skills'
-        ),
-      ].find(existsSync) ?? resolve(process.cwd(), 'workspace/skills'),
-  }),
+  skillSource: new LocalSkillSource({ basePath: skillsPath }),
   skills: ['.'],
   tools: {
     [WORKSPACE_TOOLS.FILESYSTEM.READ_FILE]: {
@@ -126,15 +111,14 @@ export const workspace: Workspace = new Workspace({
       // read_file types media by extension, so a mislabeled file becomes a bad
       // image part. Images go through view_image, which types by bytes.
       mediaTypes: ['application/pdf'],
+      // A PDF inlined whole is tokenized as text and can overflow the context.
+      maxMediaBytes: 2 * 1024 * 1024,
     },
-    [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: {
-      name: WRITE_FILE,
-      requireReadBeforeWrite: true,
-    },
-    [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: {
-      name: EDIT_FILE,
-      requireReadBeforeWrite: true,
-    },
+    // No requireReadBeforeWrite: Mastra clears the read mark after every
+    // write, so any second write or edit of the same file failed, and shell
+    // reads never count. edit_file still needs old_string to match.
+    [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: { name: WRITE_FILE },
+    [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: { name: EDIT_FILE },
     [WORKSPACE_TOOLS.FILESYSTEM.LIST_FILES]: { name: LIST_FILES },
     [WORKSPACE_TOOLS.FILESYSTEM.DELETE]: { name: DELETE_FILE },
     [WORKSPACE_TOOLS.FILESYSTEM.FILE_STAT]: { name: FILE_STAT },

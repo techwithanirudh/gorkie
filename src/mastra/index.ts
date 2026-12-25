@@ -11,16 +11,23 @@ import orchestrator from './agents/orchestrator';
 import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
-import { setChat } from './chat/instance';
-import { setMastra } from './chat/mastra-instance';
-import { TurnDrainWorker } from './chat/turn-drain';
+import { setChat, setMastra } from './chat/instance';
+import { tellCrashedTasks } from './chat/lost-tasks';
+import { drainTurns } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
 import { buildAllowlist } from './lib/allowed-users';
 import { logger } from './lib/logger';
+import { selfCheck } from './lib/self-check';
 import { LangfuseFeedbackExporter } from './observability/langfuse-feedback';
 import { slackIdentity } from './observability/slack-identity';
-import { prepareScheduledFire } from './schedule-hooks';
+import {
+  prepareScheduledFire,
+  tellFailedFire,
+  tellParkedFire,
+} from './schedule-hooks';
+
+const startedAt = new Date();
 
 process.on('unhandledRejection', (err: unknown) => {
   logger.error('[process] unhandled rejection', { err });
@@ -29,11 +36,8 @@ process.on('uncaughtException', (err: Error) => {
   logger.error('[process] uncaught exception', { err });
 });
 
-const isProduction = env.NODE_ENV === 'production';
-
 export const mastra = new Mastra({
   agents: { orchestrator, summarizer, research, explore },
-  workers: [new TurnDrainWorker()],
   // Socket Mode needs no inbound traffic, and this API has no auth of its own.
   server: { drainTimeout: shutdown.drainTimeoutMs, host: env.HOST },
   backgroundTasks: {
@@ -42,31 +46,42 @@ export const mastra = new Mastra({
     globalConcurrency: backgroundTaskConfig.globalConcurrency,
     perAgentConcurrency: backgroundTaskConfig.perAgentConcurrency,
     defaultTimeoutMs: backgroundTaskConfig.timeoutMs,
-    untilIdleMaxIdleMs: backgroundTaskConfig.untilIdleMaxIdleMs,
+    // report-task.ts does it, as the person who launched the task.
+    notifyAgentOnFinish: false,
     cleanup: { cleanupIntervalMs: backgroundTaskConfig.cleanupIntervalMs },
   },
-  schedules: { prepare: prepareScheduledFire },
-  // Polls every 10s. Left to sleep until the next known fire, a schedule
-  // created while the server runs is missed until a restart, because the
-  // wake that create() publishes never reaches the running scheduler.
+  schedules: {
+    prepare: prepareScheduledFire,
+    onFinish: tellParkedFire,
+    onError: tellFailedFire,
+  },
+  // Polls every 10s, so a schedule still fires if the wake sent when it was
+  // created or changed is missed.
   scheduler: { enabled: true },
-  storage: isProduction
-    ? postgresStore
-    : new MastraCompositeStore({
-        id: 'composite-storage',
-        default: postgresStore,
-        domains: {
-          observability: await new DuckDBStore({
-            path: join(env.PROJECT_ROOT, 'observability.duckdb'),
-          }).getStore('observability'),
-        },
-      }),
+  storage:
+    env.NODE_ENV === 'production'
+      ? postgresStore
+      : new MastraCompositeStore({
+          id: 'composite-storage',
+          default: postgresStore,
+          domains: {
+            observability: await new DuckDBStore({
+              path: join(env.PROJECT_ROOT, 'observability.duckdb'),
+            }).getStore('observability'),
+          },
+        }),
   observability: new Observability({
     configs: {
       default: {
         excludeSpanTypes: [
           SpanType.MAPPING,
           SpanType.MEMORY_OPERATION,
+          // One span per model call, each holding the whole prompt: with
+          // screenshots in context that is up to 60MB of base64 per step,
+          // copied and serialized by tracing and the Langfuse exporter. A
+          // 20-screenshot turn pushed gorkie past 2GB and froze it (Dec 6).
+          SpanType.MODEL_INFERENCE,
+          SpanType.MODEL_CHUNK,
           SpanType.MODEL_STEP,
           SpanType.PROCESSOR_RUN,
           SpanType.SKILL_ACTION,
@@ -74,13 +89,15 @@ export const mastra = new Mastra({
         ],
         serviceName: 'orchestrator',
         exporters: [
-          ...(isProduction ? [] : [new MastraStorageExporter()]),
+          ...(env.NODE_ENV === 'production'
+            ? []
+            : [new MastraStorageExporter()]),
           new LangfuseFeedbackExporter(),
           new LangfuseExporter({
             baseUrl: env.LANGFUSE_BASE_URL,
             environment: env.NODE_ENV,
             publicKey: env.LANGFUSE_PUBLIC_KEY,
-            realtime: !isProduction,
+            realtime: env.NODE_ENV !== 'production',
             secretKey: env.LANGFUSE_SECRET_KEY,
           }),
         ],
@@ -91,27 +108,34 @@ export const mastra = new Mastra({
   logger,
 });
 
-await runMigrations();
-setMastra(mastra);
+// The generated server entry calls mastra.shutdown() on SIGTERM.
+const shutdownMastra = mastra.shutdown.bind(mastra);
+mastra.shutdown = async ({ drainTimeout = shutdown.drainTimeoutMs } = {}) => {
+  const deadline = Date.now() + drainTimeout;
+  await drainTurns({ drainTimeout, mastra });
+  await shutdownMastra({ drainTimeout: Math.max(0, deadline - Date.now()) });
+};
 
-const channels = orchestrator.getChannels();
-if (!channels) {
-  throw new Error('The orchestrator has no Slack channels configured.');
+// Mastra's server starts the workers as soon as this module has loaded, so the
+// chat client and the opt-in list have to be ready before then.
+try {
+  await runMigrations();
+  setMastra(mastra);
+  const channels = orchestrator.getChannels();
+  if (!channels) {
+    throw new Error('The orchestrator has no Slack channels configured.');
+  }
+  await channels.initialize(mastra);
+  if (!channels.sdk) {
+    throw new Error('Channels initialized without a chat instance.');
+  }
+  setChat(channels.sdk);
+  await selfCheck();
+  registerEvents();
+  await buildAllowlist();
+  await tellCrashedTasks({ mastra, startedAt });
+  logger.info('[agent] online');
+} catch (err) {
+  logger.error('[agent] initialization failed', { err });
+  process.exit(1);
 }
-channels
-  .initialize(mastra)
-  .then(async () => {
-    const { sdk } = channels;
-    if (!sdk) {
-      throw new Error('Channels initialized without a chat instance.');
-    }
-    setChat(sdk);
-    registerEvents();
-    await buildAllowlist();
-    await mastra.startWorkers();
-    logger.info('[agent] online');
-  })
-  .catch((err: unknown) => {
-    logger.error('[agent] initialization failed', { err });
-    process.exit(1);
-  });

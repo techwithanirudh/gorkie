@@ -1,21 +1,13 @@
 import { refreshToken } from '@octokit/oauth-methods';
-import { z } from 'zod';
 import { env } from '@/env';
 import {
   getGitHubCredential,
   removeGitHubCredential,
   setGitHubCredential,
 } from '../../db/queries/github';
-import type { GitHubCredential } from '../../types';
+import { type GitHubCredential, refreshErrorSchema } from '../../types';
 import { logger } from '../logger';
 import { toAccount } from './device-flow';
-
-const refreshErrorSchema = z.object({
-  status: z.number().optional(),
-  response: z
-    .object({ data: z.object({ error: z.string().optional() }).optional() })
-    .optional(),
-});
 
 const refreshes = new Map<string, Promise<string | undefined>>();
 
@@ -28,6 +20,7 @@ async function refreshAccount({
   spent: string;
   userId: string;
 }): Promise<string | undefined> {
+  let refreshed: ReturnType<typeof toAccount>;
   try {
     const { authentication } = await refreshToken({
       clientId: env.GITHUB_APP_CLIENT_ID,
@@ -35,12 +28,7 @@ async function refreshAccount({
       clientType: 'github-app',
       refreshToken: spent,
     });
-    const refreshed = toAccount(authentication);
-    await setGitHubCredential({
-      credential: { ...refreshed, login: account.login },
-      userId,
-    });
-    return refreshed.token;
+    refreshed = toAccount(authentication);
   } catch (error) {
     // Never log `error` directly: an octokit refresh failure carries the
     // client_secret and refresh_token. Pull out only the status and error code.
@@ -64,6 +52,20 @@ async function refreshAccount({
     }
     return current?.token;
   }
+  const save = async () => {
+    // Disconnect or a new sign-in may have replaced the row while GitHub answered.
+    const current = await getGitHubCredential(userId);
+    if (current?.refreshToken !== spent) {
+      return current?.token;
+    }
+    await setGitHubCredential({
+      credential: { ...refreshed, login: account.login },
+      userId,
+    });
+    return refreshed.token;
+  };
+  // The old refresh token is spent, so losing this pair signs the person out.
+  return save().catch(save);
 }
 
 export async function githubAccessToken(

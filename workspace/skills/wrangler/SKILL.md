@@ -5,13 +5,11 @@ description: Cloudflare Workers CLI for deploying and developing Workers and the
 
 # Wrangler CLI
 
-Your knowledge of Wrangler flags and config may be outdated. **Prefer retrieval over pre-training** for any Wrangler task.
-
 ## No Auth
 
-gorkie has **no Cloudflare account and cannot log in**. Never run `wrangler login` or `wrangler whoami`: they will hang waiting for a browser. For static sites, serve them as a Worker with static assets instead (see [config-and-bindings.md](references/config-and-bindings.md)) and deploy with `wrangler deploy`.
+gorkie has **no Cloudflare account and cannot log in**. Never run `wrangler login` or `wrangler whoami`: they will hang waiting for a browser. For static sites, serve them as a Worker with static assets instead (see [config-and-bindings.md](references/config-and-bindings.md)) and deploy with `wrangler deploy --temporary`.
 
-Instead use **Temporary Accounts for Agents** (`--temporary`), which only works with `wrangler deploy`:
+Instead use **Temporary Accounts for Agents**. Pass `--temporary` to every command that reaches Cloudflare: `deploy`, `delete`, `tail`, `rollback`, `versions`, `secret`, `kv`, `d1`, `hyperdrive` and `queues`. `wrangler help` does not list the flag. Without it they fail asking for `CLOUDFLARE_API_TOKEN`:
 
 ```bash
 # Deploy without any account. Provisions a throwaway account, deploys, and prints
@@ -20,7 +18,7 @@ wrangler deploy --temporary
 ```
 
 - The account is created automatically, no signup or token. Wrangler returns a public `*.workers.dev` URL and a `https://dash.cloudflare.com/claim-preview?claimToken=...` link.
-- **Always share BOTH** with the user: the live URL (to view) and the claim URL (to keep it permanently, including any bindings/databases). Unclaimed accounts auto-delete after 60 minutes.
+- **Always share BOTH** with the user: the live URL (to view) and the claim URL (to keep it permanently, including any bindings/databases), and say when the live URL stops working. Unclaimed accounts auto-delete after 60 minutes.
 - To iterate, edit the code and re-run `wrangler deploy --temporary` within the 60-minute window: it reuses the same temporary account.
 - A fresh `*.workers.dev` subdomain may take a minute or two to get its TLS cert; a brief `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` right after deploy is normal, retry shortly.
 - Temporary accounts only support Workers, Workers Static Assets, Workers KV, D1, Durable Objects, Hyperdrive, Queues, and SSL/TLS certificates. Don't reach for R2, Vectorize, Workers AI, Containers, Workflows, Pipelines, or Secrets Store: they need a real account and will fail.
@@ -50,12 +48,12 @@ npx create-cloudflare@latest my-app
 | Task | Command |
 |------|---------|
 | Start local dev server | `wrangler dev` |
-| Deploy to Cloudflare | `wrangler deploy` |
+| Deploy to Cloudflare | `wrangler deploy --temporary` |
 | Deploy dry run | `wrangler deploy --dry-run` |
 | Generate TypeScript types | `wrangler types` |
 | Profile Worker startup time | `wrangler check startup` |
-| View live logs | `wrangler tail` |
-| Delete Worker | `wrangler delete` |
+| View live logs | `wrangler tail --temporary` |
+| Delete Worker | `wrangler delete --temporary` |
 
 ---
 
@@ -84,11 +82,7 @@ For anything past a basic deploy, load the detail files (retrieval-first, confir
 1. **Use Wrangler over raw API calls**: it is preinstalled (`wrangler --version`, v4.x+); prefer it to hand-built requests.
 2. **Version control `wrangler.jsonc`**: prefer JSON over TOML (newer features are JSON-only) and treat it as source of truth for Worker config.
 3. **Set `compatibility_date`**: use a recent date and update it periodically to pick up new runtime features. Check https://developers.cloudflare.com/workers/configuration/compatibility-dates/
-4. **Generate types (`wrangler types`)**: after every config change, and again in CI to catch binding mismatches.
-5. **Use automatic provisioning**: omit resource IDs for auto-creation on deploy.
-6. **Use environments**: separate staging/production with `env.staging`, `env.production`.
-7. **Local dev defaults to local storage**: bindings use local simulation unless `remote: true`; test locally with `wrangler dev` before deploying.
-8. **Use `.dev.vars` for local secrets**: never commit secrets to config.
-9. **Use `--dry-run` before major deploys**: validate changes without deploying.
-10. **Profile Worker startup**: run `wrangler check startup` to measure startup time and catch scripts that exceed the startup time limit.
-11. **Never embed secrets in commands**: use interactive prompts (`wrangler secret put`), file-based input (`wrangler secret bulk`), or secure CI environment variables. Never echo, log, or pass secret values as CLI arguments.
+4. **Use automatic provisioning**: omit resource IDs for auto-creation on deploy.
+5. **Local dev defaults to local storage**: bindings use local simulation unless `remote: true`; test locally with `wrangler dev` before deploying.
+6. **Use `.dev.vars` for local secrets**: never commit secrets to config.
+7. **Never embed secrets in commands**: use interactive prompts (`wrangler secret put`), file-based input (`wrangler secret bulk`), or secure CI environment variables. Never echo, log, or pass secret values as CLI arguments.

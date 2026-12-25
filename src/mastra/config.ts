@@ -3,6 +3,11 @@ export const sandbox = {
   template: 'gorkie-workspace:2.0',
   executionTimeout: 15 * 60 * 1000,
   autoBackgroundMs: 2 * 60 * 1000,
+  // Starting a command takes under 2s on a healthy sandbox. A hung one took
+  // 20 to 57s per spawn, and the model kept probing it for many minutes.
+  spawnTimeoutMs: 20_000,
+  // A Slack scan that needs longer than this should be narrowed, not waited on.
+  codeModeTimeoutMs: 5 * 60 * 1000,
   maxJobs: 3,
   timeout: 16 * 60 * 1000,
   // A cold clone or a large push runs well past E2B's 60s request default, and
@@ -11,8 +16,17 @@ export const sandbox = {
   workdir: '/home/user',
 };
 
+// Cloudflare deletes an account made by `wrangler deploy --temporary` after this
+// long unless someone claims it.
+export const temporaryDeploy = {
+  lifetimeMinutes: 60,
+};
+
 export const upload = {
   maxBytes: 1_000_000_000,
+  maxFiles: 10,
+  // Messages with files, not files.
+  maxPerTurn: 5,
 };
 
 export const file = {
@@ -34,17 +48,63 @@ export const image = {
 
 export const agentmail = {
   inbox: 'gorkie@agentmail.to',
-  // Attachments travel base64-encoded inside one MCP request, a third larger.
+  // Attachments travel base64-encoded inside one API request, a third larger.
   maxAttachmentBytes: 10 * 1024 * 1024,
 };
 
 export const agent = {
   id: 'orchestrator',
-  maxTokens: { input: 1_000_000, output: 64_000 },
+  // TokenLimiterProcessor counts system and conversation messages with a
+  // heuristic estimate, not tool schemas or the reply, so the 1M window also
+  // has to hold the tool definitions, the 64k output and the estimate's error.
+  maxTokens: { input: 800_000, output: 64_000 },
   maxProcessorRetries: 2,
   batchWindowMs: 500,
   maxSteps: 1000,
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
+  turnTimeoutMs: 45 * 60 * 1000,
+  // How often a message held back by someone else's turn checks for its own.
+  turnPollMs: 250,
+  // A thread refuses a message while an answer is still being posted, or for the
+  // 15 seconds an expired run keeps its lease.
+  refusedSendMs: 5 * 60_000,
+};
+
+// A YSWS turn cannot answer until ysws_check has run. The checker runs inline,
+// so it gets its own short budget, and the steps on either side are capped so
+// a turn that keeps calling tools still ends with a written answer.
+export const yswsCheck = {
+  timeoutMs: 4 * 60 * 1000,
+  // The checker loses its tools here, so it writes its report before the timeout.
+  reportAfterMs: 3 * 60 * 1000,
+  maxSteps: 25,
+  // Tool steps after the first ysws_lookup before the check is forced.
+  stepsBeforeCheck: 15,
+  // Tool steps after the check before the model must write its answer.
+  stepsAfterCheck: 2,
+};
+
+// Slack documents 10 searches a minute per user token, with a daily limit behind
+// it, and production was blocked after as few as 4 quick ones.
+export const slackSearch = {
+  pace: { limit: 2, intervalMs: 15_000 },
+  // About 90 seconds of queue at that pace.
+  maxQueued: 12,
+  // Slack asks apps to stay under 10 searches for one question.
+  maxPerTurn: 10,
+  // How long after a person's message a turn resumed by wait may still search.
+  waitGrantMs: 24 * 60 * 60 * 1000,
+};
+
+// Reconnecting to Slack after the network drops.
+export const slackSocket = {
+  requestTimeoutMs: 10_000,
+  maxRetryDelayMs: 10_000,
+  handshakeTimeoutMs: 15_000,
+};
+
+export const userMCP = {
+  discoveryTimeoutMs: 10_000,
 };
 
 export const exa = {
@@ -53,8 +113,7 @@ export const exa = {
 };
 
 export const gate = {
-  // Room for the JSON wrapper Output.choice asks for, not just the word.
-  maxTokens: { output: 64 },
+  maxTokens: { output: 16 },
   contextMessages: 8,
   maxMessageChars: 1200,
   timeoutMs: 10_000,
@@ -69,11 +128,9 @@ export const scheduledTasks = {
   minInterval: env.NODE_ENV === 'production' ? 30 * 60 * 1000 : 60 * 1000,
 };
 
-export const workingModel = {
-  ttl: 30 * 60 * 1000,
-};
-
 export const limitWindowHours = 5;
+
+export const dayMs = 24 * 60 * 60 * 1000;
 
 export const limits = {
   tokens: { max: 3_000_000, noun: 'tokens' },
@@ -97,8 +154,9 @@ export const subagent = {
 };
 
 export const wrapUp = {
-  warnBeforeTimeoutMs: 3 * 60 * 1000,
-  stopBeforeTimeoutMs: 2 * 60 * 1000,
+  subagent: { warnBeforeMs: 3 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
+  // The orchestrator needs time to write and post its answer, PR links included.
+  orchestrator: { warnBeforeMs: 5 * 60 * 1000, stopBeforeMs: 2 * 60 * 1000 },
 };
 
 const taskTimeoutMs = 15 * 60 * 1000;
@@ -107,7 +165,8 @@ export const backgroundTasks = {
   globalConcurrency: 10,
   perAgentConcurrency: 5,
   timeoutMs: taskTimeoutMs,
-  untilIdleMaxIdleMs: taskTimeoutMs + 5 * 60 * 1000,
+  // How long an activity card follows a task before it calls it failed.
+  followTimeoutMs: taskTimeoutMs + 5 * 60 * 1000,
   cleanupIntervalMs: 60 * 60 * 1000,
 };
 
@@ -119,20 +178,23 @@ export const threadReads = {
 export const emoji = {
   listTtl: 5 * 60 * 1000,
   searchUrl: 'https://emojis.raygen.dev',
+  proxyUrl: 'https://hackclub-slack-emoji-proxy.vercel.app/api/emoji',
   searchResults: 8,
   searchTimeoutMs: 3000,
 };
 
 export const activity = {
   // Slack refuses the bot past about 50 chat.update calls a minute across
-  // every thread.
+  // every thread, so edits share one limiter at 40 a minute, smoothed.
   editIntervalMs: 2000,
+  slackEdits: { limit: 2, interval: 3000 },
   maxPhases: 8,
   maxTools: 32,
   taskPollMs: 5000,
   // Slack rejects markdown_text past 12,000 characters, so a long answer moves
   // to a new message at the first line break past answerSplitChars.
   answerSplitChars: 10_000,
+  maxMarkdownChars: 12_000,
   maxMessageChars: 11_500,
   maxTitleChars: 48,
   channelLookupMs: 1000,

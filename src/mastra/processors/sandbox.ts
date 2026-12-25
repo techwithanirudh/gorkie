@@ -3,7 +3,7 @@ import type {
   ProcessToolResultArgs,
 } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
-import { getMastra } from '../chat/mastra-instance';
+import { getMastra } from '../chat/instance';
 import { sandbox as sandboxConfig } from '../config';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
@@ -14,7 +14,7 @@ import {
   usedSandbox,
   workspaceToolNames,
 } from '../workspace';
-import { runningJobs } from '../workspace/jobs';
+import { restoreJobs, runningJobCount } from '../workspace/jobs';
 
 async function hasRunningBackgroundTask(
   requestContext: RequestContext
@@ -25,11 +25,7 @@ async function hasRunningBackgroundTask(
     return false;
   }
   try {
-    const { default: orchestrator } = await import('../agents/orchestrator');
-    const thread = await memoryThread({
-      agent: orchestrator,
-      externalThreadId: threadId,
-    });
+    const thread = await memoryThread(threadId);
     if (!thread) {
       return false;
     }
@@ -41,6 +37,20 @@ async function hasRunningBackgroundTask(
   } catch (error) {
     logger.warn('[sandbox] could not check background tasks', { error });
     return true;
+  }
+}
+
+// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
+// `onAbort`/`onError` call this too, or the sandbox stays live until its own
+// timeout.
+export async function pauseIdleSandbox(
+  requestContext: RequestContext
+): Promise<void> {
+  if (
+    runningJobCount(channelContext(requestContext).threadId) === 0 &&
+    !(await hasRunningBackgroundTask(requestContext))
+  ) {
+    await pauseSandbox(requestContext);
   }
 }
 
@@ -59,7 +69,7 @@ export const sandbox = {
     }
     try {
       const sandbox = await getSandbox(requestContext);
-      await sandbox?.retryOnDead(() =>
+      await sandbox.retryOnDead(() =>
         sandbox.e2b.setTimeout(sandboxConfig.timeout)
       );
     } catch (error) {
@@ -68,12 +78,16 @@ export const sandbox = {
   },
   async processOutputResult(args: ProcessOutputResultArgs) {
     const { requestContext, messages } = args;
-    if (
-      requestContext &&
-      runningJobs(channelContext(requestContext).threadId) === 0 &&
-      !(await hasRunningBackgroundTask(requestContext))
-    ) {
-      await pauseSandbox(requestContext);
+    const { threadId } = channelContext(requestContext);
+    const live =
+      requestContext && threadId && usedSandbox(requestContext)
+        ? await getSandbox(requestContext).catch(() => undefined)
+        : undefined;
+    if (live && threadId) {
+      await restoreJobs({ sandbox: live, threadId });
+    }
+    if (requestContext) {
+      await pauseIdleSandbox(requestContext);
     }
     return messages;
   },

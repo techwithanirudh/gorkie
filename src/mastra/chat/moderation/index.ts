@@ -1,8 +1,8 @@
 import { formatSlackUser } from '@chat-adapter/slack/format';
 import type { ActionEvent } from 'chat';
-import { add, type Duration } from 'date-fns';
 import { z } from 'zod';
 import { env } from '@/env';
+import { dayMs } from '../../config';
 import {
   activeBan,
   getModerationEvent,
@@ -10,28 +10,32 @@ import {
 } from '../../db/queries/moderation';
 import { chatChannelId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
-import { type ModerationEvent, slackUserIdSchema } from '../../types';
-import { publishHome } from '../app-home/view';
+import { type ModerationAction, slackUserIdSchema } from '../../types';
+import { refreshHome } from '../app-home/view';
 import { slack } from '../client';
 import { chat } from '../instance';
 import { notify } from '../notify';
-import { decisionCard, reportCard } from './cards';
+import {
+  decisionCard,
+  moderationIds,
+  moderatorsOnly,
+  reportCard,
+} from './cards';
 import { guarded, isModerator } from './gate';
-import { moderationIds } from './ids';
 
-export async function decide({
+export async function recordModeration({
   action,
   actorId,
   userId,
-  duration,
+  durationMs,
   reason,
 }: {
-  action: ModerationEvent['action'];
+  action: ModerationAction;
   actorId: string;
   userId: string;
-  duration?: Duration;
+  durationMs?: number;
   reason?: string;
-}): Promise<ModerationEvent> {
+}): Promise<void> {
   const now = new Date();
   const event = await recordDecision({
     action,
@@ -39,15 +43,16 @@ export async function decide({
     userId,
     reason,
     createdAt: now,
-    expiresAt: action === 'ban' && duration ? add(now, duration) : undefined,
+    expiresAt:
+      action === 'ban' && durationMs
+        ? new Date(now.getTime() + durationMs)
+        : undefined,
   });
-  logger.info(`[moderation] ${action}`, { actorId, duration, userId });
-  publishHome(userId).catch((error: unknown) =>
-    logger.warn('[moderation] could not refresh App Home', { error, userId })
-  );
+  logger.info(`[moderation] ${action}`, { actorId, durationMs, userId });
+  refreshHome(userId);
   if (!env.LOGS_CHANNEL) {
     logger.warn('[moderation] LOGS_CHANNEL is not set, card not posted');
-    return event;
+    return;
   }
   await chat()
     .channel(chatChannelId(env.LOGS_CHANNEL))
@@ -57,11 +62,7 @@ export async function decide({
         error,
       })
     );
-  return event;
 }
-
-const reportFailed =
-  "Couldn't send that report. Message a gorkie moderator instead.";
 
 async function onReport(event: ActionEvent): Promise<void> {
   const tell = (text: string) =>
@@ -76,14 +77,15 @@ async function onReport(event: ActionEvent): Promise<void> {
     if (!env.LOGS_CHANNEL) {
       logger.warn('[moderation] report dropped, LOGS_CHANNEL is not set');
     }
-    await tell(reportFailed);
+    await tell(
+      "Couldn't send that report. Message a gorkie moderator instead."
+    );
     return;
   }
   const { channel } = slack.decodeThreadId(event.threadId);
   const key = `report:${event.user.userId}:${channel}:${event.messageId}`;
   const state = chat().getState();
-  // A day covers repeat clicks; the key expires so the store does not grow.
-  if (!(await state.setIfNotExists(key, true, 24 * 60 * 60 * 1000))) {
+  if (!(await state.setIfNotExists(key, true, dayMs))) {
     await tell('You already reported this one.');
     return;
   }
@@ -94,11 +96,19 @@ async function onReport(event: ActionEvent): Promise<void> {
     .safeParse(event.raw).data?.message.text;
   const link = await slack.webClient.chat
     .getPermalink({ channel, message_ts: event.messageId })
-    .then(({ permalink }) => permalink)
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      logger.warn('[moderation] could not link a reported message', { error });
+    });
   const posted = await chat()
     .channel(chatChannelId(env.LOGS_CHANNEL))
-    .post(reportCard({ link, reporterId: event.user.userId, senderId, text }))
+    .post(
+      reportCard({
+        link: link?.permalink,
+        reporterId: event.user.userId,
+        senderId,
+        text,
+      })
+    )
     .then(() => true)
     .catch((error: unknown) => {
       logger.error('[moderation] could not post a report', { error });
@@ -106,7 +116,9 @@ async function onReport(event: ActionEvent): Promise<void> {
     });
   if (!posted) {
     await state.delete(key);
-    await tell(reportFailed);
+    await tell(
+      "Couldn't send that report. Message a gorkie moderator instead."
+    );
     return;
   }
   logger.info('[moderation] report', {
@@ -116,46 +128,46 @@ async function onReport(event: ActionEvent): Promise<void> {
   await tell('Thanks, the gorkie moderators have it.');
 }
 
+async function liftBanIfStillLive(event: ActionEvent): Promise<void> {
+  if (!isModerator(event.user.userId)) {
+    await notify({
+      messageId: event.messageId,
+      text: moderatorsOnly,
+      thread: event.thread,
+      user: event.user,
+    });
+    return;
+  }
+  const ban = event.value ? await getModerationEvent(event.value) : undefined;
+  if (!ban) {
+    return;
+  }
+  const active = await activeBan(ban.userId);
+  let closed = 'Already lifted or expired.';
+  if (active?.id === ban.id) {
+    await recordModeration({
+      action: 'unban',
+      actorId: event.user.userId,
+      userId: ban.userId,
+    });
+    closed = `Lifted by ${formatSlackUser(event.user.userId)}.`;
+  } else if (active) {
+    closed =
+      'Replaced by a newer ban, so nothing was lifted. Use the newest card.';
+  }
+  await slack
+    .editMessage(
+      event.threadId,
+      event.messageId,
+      decisionCard({ closed, event: ban })
+    )
+    .catch((error: unknown) =>
+      logger.warn('[moderation] could not update the ban card', { error })
+    );
+}
+
 export function registerModeration(): void {
   chat().onAction(moderationIds.report, guarded(onReport));
 
-  // An older card keeps its Unban button, so a click checks the live ban
-  // first and only lifts the ban that card is about.
-  chat().onAction(moderationIds.unban, async (event) => {
-    if (!isModerator(event.user.userId)) {
-      await notify({
-        messageId: event.messageId,
-        text: 'Only Gorkie moderators can do that.',
-        thread: event.thread,
-        user: event.user,
-      });
-      return;
-    }
-    const ban = event.value ? await getModerationEvent(event.value) : undefined;
-    if (!ban) {
-      return;
-    }
-    const active = await activeBan(ban.userId);
-    let closed = 'Already lifted or expired.';
-    if (active?.id === ban.id) {
-      await decide({
-        action: 'unban',
-        actorId: event.user.userId,
-        userId: ban.userId,
-      });
-      closed = `Lifted by ${formatSlackUser(event.user.userId)}.`;
-    } else if (active) {
-      closed =
-        'Replaced by a newer ban, so nothing was lifted. Use the newest card.';
-    }
-    await slack
-      .editMessage(
-        event.threadId,
-        event.messageId,
-        decisionCard({ closed, event: ban })
-      )
-      .catch((error: unknown) =>
-        logger.warn('[moderation] could not update the ban card', { error })
-      );
-  });
+  chat().onAction(moderationIds.unban, liftBanIfStillLive);
 }

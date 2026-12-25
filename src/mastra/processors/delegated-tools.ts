@@ -1,13 +1,5 @@
 import type { Processor } from '@mastra/core/processors';
-import { z } from 'zod';
-
-const delegatedToolChunk = z.looseObject({
-  payload: z.looseObject({
-    toolCallId: z.string(),
-    toolName: z.string(),
-  }),
-  type: z.enum(['tool-call', 'tool-result', 'tool-error']),
-});
+import { delegatedToolChunk } from '../types/progress';
 
 export const delegatedTools = {
   id: 'delegated-tools',

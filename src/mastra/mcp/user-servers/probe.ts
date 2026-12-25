@@ -11,13 +11,13 @@ export async function findMCPConnectionError({
   userId: string;
   server: MCPServerConfig;
 }): Promise<string | undefined> {
-  const url = new URL(server.url);
   const probe = new MCPClient({
     id: `mcp-probe-${userId}-${server.name}`,
+    registerProcessHooks: false,
     servers: {
       [server.name]: {
         connectTimeout: 2000,
-        ...serverConnection({ server, url }),
+        ...serverConnection(server),
       },
     },
   });
@@ -33,18 +33,6 @@ export async function findMCPConnectionError({
       });
       return await describeMCPError({ server, details });
     }
-  } catch (error) {
-    logger.debug('[mcp] connection check failed', {
-      error,
-      name: server.name,
-      userId,
-    });
-    return await describeMCPError({
-      server,
-      details: {
-        message: error instanceof Error ? error.message : String(error),
-      },
-    });
   } finally {
     await probe
       .disconnect()

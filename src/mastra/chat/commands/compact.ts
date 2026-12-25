@@ -3,17 +3,17 @@ import { agent as agentConfig } from '../../config';
 import { logger } from '../../lib/logger';
 import { memoryThread } from '../../lib/memory';
 import type { CommandHandler } from '../../types';
-import { getMastra } from '../mastra-instance';
+import { getMastra } from '../instance';
 import { notify } from '../notify';
 
 async function compactThread(slackThreadId: string): Promise<string> {
   const agent = getMastra().getAgentById(agentConfig.id);
   const memory = await agent.getMemory();
   const om = memory instanceof Memory ? await memory.omEngine : null;
-  if (!(memory && om)) {
+  if (!om) {
     return 'nothing to compact in this thread yet.';
   }
-  const thread = await memoryThread({ agent, externalThreadId: slackThreadId });
+  const thread = await memoryThread(slackThreadId);
   if (!thread?.resourceId) {
     return 'nothing to compact in this thread yet.';
   }
@@ -23,9 +23,9 @@ async function compactThread(slackThreadId: string): Promise<string> {
   }
   const before = (await om.getRecord(threadId, resourceId))
     ?.observationTokenCount;
-  // observe() only folds in new messages once they pass the observation
-  // threshold; reflect() then condenses whatever the log already holds.
-  const observed = await om.observe({ threadId, resourceId });
+  // Without force, observe() skips a thread under the observation threshold,
+  // which is most of them; reflect() then condenses what the log holds.
+  const observed = await om.observe({ force: true, threadId, resourceId });
   const reflected = observed.reflected
     ? observed
     : await om.reflect(threadId, resourceId);

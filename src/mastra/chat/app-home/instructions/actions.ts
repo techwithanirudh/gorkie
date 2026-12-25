@@ -2,7 +2,8 @@ import { Modal, TextInput } from 'chat';
 import { getInstructions, setInstructions } from '../../../db/queries/settings';
 import { chat } from '../../instance';
 import { guarded } from '../../moderation/gate';
-import { publishHome } from '../view';
+import { guardedSave } from '../save';
+import { publishHome, refreshHome } from '../view';
 import { ids } from './ids';
 
 export function registerCustomInstructions(): void {
@@ -46,13 +47,15 @@ export function registerCustomInstructions(): void {
 
   bot.onModalSubmit(
     ids.modal,
-    guarded(async (event) => {
-      const instructions = event.values.instructions?.trim();
-      await setInstructions({
-        userId: event.user.userId,
-        instructions: instructions || undefined,
-      });
-      await publishHome(event.user.userId);
+    guardedSave({
+      field: 'instructions',
+      save: async (event) => {
+        await setInstructions({
+          userId: event.user.userId,
+          instructions: event.values.instructions?.trim() || undefined,
+        });
+        refreshHome(event.user.userId);
+      },
     })
   );
 }
