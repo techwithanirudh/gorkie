@@ -72,26 +72,21 @@ and only call it open if the site takes submissions.
 
 ## Step 2. Fill the hidden shops
 
-Run every search in `requiredSearches`. Then, for each other program in
-`noShopData` that plausibly has the item (its `earn`, `facts` or notes mention
-grants or a shop), run `search_slack` before answering, never skip it:
+Run every search in `requiredSearches` first. A turn allows 10 Slack searches,
+`ysws_check` included, so spend a few more on the programs in `noShopData`
+most likely to have the item (their `earn`, `facts` or notes mention grants or
+a shop), several channels per search (Slack ORs repeated `in:` filters):
 
 - the item and its grant in that program's channels over the last 30 days:
   "pc grant in:#crossroads", "drip in:#embassy", "phone in:#taiyaki".
 - the item across Slack: "phone grant after:<30 days ago>".
-- for a price, also "<item> tickets", "<item> stamps", "<item> hours", or the
-  program's currency.
-- shop tracker channels people run for login-only shops: search channels for
-  "<program> tracker" and read the newest posts there.
+- for a price, one search with the program's currency: "<item> tickets".
+- if a login-only shop has a "<program> tracker" channel, its newest posts.
 
 Keep only hits about a program that is open now, and cite them ("per
 #embassy, dec 3"). If a hidden shop still cannot be checked, or search is
 rate limited, name it in the answer: "couldn't see the #shredder shop, ask
 there". Never leave it out silently.
-
-If Slack search is rate limited, never refuse and never stall: answer from the
-ysws_lookup data you have, and say in one line which points you could not
-cross-check in Slack.
 
 ## Step 3. Confirm every program you will recommend
 
@@ -159,8 +154,9 @@ turn and returns each claim as confirmed, wrong (with the correct value and
 source), conflicting or unverifiable. Then write the answer from its result
 straight away; nothing more will arrive later.
 
-If you are that checker: do exactly this yourself, do not delegate, and look
-for what the draft missed too (a cheaper item or grant in another shop, a
+If you are that checker, or have no `ysws_check` because another agent
+delegated to you: do exactly this yourself, do not delegate, and look for what
+the draft missed too (a cheaper item or grant in another shop, a
 login-only shop nobody searched).
 
 Before sending, go through the draft line by line:
@@ -179,7 +175,7 @@ Before sending, go through the draft line by line:
 - The question was answered for the thing asked (a "phone grant" is a phone
   you earn, not accessories), and for the best option, not only the first.
 
-If a check fails, fix the draft and check again. Say once what you could not
+If a line fails, fix it or cut it, then send. Say once what you could not
 verify rather than guessing.
 
 ## Answer
@@ -189,7 +185,8 @@ Match that.
 
 - Lead with the direct answer, then at most 3 programs, one short line each:
   name linked to its url, what you get and the hours, the deadline, and the
-  channel as `[#channel](channelUrl)` from the lookup.
+  channel as `[#channel](channelUrl)` from the lookup, or plain `#channel`
+  when it has no `channelUrl`.
 - Then one line for what you could not verify, if anything.
 - Grants usually stack: two laptop grants buy a pricier laptop. Say so when
   one grant is smaller than the thing they want.
