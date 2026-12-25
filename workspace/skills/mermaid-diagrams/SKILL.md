@@ -172,9 +172,14 @@ flowchart LR
 
 ## Exporting and Rendering
 
-GitHub Markdown renders Mermaid source on its own.
+Slack shows Mermaid source as plain text, so render the diagram and send the image with `upload_file`. GitHub Markdown renders the source on its own.
 
-- Mermaid CLI - `npm install -g @mermaid-js/mermaid-cli` then `mmdc -i input.mmd -o output.png`
+```bash
+sudo npm install -g @mermaid-js/mermaid-cli
+# The CLI's own Chrome is not downloaded, so use the one agent-browser installed
+echo "{\"executablePath\":\"$(ls ~/.agent-browser/browsers/*/chrome | tail -1)\",\"args\":[\"--no-sandbox\"]}" > /tmp/puppeteer.json
+mmdc -p /tmp/puppeteer.json -i input.mmd -o output.png
+```
 
 ## Common Pitfalls
 
