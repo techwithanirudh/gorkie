@@ -204,7 +204,6 @@ forgotten on restart.
 | `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
-| `mcp/index.ts` `listed` | The built-in MCP server's tool list | Listed again on next use |
 | `tools/code-mode/slack.ts` `instances` | Built code-mode tools | Rebuilt on next use |
 | `tools/github/git.ts` `windows`, `lib/github/token.ts` `refreshes` | Credential windows, token refreshes | None, they are per call |
 | `chat/app-home/github/connect.ts` `polling` | Device-flow sign-ins in progress | The person has to start the GitHub sign-in again |
@@ -1188,9 +1187,8 @@ are often interrupted. Read its comments before changing it.
 - The final size is checked against Slack's `size` before `.part` is renamed.
 
 `upload_file` streams from the sandbox to Slack's external upload URL, up to
-1 GB (`config.ts` `upload.maxBytes`). E2B's stream idle timeout is turned off
-(`streamIdleTimeoutMs: 0`), and the byte count is checked by hand, because
-Slack accepts a body shorter than promised.
+1 GB (`config.ts` `upload.maxBytes`). The byte count is checked by hand,
+because Slack accepts a body shorter than promised.
 
 ### Canvases
 
@@ -1207,8 +1205,8 @@ Slack accepts a body shorter than promised.
   else.
 - The table tool replaces the whole document, so comment anchors are lost,
   then reads it back to check.
-- `hast` and `mdast` types are not in `package.json`; they resolve through
-  the `hast-util-*` packages.
+- `hast` types are not in `package.json`; they resolve through the
+  `hast-util-*` packages.
 
 ### Outside services
 
@@ -1404,7 +1402,6 @@ covers the rows marked yes.
 | `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
-| `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
 | `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
 | `chat/activity.ts` | `toolDisplay.activity`, called only by patched code | Patch | Yes (markers) |

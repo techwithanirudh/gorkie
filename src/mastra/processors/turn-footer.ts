@@ -45,12 +45,10 @@ export const turnFooter = {
     const failed =
       args.result.finishReason === 'aborted' ||
       args.result.finishReason === 'error';
-    const endedSilently = steps.some(
-      (step) =>
-        (step.pendingToolCalls?.length ?? 0) > 0 ||
-        step.toolCalls.some(({ payload }) =>
-          ['skip', 'wait', 'react'].includes(payload.toolName)
-        )
+    const endedSilently = steps.some((step) =>
+      step.toolCalls.some(({ payload }) =>
+        ['skip', 'wait', 'react'].includes(payload.toolName)
+      )
     );
     const key = turnKey({ messageId, threadId });
     if (

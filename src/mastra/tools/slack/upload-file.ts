@@ -93,13 +93,7 @@ export const uploadFileTool = createTool({
       throw new Error('Slack did not return an upload URL.');
     }
     const source = await sandbox.retryOnDead(() =>
-      // The read is drained at whatever rate Slack accepts bytes, and the idle
-      // window defaults to the 60s request timeout, so a large file over a
-      // slow link trips it partway through. 0 disables it.
-      sandbox.e2b.files.read(path, {
-        format: 'stream',
-        streamIdleTimeoutMs: 0,
-      })
+      sandbox.e2b.files.read(path, { format: 'stream' })
     );
     let uploaded = 0;
     const body = source.pipeThrough(
