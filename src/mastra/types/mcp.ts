@@ -47,4 +47,5 @@ export const annotatedTool = z.object({
         .optional(),
     })
     .optional(),
+  mcpMetadata: z.object({ serverName: z.string() }).optional(),
 });
