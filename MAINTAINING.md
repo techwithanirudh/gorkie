@@ -813,6 +813,8 @@ hand.
   command, `channel_externalThreadId`, the `tool_approve:` and `tool_deny:`
   button ids, the `timeout.totalMs` error text;
 - that `@mastra/core/channels` exports `CHAT_CHANNEL_RENDER_CONTEXT_KEY`;
+- that span export leaves out the channel render context, which holds the Slack
+  tokens;
 - that the Slack adapter's `DEFAULT_STREAM_SEGMENT_MAX_AGE_MS` matches
   `config.ts`;
 - that `SlackAdapter.prototype` still has the members `SlackAgentAdapter`
@@ -1405,7 +1407,8 @@ covers the rows marked yes.
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
-| `observability/slack-identity.ts`, `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
+| `chat/status/index.ts` | `CHAT_CHANNEL_RENDER_CONTEXT_KEY` export; the render context carrying `abortActivity` | Export is public; `abortActivity` comes from the patch | Yes (export) |
+| `observability/slack-identity.ts` | `RequestContext.serializeForSpan` skips keys starting with `__mastra_`, so the Slack tokens in the render context stay out of spans | No | Yes |
 | `chat/activity.ts` | `toolDisplay.activity`, called only by patched code | Patch | Yes (markers) |
 | `processors/progress.ts` | Chunk `metadata.gorkieActivity` read by patched code | Patch | Yes (markers) |
 | `mcp/index.ts`, `mcp/user-servers/client.ts`, `mcp/user-servers/probe.ts` | `client.__setLogger` | Internal by name | No |

@@ -140,14 +140,35 @@ const checks: {
   })),
   {
     name: '@mastra/core/channels exports CHAT_CHANNEL_RENDER_CONTEXT_KEY',
-    dependent:
-      'src/mastra/observability/slack-identity.ts, src/mastra/chat/status/index.ts',
+    dependent: 'src/mastra/chat/status/index.ts',
     run: async () =>
       z
         .object({ CHAT_CHANNEL_RENDER_CONTEXT_KEY: z.string() })
         .safeParse(await importInstalled('@mastra/core/channels')).success
         ? undefined
         : 'the export is missing or no longer a string',
+  },
+  {
+    // The render context holds the Slack adapter and with it both Slack tokens.
+    name: 'spans leave out the channel render context',
+    dependent: 'src/mastra/observability/slack-identity.ts',
+    run: async () => {
+      const { RequestContext } = z
+        .object({
+          RequestContext: z.custom<
+            new (
+              entries: [string, unknown][]
+            ) => { serializeForSpan: () => unknown }
+          >((value) => typeof value === 'function'),
+        })
+        .parse(await importInstalled('@mastra/core/request-context'));
+      const span = new RequestContext([
+        ['__mastra_chat_channel_render', { adapter: 'live' }],
+      ]).serializeForSpan();
+      return JSON.stringify(span) === '{}'
+        ? undefined
+        : 'serializeForSpan exports it, so Slack tokens would reach Langfuse';
+    },
   },
   {
     name: 'Slack adapter stream segment age matches config',
