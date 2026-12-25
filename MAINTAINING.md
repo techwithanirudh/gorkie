@@ -249,6 +249,7 @@ closes the plan itself through `runContexts` for that case.
 | Other abort | `_that turn stopped before I finished. ask again to pick it back up._` | `onAbort` posts this when the stop was not by a user |
 | Ended with no reply | `Something went wrong and I stopped before answering. Mention me again to retry.` | `turnFooter` posts it and logs `[turn-footer] turn ended without a reply`. `runTurn` throwing posts the same text and logs `[chat] turn failed` |
 | Shutdown | The abort notice above, for turns still running | `chat/turn-drain.ts` (see item 11) |
+| Restart during a delegation | `_I restarted before the work I handed off here was finished, so its result is lost. ask again to pick it back up._` | `chat/lost-tasks.ts` (see item 11) |
 
 **Files.** `processors/turn-footer.ts`, `agents/orchestrator.ts` (`onAbort`,
 `onError`, `formatError`, `stopWhen`), `chat/commands/stop.ts`,
@@ -270,6 +271,12 @@ flight when the warning is due delays it. State signals stay in the thread's
 history, so each signal's cache key includes the run's start time, and the
 first step of the next run appends a note that the earlier warning no longer
 applies.
+
+**Subagents.** A delegation that ends wakes its thread with the result or the
+error; Mastra does that. It reports one that hit its timeout or step limit as
+completed, often with empty text, so `onDelegationComplete` in
+`agents/orchestrator.ts` replaces that text with `cutOffPrompt`, which says it
+was cut off.
 
 ## 4. The activity card
 
@@ -431,6 +438,7 @@ are redacted. Every gorkie line starts with a prefix naming the subsystem:
 | `[mcp]`, `[mcp-status]` | MCP servers. A failure to list all of a person's servers logs `[mcp] failed to list user servers` at `warn` (item 18) |
 | `[schedules]` | Scheduled fire checks |
 | `[shutdown]` | Turn drain on SIGTERM |
+| `[tasks]` | Reports of background tasks lost in a restart |
 | `[moderation]`, `[allowlist]`, `[onboarding]` | Bans, reports, opt-in |
 | `[search]` | Slack blocked `search_slack` for everyone for a while |
 | `[ysws]`, `[ysws_check]` | YSWS lookups, their data sync and the answer check |
@@ -512,7 +520,8 @@ than 20 seconds (`sandbox.spawnTimeoutMs`) or fails with `deadline_exceeded`,
 the tool returns an error telling the model the sandbox is unresponsive and
 to call `kill_sandbox`, instead of letting it retry `echo` for many minutes. A
 spawn that lands after the 20 seconds is killed, so no untracked process is
-left running. Slack code mode (`tools/code-mode/slack.ts`) runs each program
+left running. Nothing wakes the thread when a background command ends, so the
+result of starting one tells the model to call `wait`. Slack code mode (`tools/code-mode/slack.ts`) runs each program
 for at most 5 minutes (`sandbox.codeModeTimeoutMs`), not the 15 a command
 gets. On a timeout the program is killed, and the tool's error tells the model
 to narrow the scan (fewer channels, a shorter range, smaller programs) rather
@@ -524,6 +533,13 @@ lexical: `realpath` returns the path unchanged, so a symlink under
 and the size cap still holds because `stat` runs on the same path.
 `workspace/path.ts` `confinePath` is a second, narrower check (`/home/user`
 only) used only by AgentMail attachments.
+
+Sites: the sandbox takes no public traffic, so a site the bot shares is a
+`wrangler deploy --temporary` (`workspace/skills/wrangler`). Cloudflare deletes
+that account unless someone claims it within `config.ts`
+`temporaryDeploy.lifetimeMinutes`. `workspace/tools.ts` adds to the result of
+such a deploy when the link stops working and what the person can do. If
+Cloudflare changes the time, change the config and the copies in the skill.
 
 Rebuilding the image: edit `src/mastra/workspace/build-template.ts`, bump the
 tag in `config.ts` `sandbox.template` (now `gorkie-workspace:2.0`), run
@@ -742,7 +758,11 @@ key was live is unreadable after switching back.
   wraps it to call `drainTurns` (`chat/turn-drain.ts`) first. That waits for
   running turns (it skips ones suspended for approval), aborts the rest 10 s before the deadline, and
   logs `[shutdown] waiting for turns to finish` and
-  `[shutdown] aborting turns still running`. Mastra can spend the drain time
+  `[shutdown] aborting turns still running`. A subagent counts as a running
+  turn; if one is aborted after the turn that started it ended,
+  `chat/lost-tasks.ts` tells its thread. After a crash the next start does
+  that for every background task the last process left unfinished, then
+  cancels them so they are reported once (`[tasks]` in the logs). Mastra can spend the drain time
   twice, so the process manager's stop timeout must be more than 240 s, or
   turns are killed with no notice and their spans are lost.
 - **Single instance.** Only one process may hold the Slack app token. A
@@ -948,9 +968,9 @@ update the manifest in the same commit.
   `metadata.kind = 'wait'`, and deletes this thread's earlier waits that have
   already fired.
 - Both wake the thread with `ifIdle: { behavior: 'wake' }` and the original
-  channel context. If a turn is running, a single run from
-  `create_scheduled_task` joins it; a repeating task or a `wait` is only saved
-  to the thread and starts no run.
+  channel context. If a turn is running, a single run or a `wait` joins it; a
+  repeating task is only saved to the thread and starts no run. A turn parked on
+  an approval card counts as running, so the fire waits for the card.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
   `index.ts`), so a wake that gets lost only delays a fire. A schedule that came
   due while the server was down fires at the next start. `index.ts` must not
@@ -964,6 +984,13 @@ is not opted in or is over the token limit, or the creator left a private
 channel. A failed channel check skips a repeating fire and lets a one-shot
 fire. Rows from before `runAt` existed (a date cron with `kind` `wait` or
 `once`) are deleted as they fire.
+
+A one-shot has no later fire, so the same file also makes sure its creator
+hears about it. Outside DMs it adds to the prompt that the outcome must start
+with a mention of the creator. When a one-shot is skipped for the token limit or
+a failed ban lookup, fails (`tellFailedFire`), or waits for an approval card
+(`tellParkedFire`), it posts that in the thread with a mention. Moderation and
+opt-in skips, and repeating tasks, stay silent.
 
 People manage their schedules with the tools or in App Home
 (`chat/app-home/scheduled-tasks/`), and only the ones they created
@@ -1006,7 +1033,8 @@ answering, and a resumed turn may search until that message is 24 hours old
 
 **Logs.** `[schedules] skipped a schedule with no Slack creator`,
 `[schedules] skipped a fire for moderation`, `[schedules] skipped a fire for
-opt-in or usage`, `[schedules] skipped a fire, creator left the channel`.
+opt-in or usage`, `[schedules] skipped a fire, creator left the channel`,
+`[schedules] a fire failed`, `[schedules] could not report a held up one-shot`.
 
 ## 15. Moderation and opt-in
 
@@ -1156,6 +1184,12 @@ read tool against it:
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 
 Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
+
+A read that returns less than everything says so in its result, because the
+model otherwise reports it as complete: `note` in `read_conversation_history`
+(messages on the page, threads with unread replies, whether older pages exist),
+`list_threads` and `summarize_thread`. Slack's channel history holds only
+top-level messages, so replies always need a read of their own thread.
 
 ### Write policy
 
@@ -1425,6 +1459,7 @@ covers the rows marked yes.
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
 | `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.payload.output` of background-task stream chunks, and that a task with a `resourceId` streams only to a caller that passes it | No | No |
+| `agents/orchestrator.ts` `onDelegationComplete` | `finishReason` is `stop` only for a subagent that finished | In a `.d.ts` | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `lib/error-handling.ts` | `modelSettings.timeout` in the step and first-chunk timeout error messages | No | Yes |
 | `chat/approval-card.ts`, `chat/handlers.ts` | Button ids `tool_approve:<id>`, `tool_deny:<id>` | Documented | Yes |
