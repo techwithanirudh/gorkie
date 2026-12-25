@@ -4,6 +4,7 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { createWorkspaceTools } from '@mastra/core/workspace';
 import { sandbox as config } from '../config';
 import { channelContext } from '../lib/context';
+import { logger } from '../lib/logger';
 import {
   commandInput,
   type ExecuteCommand,
@@ -30,14 +31,12 @@ function runWithAutoBackground({
 }): ExecuteCommand {
   return async (input, context) => {
     const { requestContext } = context;
-    if (!requestContext) {
+    const { threadId } = channelContext(requestContext);
+    if (!(requestContext && threadId)) {
       throw new Error('Commands need a live thread.');
     }
-    const { threadId } = channelContext(requestContext);
     const sandbox = await requireSandbox(requestContext);
-    if (threadId) {
-      await restoreJobs({ sandbox, threadId });
-    }
+    await restoreJobs({ sandbox, threadId });
     if (runningJobCount(threadId) >= config.maxJobs) {
       throw new Error(
         `This thread already has ${config.maxJobs} commands running. Check them with get_process_output or stop one with kill_process first.`
@@ -57,7 +56,7 @@ function runWithAutoBackground({
         error instanceof Error &&
         error.message.includes('deadline_exceeded')
       ) {
-        throw new Error(unresponsive);
+        throw new Error(unresponsive, { cause: error });
       }
       throw error;
     });
@@ -66,15 +65,20 @@ function runWithAutoBackground({
         .then(async (late) => {
           const latePid = pidPattern.exec(String(late))?.[1];
           if (latePid) {
-            await (await sandbox.processes?.get(latePid))?.kill();
+            await (await sandbox.processes.get(latePid))?.kill();
           }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          logger.warn('[sandbox] a late command failed to start or stop', {
+            error,
+            threadId,
+          });
+        });
       throw new Error(unresponsive);
     }
     const pid = pidPattern.exec(String(started))?.[1];
-    const handle = pid ? await sandbox.processes?.get(pid) : undefined;
-    if (!(handle && threadId)) {
+    const handle = pid ? await sandbox.processes.get(pid) : undefined;
+    if (!handle) {
       throw new Error('The command started but could not be tracked.');
     }
     trackJob({
@@ -93,10 +97,7 @@ function runWithAutoBackground({
       ),
       delay(config.autoBackgroundMs, false, { ref: false }),
     ]);
-    // The workspace does not pass the abort signal to the process, so a stopped
-    // turn has to kill it here or it keeps running untracked by the model.
     if (context.abortSignal?.aborted) {
-      await handle.kill();
       throw new Error('The command was stopped.');
     }
     if (finished) {

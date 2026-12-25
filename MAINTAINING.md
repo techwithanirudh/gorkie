@@ -573,7 +573,8 @@ then `kill_sandbox`, or kill it by id.
 
 **Logs.** `[sandbox] failed to extend lifetime`, `[sandbox] failed to pause`,
 `[sandbox] killing on request`, `[sandbox] could not list running commands`,
-`[sandbox] some jobs failed to stop`.
+`[sandbox] could not look up a running sandbox`, `[sandbox] a late command
+failed to start or stop`, `[sandbox] some jobs failed to stop`.
 
 ## 9. GitHub
 

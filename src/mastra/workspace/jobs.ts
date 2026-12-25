@@ -71,13 +71,13 @@ export async function restoreJobs({
   }
   restored.add(threadId);
   try {
-    const listed = (await sandbox.processes?.list()) ?? [];
+    const listed = await sandbox.processes.list();
     for (const { command, pid, running } of listed) {
       if (!running || jobs.get(threadId)?.has(pid)) {
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: a handful of processes, attached one by one
-      const handle = await sandbox.processes?.get(pid);
+      const handle = await sandbox.processes.get(pid);
       if (handle) {
         trackJob({
           description: command ? `Running ${command}` : 'Running a command',
@@ -112,7 +112,13 @@ export async function killJobs(threadId: string): Promise<number> {
       query: { metadata: { 'thread-id': threadId }, state: ['running'] },
     })
       .nextItems()
-      .catch(() => []);
+      .catch((error: unknown) => {
+        logger.warn('[sandbox] could not look up a running sandbox', {
+          error,
+          threadId,
+        });
+        return [];
+      });
     const sandbox =
       live.length > 0
         ? await getSandbox(new RequestContext([['channel', { threadId }]]))
