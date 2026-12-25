@@ -1,12 +1,11 @@
 import type { RequestContext } from '@mastra/core/request-context';
-import { formatISO } from 'date-fns';
 import { channelContext } from '../lib/context';
 
 export function contextPrompt(requestContext: RequestContext): string {
   const ctx = channelContext(requestContext);
   // Date only, so the cached prompt changes once a day, not every turn.
   const lines: string[] = [
-    `Today is ${formatISO(new Date(), { representation: 'date' })} (UTC).`,
+    `Today is ${new Date().toISOString().slice(0, 10)} (UTC).`,
   ];
   if (ctx.botUserId) {
     lines.push(
