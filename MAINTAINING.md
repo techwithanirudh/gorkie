@@ -957,11 +957,11 @@ update the manifest in the same commit.
 
 Before each fire, `prepareScheduledFire` (`schedule-hooks.ts`) skips it
 (returns `null`) when the row is gone, the creator cannot be found, the
-creator is banned or the ban lookup failed, the creator is not opted in or is
-over the token limit, or the creator left a private channel. A failed channel
-check skips a repeating fire and lets a one-shot fire. Rows from before
-`runAt` existed (a date cron with `kind` `wait` or `once`) are deleted as they
-fire.
+creator is banned or the ban lookup failed (twice for a one-shot), the creator
+is not opted in or is over the token limit, or the creator left a private
+channel. A failed channel check skips a repeating fire and lets a one-shot
+fire. Rows from before `runAt` existed (a date cron with `kind` `wait` or
+`once`) are deleted as they fire.
 
 People manage their schedules with the tools or in App Home
 (`chat/app-home/scheduled-tasks/`).
@@ -1000,7 +1000,7 @@ answering, and a resumed turn may search until that message is 24 hours old
 (`config.ts` `slackSearch.waitGrantMs`). `create_scheduled_task` clears it.
 
 **Logs.** `[schedules] skipped a schedule with no Slack creator`,
-`[schedules] skipped a banned user's fire`, `[schedules] skipped a fire for
+`[schedules] skipped a fire for moderation`, `[schedules] skipped a fire for
 opt-in or usage`, `[schedules] skipped a fire, creator left the channel`.
 
 ## 15. Moderation and opt-in
