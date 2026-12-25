@@ -47,10 +47,7 @@ async function stopThread(threadId: string): Promise<{
 }> {
   const orchestrator = getMastra().getAgentById(agentConfig.id);
   const killed = await killJobs(threadId);
-  const threadMemory = await memoryThread({
-    agent: orchestrator,
-    externalThreadId: threadId,
-  });
+  const threadMemory = await memoryThread(threadId);
   if (!threadMemory) {
     return { outcome: killed > 0 ? 'cancelled' : 'idle', killed, cancelled: 0 };
   }
@@ -67,15 +64,13 @@ async function stopThread(threadId: string): Promise<{
       return 0;
     }
   );
-  const active = Boolean(orchestrator.getActiveThreadRunId(scope));
   // Also between turns: the open untilIdle stream starts a follow-up turn when a
   // task ends, even a cancelled one, unless it is closed too.
   const aborted = orchestrator.abortThreadStream({
     ...scope,
     clearPendingSignals: true,
   });
-  // getActiveThreadRunId can miss a run that abortThreadStream still stops.
-  if (active || aborted) {
+  if (aborted) {
     const context = runContexts.get(threadId);
     runContexts.delete(threadId);
     await closeActivity(context).catch((error: unknown) => {

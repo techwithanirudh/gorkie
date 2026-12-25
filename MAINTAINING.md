@@ -1253,8 +1253,8 @@ called from `registerEvents` after Slack connects.
 - Section order is the `sections` array in `view.ts`. To add a section, write
   `<name>/blocks.ts` returning a `HomeSection` (`types/app-home.ts`), add it
   to that array, and register its actions in `index.ts`.
-- 100-block cap: `limit.ts` keeps every section's `fixed` and `trailing`
-  blocks and drops whole `rows` from the end of a section when the budget
+- 100-block cap: `limit.ts` keeps every section's `fixed` blocks and
+  drops whole `rows` from the end of a section when the budget
   runs out, adding that section's `overflow` note.
 - A modal submit handler must not `await publishHome`. Slack drops a
   submission not acknowledged within 3 seconds. Use `refreshHome`.
@@ -1400,7 +1400,7 @@ covers the rows marked yes.
 | `lib/memory.ts` | Finds a thread by metadata `channel_externalThreadId` | In a `.d.ts`, not documented | Yes |
 | `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
-| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
+| `chat/commands/stop.ts`, `chat/turn-drain.ts` | `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.output` of background-task stream chunks | No | No |
 | `agents/orchestrator.ts` `formatError` | `timeout.totalMs` in the timeout error message | No | Yes |
 | `processors/turn-footer.ts` | `step.pendingToolCalls` | `.d.ts` only | No |

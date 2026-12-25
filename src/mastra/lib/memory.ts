@@ -1,13 +1,10 @@
-import type { Agent } from '@mastra/core/agent';
+import { getMastra } from '../chat/instance';
+import { agent as agentConfig } from '../config';
 
-export async function memoryThread({
-  agent,
-  externalThreadId,
-}: {
-  agent: Agent;
-  externalThreadId: string;
-}): Promise<{ id: string; resourceId?: string; title?: string } | undefined> {
-  const memory = await agent.getMemory();
+export async function memoryThread(
+  externalThreadId: string
+): Promise<{ id: string; resourceId?: string } | undefined> {
+  const memory = await getMastra().getAgentById(agentConfig.id).getMemory();
   const found = await memory?.listThreads({
     filter: { metadata: { channel_externalThreadId: externalThreadId } },
     perPage: 1,
