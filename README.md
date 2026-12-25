@@ -79,6 +79,7 @@ and model keys for both [Vercel AI Gateway][ai-gateway] and [Hack Club][hackclub
 ```bash
 # Clone this repository
 git clone https://github.com/techwithanirudh/gorkie.git
+cd gorkie
 
 # Install dependencies
 bun install
