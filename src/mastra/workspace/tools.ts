@@ -16,6 +16,9 @@ import { restoreJobs, runningJobCount, trackJob } from './jobs';
 import { EXECUTE_COMMAND, GET_PROCESS_OUTPUT } from './tool-names';
 
 const pidPattern = /PID: ([^)]+)\)/;
+// `cmd | tail` exits 0 when cmd fails. Mastra corrects that only for foreground
+// commands, and every command here is spawned in the background.
+const tailPipePattern = /[^|]\|\s*tail(?:\s[^|;&]*)?$/;
 
 const unresponsive = `The sandbox is not responding: starting a command took over ${config.spawnTimeoutMs / 1000} seconds, when it normally takes 2. Retrying will not help. Call kill_sandbox to replace it with an empty one, then tell the user and redo any setup you still need. Every file in it is lost, so work not already pushed or uploaded is gone.`;
 
@@ -43,8 +46,15 @@ function runWithAutoBackground({
       );
     }
     const parsed = commandInput.parse(input);
-    const timeout = parsed.timeout ?? config.executionTimeout / 1000;
-    const spawning = execute({ ...parsed, background: true, timeout }, context);
+    const longest = config.executionTimeout / 1000;
+    const timeout = Math.min(parsed.timeout || longest, longest);
+    const command = tailPipePattern.test(parsed.command?.trim() ?? '')
+      ? `set -o pipefail; ${parsed.command}`
+      : parsed.command;
+    const spawning = execute(
+      { ...parsed, background: true, command, timeout },
+      context
+    );
     // The spawn takes no abort signal, so a hung sandbox is raced instead. A
     // spawn that lands after the race is killed so nothing runs untracked.
     const started = await Promise.race([
@@ -76,8 +86,15 @@ function runWithAutoBackground({
         });
       throw new Error(unresponsive);
     }
-    const pid = pidPattern.exec(String(started))?.[1];
-    const handle = pid ? await sandbox.processes.get(pid) : undefined;
+    // Mastra returns rejected input as an object and starts nothing.
+    if (typeof started !== 'string') {
+      return started;
+    }
+    const pid = pidPattern.exec(started)?.[1];
+    // Reading a process that already ended releases it, and its output with it.
+    const handle = pid
+      ? await sandbox.processes.get(pid, { release: false })
+      : undefined;
     if (!handle) {
       throw new Error('The command started but could not be tracked.');
     }
