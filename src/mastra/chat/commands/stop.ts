@@ -37,22 +37,28 @@ async function cancelBackgroundTasks(threadId: string): Promise<number> {
       threadId,
     });
   }
-  return tasks.length;
+  return cancelled.filter(({ status }) => status === 'fulfilled').length;
 }
 
 async function stopThread(threadId: string): Promise<{
   outcome: 'aborted' | 'cancelled' | 'idle';
   killed: number;
   cancelled: number;
+  failed: boolean;
 }> {
   const orchestrator = getMastra().getAgentById(agentConfig.id);
-  const killed = await killJobs(threadId);
+  const { failed, killed } = await killJobs(threadId);
   const threadMemory = await memoryThread({
     agent: orchestrator,
     externalThreadId: threadId,
   });
   if (!threadMemory) {
-    return { outcome: killed > 0 ? 'cancelled' : 'idle', killed, cancelled: 0 };
+    return {
+      outcome: killed > 0 ? 'cancelled' : 'idle',
+      killed,
+      cancelled: 0,
+      failed,
+    };
   }
   const scope = {
     threadId: threadMemory.id,
@@ -81,12 +87,13 @@ async function stopThread(threadId: string): Promise<{
     await closeActivity(context).catch((error: unknown) => {
       logger.warn('[commands] could not close the plan', { error, threadId });
     });
-    return { outcome: 'aborted', killed, cancelled };
+    return { outcome: 'aborted', killed, cancelled, failed };
   }
   return {
     outcome: cancelled > 0 || killed > 0 ? 'cancelled' : 'idle',
     killed,
     cancelled,
+    failed,
   };
 }
 
@@ -107,7 +114,7 @@ export const stop: CommandHandler = async ({ message, thread }) => {
     thread,
     patch: { dropMessagesBefore: message.metadata.dateSent.getTime() },
   });
-  const { outcome, killed, cancelled } = await stopThread(thread.id);
+  const { outcome, killed, cancelled, failed } = await stopThread(thread.id);
   if (outcome !== 'idle') {
     const what = [
       outcome === 'aborted' ? 'the current turn' : '',
@@ -117,7 +124,9 @@ export const stop: CommandHandler = async ({ message, thread }) => {
         : '',
     ].filter(Boolean);
     await thread
-      .post(`_stopped ${what.join(', ')}._`)
+      .post(
+        `_stopped ${what.join(', ')}.${failed ? ' some commands may still be running, so try again.' : ''}_`
+      )
       .catch((error: unknown) => {
         logger.warn('[commands] Failed to post stop confirmation', {
           error,
@@ -128,7 +137,9 @@ export const stop: CommandHandler = async ({ message, thread }) => {
   }
   await notify({
     messageId: message.id,
-    text: 'Nothing to stop right now.',
+    text: failed
+      ? "I couldn't stop everything, so some commands may still be running. Try again."
+      : 'Nothing to stop right now.',
     thread,
     user: message.author,
   });

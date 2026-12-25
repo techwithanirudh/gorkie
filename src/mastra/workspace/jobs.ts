@@ -84,6 +84,14 @@ export async function restoreJobs({
           handle,
           threadId,
         });
+      } else {
+        // Either it just ended or the attach failed, so the next lookup tries
+        // again.
+        restored.delete(threadId);
+        logger.warn('[sandbox] could not re-attach to a command', {
+          pid,
+          threadId,
+        });
       }
     }
   } catch (error) {
@@ -103,7 +111,10 @@ export function runningJobCount(threadId: string | undefined): number {
   return threadId ? (jobs.get(threadId)?.size ?? 0) : 0;
 }
 
-export async function killJobs(threadId: string): Promise<number> {
+export async function killJobs(
+  threadId: string
+): Promise<{ failed: boolean; killed: number }> {
+  let failed = false;
   // Only a sandbox that is already running is attached to: listing processes
   // would resume a paused one, or create one for a thread that never had it.
   if (!restored.has(threadId)) {
@@ -117,6 +128,7 @@ export async function killJobs(threadId: string): Promise<number> {
           error,
           threadId,
         });
+        failed = true;
         return [];
       });
     const sandbox =
@@ -125,19 +137,22 @@ export async function killJobs(threadId: string): Promise<number> {
         : undefined;
     if (sandbox) {
       await restoreJobs({ sandbox, threadId });
+      failed = !restored.has(threadId);
     }
   }
   const running = threadJobs(threadId);
-  const killed = await Promise.allSettled(
+  const results = await Promise.allSettled(
     running.map((job) => {
       job.stopped = true;
       return job.handle.kill();
     })
   );
-  if (killed.some(({ status }) => status === 'rejected')) {
+  const killed = results.filter(({ status }) => status === 'fulfilled').length;
+  if (killed < running.length) {
     logger.warn('[sandbox] some jobs failed to stop', { threadId });
+    failed = true;
   }
-  return running.length;
+  return { failed, killed };
 }
 
 export function forgetJobs(threadId: string): void {
