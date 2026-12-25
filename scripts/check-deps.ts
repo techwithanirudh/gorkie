@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -23,6 +23,12 @@ const patchMarkers = [
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
   'title: `Requesting approval: ',
+  'requestContext?.set(CHAT_CHANNEL_RENDER_CONTEXT_KEY, rebuilt)',
+  'sweepExpired() {',
+  'const previousStep = steps.at(-1);',
+  'const previousStep = self.#bufferedSteps.at(-1);',
+  'ref = new WeakRef(this);',
+  'indexOf(this.#findSchedulerWorker()), 0, asw)',
 ];
 
 const sources = new Map<string, string>();
@@ -120,18 +126,9 @@ const checks: {
     name: '@mastra/core patch markers',
     dependent: 'patches/@mastra+core@1.86.0.patch, src/mastra/chat/activity.ts',
     run: () => {
-      const file = join(
-        root,
-        'node_modules/@mastra/core/dist/run-registry-Bx06ZIN_.js'
-      );
-      if (!existsSync(file)) {
-        return 'run-registry-Bx06ZIN_.js not found, rebuild the patch for the new @mastra/core version';
-      }
-      const source = readFileSync(file, 'utf8');
+      const source = packageSource('@mastra/core');
       const missing = patchMarkers.filter((marker) => !source.includes(marker));
-      return missing.length > 0
-        ? `missing in run-registry-Bx06ZIN_.js: ${missing.join(' | ')}`
-        : undefined;
+      return missing.length > 0 ? `missing: ${missing.join(' | ')}` : undefined;
     },
   },
   ...textChecks.map((check) => ({

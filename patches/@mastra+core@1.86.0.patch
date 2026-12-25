@@ -1,5 +1,20 @@
+diff --git a/dist/mastra-CqBmnzjM.js b/dist/mastra-CqBmnzjM.js
+index 911b23e4a339868654f16fc19145dac2e20449bb..c4600a36e6854ef9f0fb887a2291552907bac3a1 100644
+--- a/dist/mastra-CqBmnzjM.js
++++ b/dist/mastra-CqBmnzjM.js
+@@ -5702,7 +5702,9 @@ var Mastra = class Mastra {
+ 				const { AgentScheduleWorker } = await import("./worker-CVoD3tts.js");
+ 				const asw = new AgentScheduleWorker();
+ 				asw.__registerMastra(this);
+-				this.#workers.push(asw);
++				// Ahead of the scheduler: its first tick publishes overdue schedules at once,
++				// and nobody would be subscribed to deliver them.
++				this.#workers.splice(this.#workers.indexOf(this.#findSchedulerWorker()), 0, asw);
+ 			}
+ 		}
+ 		const deps = {
 diff --git a/dist/run-registry-Bx06ZIN_.js b/dist/run-registry-Bx06ZIN_.js
-index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36dc14ea9dc 100644
+index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c7004229fa28447 100644
 --- a/dist/run-registry-Bx06ZIN_.js
 +++ b/dist/run-registry-Bx06ZIN_.js
 @@ -47730,8 +47730,11 @@ const PLAN_TITLE = "Working\u2026";
@@ -162,16 +177,19 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  			session.queue.close();
  			try {
  				await session.driverPromise;
-@@ -48413,7 +48450,7 @@ var ChatChannelOutputProcessor = class {
+@@ -48413,8 +48450,10 @@ var ChatChannelOutputProcessor = class {
  		}
  		const threadId = parseMemoryRequestContext(requestContext)?.thread?.id;
  		if (this.#agentChannels && threadId) {
 -			const rebuilt = await this.#agentChannels.buildRenderContextForThread(threadId);
 +			const rebuilt = await this.#agentChannels.buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId);
  			state.render = rebuilt ?? null;
++			// onAbort finds abortActivity through the request context.
++			if (rebuilt) requestContext?.set(CHAT_CHANNEL_RENDER_CONTEXT_KEY, rebuilt);
  			return rebuilt ?? void 0;
  		}
-@@ -48826,6 +48863,7 @@ var MastraStateAdapter = class {
+ 	}
+@@ -48826,6 +48865,7 @@ var MastraStateAdapter = class {
  	locks = /* @__PURE__ */ new Map();
  	lists = /* @__PURE__ */ new Map();
  	queues = /* @__PURE__ */ new Map();
@@ -179,7 +197,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  	constructor(memoryStore, getOwnerId) {
  		this.memoryStore = memoryStore;
  		this.getOwnerId = getOwnerId;
-@@ -48884,12 +48922,14 @@ var MastraStateAdapter = class {
+@@ -48884,12 +48924,14 @@ var MastraStateAdapter = class {
  		return cached.value;
  	}
  	async set(key, value, ttlMs) {
@@ -194,7 +212,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  		const existing = this.cache.get(key);
  		if (existing) {
  			if (existing.expiresAt !== null && existing.expiresAt <= Date.now()) this.cache.delete(key);
-@@ -48905,6 +48945,7 @@ var MastraStateAdapter = class {
+@@ -48905,6 +48947,7 @@ var MastraStateAdapter = class {
  		this.cache.delete(key);
  	}
  	async appendToList(key, value, options) {
@@ -202,7 +220,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  		let entry = this.lists.get(key);
  		if (entry && entry.expiresAt !== null && entry.expiresAt <= Date.now()) entry = void 0;
  		const values = entry?.values ?? [];
-@@ -48971,6 +49012,13 @@ var MastraStateAdapter = class {
+@@ -48971,6 +49014,13 @@ var MastraStateAdapter = class {
  	async queueDepth(threadId) {
  		return this.queues.get(threadId)?.length ?? 0;
  	}
@@ -216,7 +234,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  	cleanExpiredLocks() {
  		const now = Date.now();
  		for (const [id, lock] of this.locks) if (lock.expiresAt <= now) this.locks.delete(id);
-@@ -49874,7 +49922,7 @@ var AgentChannels = class {
+@@ -49874,7 +49924,7 @@ var AgentChannels = class {
  							return;
  						}
  						const actorId = event.user?.userId;
@@ -225,7 +243,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  							this.log("info", `Ignoring tool approval action from ${actorId}: only ${requesterId} may answer`, {
  								...actionEventContext,
  								requesterId
-@@ -50970,8 +51018,8 @@ var AgentChannels = class {
+@@ -50970,8 +51020,8 @@ var AgentChannels = class {
  	* `Thread` handle, which the Chat SDK materializes from the stored external id
  	* via `chat.thread(externalThreadId)`.
  	*/
@@ -236,7 +254,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  	}
  	/**
  	* The channel context and render context for a run on a channel-backed
-@@ -50996,7 +51044,7 @@ var AgentChannels = class {
+@@ -50996,7 +51046,7 @@ var AgentChannels = class {
  			render
  		};
  	}
@@ -245,7 +263,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  		const storage = this.getMastra()?.getStorage();
  		if (!storage) return null;
  		const memoryStore = await storage.getStore("memory");
-@@ -51015,7 +51063,7 @@ var AgentChannels = class {
+@@ -51015,7 +51065,7 @@ var AgentChannels = class {
  		const storedIsDM = thread.metadata?.[IS_DM_KEY];
  		const isDM = typeof storedIsDM === "boolean" ? storedIsDM : chatThread.isDM;
  		if (!sender && isDM === chatThread.isDM) return {
@@ -254,7 +272,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51045,7 +51093,7 @@ var AgentChannels = class {
+@@ -51045,7 +51095,7 @@ var AgentChannels = class {
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -263,7 +281,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  			sender
  		};
  	}
-@@ -51111,7 +51159,7 @@ var AgentChannels = class {
+@@ -51111,7 +51161,7 @@ var AgentChannels = class {
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -272,7 +290,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -83387,7 +83435,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
+@@ -83387,7 +83437,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
  					});
  					await options.onError?.({ error });
  				},
@@ -287,7 +305,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -100436,6 +100490,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100436,6 +100492,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -304,7 +322,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100492,7 +100556,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100492,7 +100558,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -317,7 +335,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100521,7 +100589,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100521,7 +100591,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,
@@ -326,7 +344,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..c3eadeb186fc4d7e44e4fec2a48aa36d
  					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
  				};
  			}
-@@ -100663,6 +100731,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100663,6 +100733,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				metadata: processOutputStepTripwire.options?.metadata,
  				processorId: processOutputStepTripwire.processorId
  			} : void 0;
