@@ -184,7 +184,6 @@ architecture-beta
 2. Use consistent icons for service types
 3. Label edges with protocols (HTTPS, TCP, etc.)
 4. Use junctions for fan-out patterns
-5. Keep diagrams focused; split complex architectures into multiple views
 
 ## Reference
 
