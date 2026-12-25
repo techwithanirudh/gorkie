@@ -124,6 +124,121 @@ with what the current code shows.
   Closed: the first five are fixed, and `editObject?.`, `postObject?.`, the URL try/catch and the duplicate `.default` are gone. The rest stays open in `TODO.md`.
 - [x] [Ideas] The 2026-08-25 decision to keep `tools/grep.ts` was reversed. It said: `tools/grep.ts` (the built-in walks the tree with `readdir` recursion and one `readFile` per candidate over the filesystem provider, and there is still no filesystem-level grep hook to override; re-checked against `1.62.0-alpha.7` on 2026-08-25, byte-identical to `1.61.0` despite #21877 being closed. Note the built-in already caps lines at 500 chars, which is the cap ours was missing until 2026-08-24). Both `tools/grep.ts` and `processors/clear-status.ts` were deleted in 6bae9df, and `workspace/index.ts` enables the built-in grep.
 
+Closed by the 2026-12-25 cleanup and bug-fix branch:
+
+- [x] [Simplification] Better failure text for a subagent Mastra kills at its 15-minute timeout. Checked in `@mastra/core` 1.82.0 whether a killed subagent's work can be salvaged instead of the 14-minute Flash Lite step: `onDelegationComplete` does fire on failure and its `resultText` replaces what the orchestrator sees, but on an abort it gets `result: { text: '' }` and `fullSubAgentMessages` is only filled after the subagent finishes (`agent-*.js` around lines 83244 and 83368), so none of the subagent's work reaches the hook; and our subagents use their own `InMemoryStore` memory, which Mastra does not link to the parent. Salvage would mean capturing the subagent's tool results from the task stream ourselves, more moving parts than the Flash Lite step, so that stays. Still worth doing: use `resultText` to say the subagent timed out after 15 minutes with nothing returned, for the case the guard cannot catch, a single tool call hung past 14 minutes.
+  Closed: `onDelegationComplete` in `agents/orchestrator.ts` replaces the result of a subagent that ended on anything but a normal stop, or with no text, with `cutOffPrompt` (`prompts/processors.ts`). It says the subagent was cut off and carries whatever text it had written.
+- [x] [Known issues] "gorkie is thinking" showed for 12 minutes after a finished turn in
+  #india thread `6ef3a3ed-9826-4a24-aa98-111374bab745` (2026-12-03). The prod
+  database shows the 19:19 turn's last step at 19:19:27 and its answer posted
+  with "done in 26 seconds"; no turn ran until 19:31:43. Meanwhile two people
+  posted through Claude and ChatGPT connector accounts every 20 to 30 s, and
+  `onSubscribedMessage` and `onMention` call `restoreLiveStatus` before any
+  other check, bot messages included. With a stale `liveStatus` entry (set by
+  `processors/progress.ts` after the turn's `endTurn`), each of those posts
+  re-showed the status. Written but not merged (9d7a75c on
+  `origin/wip/gorkie-approvals`):
+  `restoreLiveStatus` in `chat/handlers.ts` only
+  restores while `runningTurns` counts a turn in that thread, and drops a
+  stale entry otherwise. Not proven which stream part re-set the status after
+  `finish`; Observational Memory `data-om-*` parts are the likely candidate.
+  Not verified live: the status line cannot be read through the Slack API.
+  Closed: `restoreLiveStatus` in `chat/handlers.ts` restores a status only while `hasTurn` (`chat/turn-line.ts`) says the thread has a turn. Which stream part set the status again after `finish` was never found.
+- [x] [Known issues] A pending approval card held every later message in its thread. Mastra's
+  `dispatchInboundMessage` (`@mastra/core` `run-registry-*.js`) calls
+  `sendMessage` with `ifIdle: wake`; when the thread has a run suspended on
+  `tool-call-approval`, the message is delivered into that run instead of
+  starting one, logged only at debug ("inbound message did not start a run …
+  awaiting tool approval"). In production a DM thread paused on an
+  `update_canvas_table` card at 18:17 UTC; the requester's messages at 18:21,
+  18:22, 18:25 and 18:36 each logged `[chat] turn started` but no agent run
+  appears in Langfuse until the thread woke at 20:00, and the 18:36 message
+  was only saved at 20:01. Written but not merged (9d7a75c on
+  `origin/wip/gorkie-approvals`):
+  `declinePendingApprovals` in
+  `chat/handlers.ts`, called from `admitTurn` after the relevance check. When
+  the message's author is the recorded requester (`approvalRequesters`), it
+  scans the newest 50 thread messages for gorkie cards that still carry a
+  `tool_deny:<id>` button and sends each back through `chat().processAction`
+  as a deny, so the ban and requester checks in `onAction` run and Mastra
+  resumes the run with a decline that then sees the reply. A reply from anyone
+  else leaves the card alone. The card reads "Denied by X, skipped because a
+  new message came in" through `grantedCards`, which now applies to denied
+  cards too (`chat/activity.ts`). Verified live on the dev bot in
+  #gorkie-testing: the card flipped to denied and the reply got its answer
+  ("56") 26 s later. An earlier premise in this review, that the requester's
+  messages arrived at 04:25 UTC and were dropped without any log line, was
+  wrong: the screenshot's relative times were read against the wrong clock;
+  the production journal and database place them at 18:21 to 18:36 the day
+  before. Not done: expiring a card nobody answers, and telling the next
+  scheduled run that an approval is still pending.
+  Closed: the unmerged decline was not used. `heldForApproval` in `chat/handlers.ts` privately tells the sender who has to answer the card, and that `!stop` drops the request; only the card's buttons answer it. A one-off schedule that lands on a waiting card says so in the thread (`tellParkedFire` in `schedule-hooks.ts`). Expiring a card stays open in `TODO.md`.
+- [x] [Known issues] `update_canvas_table` returns a block position as `tableIndex`
+  (confirmed by reading). `tools/canvas/html.ts:212-222` `tableBlocks` records
+  each table's index among all blocks; `tools/canvas/table.ts:191,205` returns
+  it and `:170` prints "Updated table N", but `match: { by: 'index' }`
+  (`:51-58`) indexes the list of tables. Trigger: a second call that feeds
+  the returned index back. Fix: return the position within `tables`.
+  Closed: `tools/canvas/table.ts` returns the position among the tables, which `match: { by: 'index' }` accepts.
+- [x] [Known issues] `list_canvases` with `scope: 'workspace'` skips the read policy
+  (suspected). `tools/canvas/list.ts:78-90` calls `assertReadableChannel` only
+  when there is a channel; workspace scope returns titles, timestamps and
+  permalinks from `files.list` for everything the bot can see, including
+  private channels it is in. Contents stay protected. Trigger: "list all
+  canvases in the workspace" from any channel. Fix: filter results through
+  `fileChannels` and `assertReadableChannel`, or drop workspace scope.
+  Closed: `tools/canvas/list.ts` runs workspace results through `fileAccess` (`tools/slack/utils.ts`), the check `read_canvas` uses, and reports how many could not be checked.
+- [x] [Known issues] One undecryptable MCP token hides all of that person's servers
+  (confirmed by reading). `db/queries/mcps.ts:23` decrypts inside
+  `rows.map`, so one bad token throws for the whole list; `chat/app-home/view.ts`
+  renders it as "None yet", and `mcp/user-servers/tools.ts` logs a
+  warning and returns no tools. The row cannot be removed from App Home and
+  still counts toward the limit of 10. Trigger: a `CREDENTIALS_KEY` change
+  before the cleanup SQL runs (related to the `CREDENTIALS_KEY` item below).
+  Fix: decrypt per row in a try and return the row with no token and a
+  `lastError` asking to add it again.
+  Closed: `listMCPServers` in `db/queries/mcps.ts` decrypts per row. The affected server is not connected and shows a warning in App Home and `!connections`, where it can be added again or removed.
+- [x] [Known issues] A just-opted-in person can drop off the allowlist for up to 10 minutes
+  (suspected). `refreshAllowlist` (`lib/allowed-users.ts:45-60`) pages
+  members and then replaces the list; `addAllowedUser` (`:28-43`) is a
+  read-modify-write on the same key. An opt-in during a refresh can be
+  overwritten, and two simultaneous opt-ins can lose one. Trigger: an opt-in
+  in the second or so each refresh runs.
+  Closed: `lib/allowed-users.ts` keeps the list in a plain `Set`, so an opt-in is one synchronous add, and a refresh keeps everyone who joined while it read the members.
+- [x] [Known issues] "Today is ... (UTC)" is local time (suspected). `prompts/context.ts:9`
+  uses `date-fns` `formatISO`, which formats in the process time zone.
+  Trigger: a server whose `TZ` is not UTC. Fix:
+  `new Date().toISOString().slice(0, 10)`.
+  Closed: `prompts/context.ts` uses `new Date().toISOString().slice(0, 10)`.
+- [x] [Known issues] User-connected MCP servers fail without much signal: Falix logged 21 errors Oct 17 to 21, Fathom failed to connect a couple of times. Not a gorkie bug, but worth checking that the person sees why their tools went missing (App Home connections view, or a note in the turn).
+  Closed: the person sees the error under the server in App Home and in `!connections`, and `processors/mcp-status.ts` tells the model which servers are down. A server that fails its URL check now keeps its error and is checked again on the next turn (`mcp/user-servers/client.ts`).
+- [x] [Known issues] Subagent rows show only "Done", with none of the subagent's tool steps. `followTask` in `src/mastra/chat/activity.ts` reads nested `tool-call` chunks from `backgroundTaskManager.stream`; either the chunk shape no longer matches `taskChunkSchema` or the stream ends before the steps arrive. Needs one captured chunk to tell which.
+  Closed: both causes were real. `followTask`, now in `chat/follow-task.ts`, read the stream without the task's `resourceId`, which leaves out every event, and `subagentCallSchema` (`types/progress.ts`) looked one level too shallow. Steps now reach the plan while the subagent runs.
+- [x] [Known issues] `isUserAllowed` cannot tell "not opted in" from "could not check", and the difference is user-visible. `src/mastra/lib/allowed-users.ts:20-23` catches every error and returns `false`, so a transient state-read failure presents to the user as the onboarding prompt telling them to accept terms in a channel they are already in. Observed 2026-09-12 on the dev instance: `createTables()` threw at `src/mastra/index.ts:83`, which is before `setMastra` and `initialize`, so `chat()` threw "Chat SDK is not initialized yet.", so every mention was answered with "you need to accept the terms". The startup cause is fixed, but the failure mode remains: any future error in that read locks out every user with a message that is actively wrong. Keep the fail-closed default, since an allowlist should deny on doubt, but make the caller distinguish the two so a failed check says something honest rather than sending people to a channel they have already joined.
+  Closed: the list is an in-memory `Set` (`lib/allowed-users.ts`), so the lookup can no longer fail. A list that cannot be built at startup stops the process.
+- [x] [Known issues] Fix the misleading attachment text in `chat/attachments.ts`. Mastra already inlines png, jpeg, webp and pdf as viewable file parts before we see them, but `:11` overwrites the message with "Slack attachments, not downloaded yet:" and `:24` tells the model to call `get_slack_file`. So the model is told an image it can already see is undownloaded and routes itself through the workspace for no reason. Worth fixing on its own for the wasted round trip, independent of the vision bug.
+  Closed: `chat/attachments.ts` lists the files under "Slack attachments:" and tells the model to call `get_slack_file` only for a file that is not already shown or saved, or that it needs in the sandbox.
+- [x] [Ideas] Drop `validateCron` from `scheduled-tasks/create.ts`: `Schedules.create` validates the expression itself. Keep the minimum-interval check, which has no native equivalent.
+  Closed: `tools/scheduled-tasks/create.ts` leaves timing validation to `schedules.create` and keeps only the minimum-interval check.
+- [x] [Ideas] Delete `await mastra.startWorkers()` from `index.ts` once confirmed no non-server entry point relies on it; the Mastra server already calls it after `listen`.
+  Closed: `index.ts` no longer calls it. The second call was harmful: it left behind a scheduler that kept claiming schedules during a shutdown.
+- [x] [Simplification] `github_push_branch` failed with `cwd '/home/user/Owner__repo' does not exist` (trace `822faa5d…`) after the model checked out and edited `/home/user/owner__repo`. `clonePath` in `tools/github/git.ts` built the directory from the repository name as typed, so a checkout and a push that spelled the owner differently used different directories. It now lowercases the name, since GitHub names are case-insensitive. A sandbox that already holds a mixed-case clone from before this change will not be found by a push until it is checked out again; sandboxes are per thread, so that only affects threads open across the deploy.
+  Closed: moved out of the production Langfuse entry, whose other points stay open in `TODO.md`.
+
+Work of the same branch that had no `TODO.md` entry:
+
+- [x] **Each person in a thread gets their own turn.** `ThreadAgent` (`agents/thread-agent.ts`) lets a message join a running turn only when it comes from the person that turn is for, because a run keeps the identity and connections it started with. Everyone else's message waits in `chat/turn-line.ts` and gets a private note.
+- [x] **Subagent results wake the thread as the person who launched them.** `chat/report-task.ts` sends one notification when the last background task of a run ends. Mastra's own `untilIdle` stream is off, because it follows every task in the thread and gave one person's results to another person's turn.
+- [x] **Lost subagent work is reported.** A subagent dies with the process and Mastra only marks its row, so `chat/lost-tasks.ts` posts in the thread at shutdown, or at the next start after a crash.
+- [x] **One-off schedules and waits run during a turn.** They used to be saved to the thread and start nothing. `prepareScheduledFire` in `schedule-hooks.ts` now delivers them, and the same file posts in the thread when one hits the usage limit, fails, or has to wait for an approval card.
+- [x] **`upload_file` posts up to 10 files as one message.** `tools/slack/upload-file.ts` uploads them all first, so if one fails nothing is posted. A turn can post 5 such messages.
+- [x] **Reads state what they left out.** `tools/slack/read-conversation-history.ts` lists the threads whose replies were not read, says when older messages exist and counts skipped side comments. `tools/slack/summarize-thread.ts` counts only the messages it used.
+- [x] **Temporary site links say when they stop working.** `workspace/tools.ts` adds the 60 minute lifetime and the claim step to the output of a temporary `wrangler deploy`.
+- [x] **Startup finishes before the workers start.** `index.ts` waits for the migrations, the Slack connection, the self-check and the opt-in list, so a schedule that came due while the server was down no longer fires into a half-started process. A failed step exits with status 1.
+- [x] **A hung model is tried once.** `lib/error-handling.ts` moves to the next model after one timeout instead of three. Other transient errors keep their retries.
+- [x] **Summaries run in the background.** `blockAfter` in `agents/orchestrator.ts` is set to the input limit, so a slow summary model no longer holds up a reply.
+- [x] **Unused code and prompts removed.** Guards that could not fire, options nobody passed, repeated prompt rules and the CommonJS half of the `@mastra/core` patch are gone. The branch deletes more lines than it adds.
+
 ## 2026-12-22
 
 - [x] [Known issues] `search_slack` stops tripping Slack's 5-minute block
@@ -641,13 +756,14 @@ output bundle) pass. Not tested live.
   no way to learn the split, so `answer.ts:282` gives no footer target when a
   segment lived at least `activity.streamSegmentMaxAgeMs` (240 s, `config.ts`)
   and the footer is posted separately. Conservative: the end time is taken
-  when the turn ends, not when the post resolved.
+  when the turn ends, not when the post resolved. The age check was removed on
+  2026-12-25, because `nativeStreaming` is off and nothing rotates.
 - [x] [Known issues] Followers. `followDelegations` (`activity.ts:189`) uses
   `Promise.allSettled`; a rejected follower marks its own row failed, is
   logged, and the title is decided once every follower settled. Not done:
   a separate "stop all followers at finish" signal. With `allSettled`, `finish`
   only runs after every follower has settled, so there is nothing left to
-  stop; each follower is still bounded by `untilIdleMaxIdleMs`.
+  stop; each follower is still bounded by `backgroundTasks.followTimeoutMs`.
   `followTask` (`chat/follow-task.ts`) now aborts its action stream in a
   `finally`, so a throwing `getTask` no longer leaves it open until the
   timeout. `followJobs` keeps `Promise.all`: `job.done` never rejects
@@ -690,7 +806,7 @@ output bundle) pass. Not tested live.
 - [x] [Known issues] Split by owner: `chat/answer.ts` (the old `card.ts` answer stream with
   the segmenter merged in; `card.ts` deleted, `followUpActionPrefix` moved and
   `handlers.ts` updated), `chat/follow-task.ts`, and a smaller
-  `chat/activity.ts`. `ActivityStep`, `taskChunkSchema` and `TaskEnd` live in
+  `chat/activity.ts`. `ActivityStep`, `subagentCallSchema` and `TaskEnd` live in
   `types/progress.ts`.
 
 [Known issues] Safety review follow-ups. Typecheck, biome and `verify-mastra-patch` pass;
@@ -860,7 +976,7 @@ not run here (local Node 22.17, cspell needs 22.18). Not tested live.
 [Known issues] Group B, low-risk cuts. Typecheck, biome and `verify-mastra-patch` pass;
 cspell not run (local Node 22.17). Not tested live.
 
-- [x] [Known issues] `chat/app-home/scheduled-tasks/actions.ts` uses `ownedSchedule` from
+- [x] [Known issues] `chat/app-home/scheduled-tasks/actions.ts` uses `ownsSchedule` from
   `tools/scheduled-tasks/queries.ts` instead of repeating the
   agent/resource ownership check.
 - [x] [Known issues] `chat/adapter.ts:37` hand-rolled 4-slot limiter (`activeLookups`,
