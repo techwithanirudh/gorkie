@@ -56,7 +56,7 @@ function explainGithubError({
 }
 
 // The SDK always sends the REST PATCH, and GitHub rejects an empty one ("Body
-// should be a JSON object"), so a draft-only change goes straight to GraphQL.
+// should be a JSON object"), so a draft-only change carries the current title.
 async function updateDraftOnly({
   args,
   execute,
@@ -82,23 +82,7 @@ async function updateDraftOnly({
     repo,
     pull_number: pullNumber,
   });
-  if (draft !== data.draft) {
-    await octokit.graphql(
-      draft
-        ? 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { id } } }'
-        : 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { id } } }',
-      { id: data.node_id }
-    );
-  }
-  return {
-    number: data.number,
-    title: data.title,
-    state: data.state,
-    draft,
-    url: data.html_url,
-    base: data.base.ref,
-    updatedAt: data.updated_at,
-  };
+  return execute({ ...update, title: data.title }, options);
 }
 
 async function runGithubTool({

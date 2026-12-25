@@ -16,7 +16,7 @@ export const pushTool = ({
     id: 'github_push_branch',
     transform: { display: { input: () => ({ summary: 'pushing a branch' }) } },
     description:
-      'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; main and master are refused. Use this when a change spans more than a couple of files, then open the pull request with github_create_pull_request.',
+      'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; main and master are refused. Then open the pull request with github_create_pull_request.',
     requireApproval: approval,
     inputSchema: input({
       repository: repositorySchema.describe(

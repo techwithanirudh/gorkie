@@ -104,6 +104,15 @@ export const withCredential = async <T>({
               attempt,
               kind: error instanceof Error ? error.name : typeof error,
             });
+            // retryOnDead must see a dead sandbox to restart it, and that
+            // error carries only the sandbox id. Any other error could echo
+            // the request, which holds the token, so it is not passed on.
+            if (
+              error instanceof Error &&
+              error.name === 'SandboxNotFoundError'
+            ) {
+              throw error;
+            }
             if (attempt < 3) {
               continue;
             }
@@ -119,15 +128,6 @@ export const withCredential = async <T>({
                       : typeof dropError,
                 });
               });
-            // retryOnDead must see a dead sandbox to restart it, and that
-            // error carries only the sandbox id. Any other error could echo
-            // the request, which holds the token, so it is not passed on.
-            if (
-              error instanceof Error &&
-              error.name === 'SandboxNotFoundError'
-            ) {
-              throw error;
-            }
             // biome-ignore lint/style/useErrorCause: dropping the cause is the point; it can carry the token
             throw new Error('Could not open the GitHub credential window.');
           }
