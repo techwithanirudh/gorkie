@@ -343,7 +343,8 @@ two places, because Mastra skips output processors on abort:
 
 1. `tokenUsage.processOutputResult` (`processors/token-usage.ts`) for a run
    that ended normally.
-2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`) for an aborted run.
+2. `chargeSteps` from `onAbort` (`agents/orchestrator.ts`, `agents/subagent.ts`)
+   for an aborted run.
 
 Observational Memory's observer and reflector calls are not charged to anyone.
 

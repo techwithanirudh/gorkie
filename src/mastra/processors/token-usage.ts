@@ -42,8 +42,8 @@ export const tokenUsage = {
     result,
   }: ProcessOutputResultArgs) {
     // Every abort in Mastra's loop calls onAbort with the finished steps, and
-    // the orchestrator charges them there, so an aborted result is not
-    // charged twice when the output processors still run.
+    // each agent charges them there, so an aborted result is not charged twice
+    // when the output processors still run.
     if (result.finishReason !== 'aborted') {
       await chargeSteps({ requestContext, steps: result.steps });
     }
