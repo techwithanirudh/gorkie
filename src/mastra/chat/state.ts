@@ -1,6 +1,7 @@
 import type { Thread } from 'chat';
 import { LRUCache } from 'lru-cache';
 import { logger } from '../lib/logger';
+import type { ChannelContext } from '../types';
 import { type ThreadState, threadStateSchema } from '../types/thread';
 import { getMastra } from './instance';
 
@@ -24,6 +25,10 @@ export const answeredTurns = new Map<string, boolean>();
 // that arrives mid-turn backfills only what came after it, and the run that
 // ends answered moves lastSeenMessage up to it.
 export const inFlightMessages = new Map<string, string>();
+
+// Who each recent run acts for and where, by run id. A run that is missing here
+// counts as someone else's.
+export const runChannels = new LRUCache<string, ChannelContext>({ max: 1000 });
 
 export function turnKey({
   messageId,

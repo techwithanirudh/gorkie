@@ -62,7 +62,6 @@ export const waitTool = createTool({
       resourceId: memoryResourceId,
       signalType: 'notification',
       tagName: 'wait-resume',
-      ifActive: { behavior: 'persist' },
       ifIdle: {
         behavior: 'wake',
         streamOptions: {

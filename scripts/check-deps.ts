@@ -78,6 +78,13 @@ const textChecks = [
     dependent: 'src/mastra/chat/approval-card.ts, src/mastra/chat/handlers.ts',
   },
   {
+    name: 'a message with scopes is refused by a finished run, not handed to it',
+    pkg: '@mastra/core',
+    match:
+      /if \(winnerRunId && messageScopes !== void 0\) return \{\s*action: "blocked",\s*reason: "scope-mismatch"/,
+    dependent: 'src/mastra/agents/thread-agent.ts',
+  },
+  {
     name: 'run timeout error names timeout.totalMs',
     pkg: '@mastra/core',
     match: /\(modelSettings\.timeout\.totalMs\)/,

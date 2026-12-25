@@ -36,7 +36,7 @@ export async function followTask({
   const controller = new AbortController();
   const signal = AbortSignal.any([
     controller.signal,
-    AbortSignal.timeout(backgroundTasks.untilIdleMaxIdleMs),
+    AbortSignal.timeout(backgroundTasks.followTimeoutMs),
   ]);
   let subagentTools: Promise<Record<string, unknown> | undefined> | undefined;
   const watchActions = async () => {

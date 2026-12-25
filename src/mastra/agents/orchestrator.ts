@@ -1,4 +1,3 @@
-import { Agent } from '@mastra/core/agent';
 import {
   ProviderHistoryCompat,
   TokenLimiterProcessor,
@@ -17,6 +16,7 @@ import {
   onSubscribedMessage,
 } from '../chat/handlers';
 import { chat } from '../chat/instance';
+import { reportTask } from '../chat/report-task';
 import { status } from '../chat/status';
 import {
   activity as activityConfig,
@@ -54,8 +54,9 @@ import { workspace } from '../workspace';
 import { autoBackground } from '../workspace/tools';
 import { exploreAgent } from './explore';
 import { researchAgent } from './research';
+import { ThreadAgent } from './thread-agent';
 
-const orchestrator = new Agent({
+const orchestrator = new ThreadAgent({
   id: config.id,
   name: 'Orchestrator',
   instructions: async ({ requestContext }) => {
@@ -220,6 +221,8 @@ const orchestrator = new Agent({
       research: true,
       explore: true,
     },
+    onTaskComplete: reportTask,
+    onTaskFailed: reportTask,
   },
   memory: new Memory({
     options: {

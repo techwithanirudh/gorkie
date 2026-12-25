@@ -57,6 +57,8 @@ export const agent = {
   maxSteps: 1000,
   modelTimeout: { firstChunkMs: 2 * 60 * 1000, stepMs: 5 * 60 * 1000 },
   turnTimeoutMs: 45 * 60 * 1000,
+  // How often a message held back by someone else's turn checks for its own.
+  turnPollMs: 250,
 };
 
 // A YSWS turn cannot answer until ysws_check has run. The checker runs inline,
@@ -154,7 +156,8 @@ export const backgroundTasks = {
   globalConcurrency: 10,
   perAgentConcurrency: 5,
   timeoutMs: taskTimeoutMs,
-  untilIdleMaxIdleMs: taskTimeoutMs + 5 * 60 * 1000,
+  // How long an activity card follows a task before it calls it failed.
+  followTimeoutMs: taskTimeoutMs + 5 * 60 * 1000,
   cleanupIntervalMs: 60 * 60 * 1000,
 };
 

@@ -1,6 +1,6 @@
 import type { Processor } from '@mastra/core/processors';
 import { z } from 'zod';
-import { setThreadState, threadState } from '../chat/state';
+import { runChannels, setThreadState, threadState } from '../chat/state';
 import {
   addAction,
   liveStatus,
@@ -80,10 +80,12 @@ export const progress = {
     'Groups tool activity into temporary work steps in the reply stream.',
   processDataParts: true,
   async processOutputStream({ agent, part, requestContext, state }) {
-    const { threadId, userId } = channelContext(requestContext);
+    const channel = channelContext(requestContext);
+    const { threadId, userId } = channel;
     if (!(requestContext && threadId)) {
       return part;
     }
+    runChannels.set(part.runId, channel);
     const turn: Turn = turns.get(state) ?? {
       phases: [],
       calls: new Map(),
