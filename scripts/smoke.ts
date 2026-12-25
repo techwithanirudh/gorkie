@@ -107,7 +107,8 @@ async function checkServer(): Promise<void> {
               z.looseObject({ id: z.string(), status: z.string().optional() })
             ),
           })
-          .safeParse(await response.json()).data?.schedules;
+          .safeParse(await response.json().catch(() => undefined)).data
+          ?.schedules;
   results.push(
     schedules
       ? {
