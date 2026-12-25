@@ -28,8 +28,7 @@
         "visa letter needs >=250 fragments; regional prices us/ca/in/worldwide since nov 27; customs not covered (bulletin, organiser nov 21)",
         "pc grant: \"stackable $50 grant towards PC/home lab components, monitors, and other peripherals\" = 10h (shop api)",
         "ai grant: \"$10 to spend on ai credits and subscriptions\" = 2h (shop api)",
-        "ps5 150h, xbox series s 125h, switch 2 125h, steam deck oled 198h are black-market items: listed but locked behind black-market access, not plain purchases (shop api blackMarket flag; #phantom)",
-        "arithmetic: hours = fragments / 10, so 100 fragments = 10 hours"
+        "ps5 150h, xbox series s 125h, switch 2 125h, steam deck oled 198h are black-market items: listed but locked behind black-market access, not plain purchases (shop api blackMarket flag; #phantom)"
       ],
       "checkedAt": "2026-12-08"
     },
@@ -55,11 +54,10 @@
         "hackatime counts from aug 1 2026 00:00 utc (changed nov 19 from oct 30; not retroactive for ships already approved or in review) (repo PRODUCT.md)",
         "trip: 5-day train trip across europe, ~30 teens, berlin > paris > brussels > milan (route may change); trains, food, lodging free (site)",
         "reship ok: each ship claims only time since the last one; reviewer-cut time can't be reshipped, rejected time can (site docs)",
-        "shop prices nov 23: $600 amp credits 900, bambu a1 mini 1000, $100 laptop grant 460, $100 travel stipend 360, steam deck 3810 (repo csv)",
         "grants in the nov 23 repo price sheet: PC parts grant ($50) 230 tickets (7.67h), laptop grant ($100) 460, camera grant ($100) 460, 3D printing grant ($25) 115, hardware & PCB grant ($20) 90, domain & hosting grant ($10) 45; AULA F75 keyboard 370, Logitech MX Master 3S 460 (repo planning/shop-price-per-hour-2026-11-23.csv). Some answers said 200 tickets for the pc grant: no source found, quote 230",
         "10% discount special stamps exist for shop items (repo platform/src/lib/format.js), so a person may pay less than the sheet price",
         "PC parts grant shop description: \"$50 toward RAM, storage, a CPU, a GPU or a monitor\" (quoted from the live shop in #crossroads-help, dec 8). It covers a monitor; keyboards, mice and desks are not listed (a participant said peripherals are not covered, #crossroads dec 6)",
-        "bambu lab a1 mini 1000 tickets = 33.3h; $600 amp (AI) credits 900 tickets = 30h ($20/h, credits only) (repo csv)"
+        "$600 amp (AI) credits 900 tickets = 30h ($20/h, credits only), bambu lab a1 mini 1000 = 33.3h, $100 travel stipend 360, steam deck 3810 (repo csv, nov 23)"
       ],
       "checkedAt": "2026-12-08"
     },
@@ -1331,13 +1329,7 @@
       "statusNote": "site shows 'submissions closed'",
       "url": "https://3am.hackclub.com",
       "channels": [],
-      "endDate": "2026-11-25",
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": "2026-11-25"
     },
     {
       "name": "Pixl",
@@ -1348,13 +1340,7 @@
       "channels": [
         "#pixl"
       ],
-      "endDate": "2026-11-20",
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": "2026-11-20"
     },
     {
       "name": "Crescent",
@@ -1363,13 +1349,7 @@
       "statusNote": "api lists ended (sep 21 - nov 22 2026)",
       "url": null,
       "channels": [],
-      "endDate": null,
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": null
     },
     {
       "name": "Stardance",
@@ -1378,13 +1358,7 @@
       "statusNote": "ran june 1 - oct 31 2026 (site)",
       "url": "https://stardance.hackclub.com",
       "channels": [],
-      "endDate": "2026-10-31",
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": "2026-10-31"
     },
     {
       "name": "Macondo",
@@ -1395,13 +1369,7 @@
       "channels": [
         "#macondo"
       ],
-      "endDate": null,
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": null
     },
     {
       "name": "Retroverse",
@@ -1412,13 +1380,7 @@
       "channels": [
         "#retroverse"
       ],
-      "endDate": null,
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": null
     },
     {
       "name": "Bestsellr",
@@ -1444,13 +1406,7 @@
       "statusNote": "api lists ended (nov 12 - dec 4 2026)",
       "url": null,
       "channels": [],
-      "endDate": null,
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": null
     },
     {
       "name": "C-LI",
@@ -1459,13 +1415,7 @@
       "statusNote": "site: 'C-LI ended on July 30th 2026'",
       "url": "https://c-li.hackclub.com",
       "channels": [],
-      "endDate": "2026-07-30",
-      "deadlines": null,
-      "build": null,
-      "hoursFrom": null,
-      "earn": null,
-      "shop": null,
-      "facts": []
+      "endDate": "2026-07-30"
     },
     {
       "name": "Snowglobe",
