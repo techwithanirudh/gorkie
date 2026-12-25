@@ -192,7 +192,12 @@ export async function deliver({
     })
     .catch((error: unknown) => {
       logger.warn('[send] delivery failed', { error, channel });
-      throw sendRefusalError(error);
+      throw slackError(error)
+        ? sendRefusalError(error)
+        : new Error(
+            'Slack never confirmed the message, so it may or may not have been posted. Check there before sending it again.',
+            { cause: error }
+          );
     });
   if (!sent.ts) {
     return;
