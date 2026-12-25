@@ -50,7 +50,7 @@ export const pushTool = ({
       }
       if (missing === 'branch') {
         throw new Error(
-          `There is no local branch ${branch} in ${path}. Create it and commit there first (git checkout -b ${branch}), then push.`
+          `There is no local branch ${branch} in ${path}. Create it and commit there first (git checkout -b ${sh(branch)}), then push.`
         );
       }
 
@@ -94,7 +94,7 @@ export const pushTool = ({
                 sandbox,
               });
               throw new Error(
-                `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase origin/${branch}), resolve any conflicts, and push again.`,
+                `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase ${sh(`origin/${branch}`)}), resolve any conflicts, and push again.`,
                 { cause: error }
               );
             } else if (/denied|permission|403|forbidden/i.test(message)) {
