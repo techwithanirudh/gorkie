@@ -4,7 +4,7 @@ import { chatChannelId } from '../../../lib/ids';
 import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
 import type { HomeSection } from '../../../types';
 import { getMastra } from '../../instance';
-import { heading, note, section } from '../blocks';
+import { button, heading, note, section } from '../blocks';
 import { ids } from './ids';
 
 export async function scheduledTasksBlocks(
@@ -54,22 +54,17 @@ export async function scheduledTasksBlocks(
         {
           type: 'actions',
           elements: [
-            {
-              type: 'button',
-              text: { type: 'plain_text', text: 'Cancel' },
-              action_id: ids.cancel,
+            button({
+              id: ids.cancel,
+              label: 'Cancel',
               value: task.id,
-              style: 'danger',
               confirm: {
-                title: { type: 'plain_text', text: 'Cancel this task?' },
-                text: {
-                  type: 'mrkdwn',
-                  text: `This permanently deletes "${title}".`,
-                },
-                confirm: { type: 'plain_text', text: 'Cancel task' },
-                deny: { type: 'plain_text', text: 'Keep it' },
+                title: 'Cancel this task?',
+                text: `This permanently deletes "${title}".`,
+                yes: 'Cancel task',
+                no: 'Keep it',
               },
-            },
+            }),
           ],
         },
       ];

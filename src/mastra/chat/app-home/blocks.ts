@@ -9,3 +9,29 @@ export const note = (text: string) => ({
   type: 'context',
   elements: [{ type: 'mrkdwn', text }],
 });
+
+export const button = ({
+  confirm,
+  id,
+  label,
+  value,
+}: {
+  confirm?: { no: string; text: string; title: string; yes: string };
+  id: string;
+  label: string;
+  value?: string;
+}) => ({
+  type: 'button',
+  text: { type: 'plain_text', text: label },
+  action_id: id,
+  value,
+  ...(confirm && {
+    style: 'danger',
+    confirm: {
+      title: { type: 'plain_text', text: confirm.title },
+      text: { type: 'mrkdwn', text: confirm.text },
+      confirm: { type: 'plain_text', text: confirm.yes },
+      deny: { type: 'plain_text', text: confirm.no },
+    },
+  }),
+});

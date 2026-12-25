@@ -1,5 +1,5 @@
 import type { HomeSection, MCPServerConfig } from '../../../types';
-import { heading, note, section } from '../blocks';
+import { button, heading, note, section } from '../blocks';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 
@@ -8,11 +8,7 @@ export function mcpServersBlocks(
 ): HomeSection {
   const header = {
     ...heading('MCP Servers'),
-    accessory: {
-      type: 'button',
-      text: { type: 'plain_text', text: 'Add' },
-      action_id: ids.add,
-    },
+    accessory: button({ id: ids.add, label: 'Add' }),
   };
 
   if (servers.length === 0) {
@@ -35,28 +31,18 @@ export function mcpServersBlocks(
       {
         type: 'actions',
         elements: [
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'Configure' },
-            action_id: ids.configure,
+          button({ id: ids.configure, label: 'Configure', value: server.name }),
+          button({
+            id: ids.remove,
+            label: 'Remove',
             value: server.name,
-          },
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'Remove' },
-            action_id: ids.remove,
-            value: server.name,
-            style: 'danger',
             confirm: {
-              title: { type: 'plain_text', text: 'Remove server?' },
-              text: {
-                type: 'plain_text',
-                text: `This removes ${server.name} and its stored token.`,
-              },
-              confirm: { type: 'plain_text', text: 'Remove' },
-              deny: { type: 'plain_text', text: 'Keep' },
+              title: 'Remove server?',
+              text: `This removes ${server.name} and its stored token.`,
+              yes: 'Remove',
+              no: 'Keep',
             },
-          },
+          }),
         ],
       },
     ]),

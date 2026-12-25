@@ -4,7 +4,7 @@ import type {
   GitHubPermission,
   HomeSection,
 } from '../../../types';
-import { heading, note } from '../blocks';
+import { button, heading, note } from '../blocks';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 
@@ -49,39 +49,20 @@ export function githubBlocks({
         type: 'actions',
         elements: connected
           ? [
-              {
-                type: 'button',
-                text: { type: 'plain_text', text: 'Reconnect' },
-                action_id: ids.connect,
-              },
-              {
-                type: 'button',
-                text: { type: 'plain_text', text: 'Configure' },
-                action_id: ids.configure,
-              },
-              {
-                type: 'button',
-                text: { type: 'plain_text', text: 'Disconnect' },
-                action_id: ids.disconnect,
-                style: 'danger',
+              button({ id: ids.connect, label: 'Reconnect' }),
+              button({ id: ids.configure, label: 'Configure' }),
+              button({
+                id: ids.disconnect,
+                label: 'Disconnect',
                 confirm: {
-                  title: { type: 'plain_text', text: 'Disconnect GitHub?' },
-                  text: {
-                    type: 'mrkdwn',
-                    text: "Gorkie forgets your sign-in and stops using GitHub. The app stays installed on your repositories until you remove it in GitHub's settings.",
-                  },
-                  confirm: { type: 'plain_text', text: 'Disconnect' },
-                  deny: { type: 'plain_text', text: 'Cancel' },
+                  title: 'Disconnect GitHub?',
+                  text: "Gorkie forgets your sign-in and stops using GitHub. The app stays installed on your repositories until you remove it in GitHub's settings.",
+                  yes: 'Disconnect',
+                  no: 'Cancel',
                 },
-              },
+              }),
             ]
-          : [
-              {
-                type: 'button',
-                text: { type: 'plain_text', text: 'Connect' },
-                action_id: ids.connect,
-              },
-            ],
+          : [button({ id: ids.connect, label: 'Connect' })],
       },
     ],
   };
