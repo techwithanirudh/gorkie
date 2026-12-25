@@ -10,9 +10,7 @@ const root = resolve(args.find((arg) => !arg.startsWith('--')) ?? '.');
 const repo = join(import.meta.dir, '..');
 
 const patchMarkers = [
-  'pendingActivity',
   'await toolDisplayFn.activity({ stream: iterable, thread: chatThread, adapter })',
-  'const completeActivity = () =>',
   'gorkieActivity',
   'type: "activity_end"',
   'render.abortActivity = async () =>',
@@ -24,7 +22,6 @@ const patchMarkers = [
   "gorkie's activity display throttles and dedupes its own edits",
   '(!requesterId || requesterId !== actorId)',
   'buildRenderContextForThread(threadId, requestContext?.get("channel")?.userId)',
-  '"__mastra_chat_channel_render"',
   'title: `Requesting approval: ',
 ];
 

@@ -296,7 +296,6 @@ export const progress = {
         ...part.metadata,
         gorkieActivity: {
           chunks,
-          replied: turn.replied,
           outcome: turn.outcome,
           startedAt: turn.startedAt,
           status,
