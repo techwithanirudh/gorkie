@@ -40,19 +40,16 @@ export async function requireSandbox(
     );
   }
   const sandbox = await getSandbox(requestContext);
-  if (!sandbox) {
-    throw new Error('No sandbox available.');
-  }
   await sandbox.ensureRunning();
   return sandbox;
 }
 
 export async function getSandbox(
   requestContext: RequestContext
-): Promise<E2BSandbox | undefined> {
+): Promise<E2BSandbox> {
   const sandbox = await workspace.resolveSandbox({ requestContext });
   if (!(sandbox instanceof E2BSandbox)) {
-    return;
+    throw new Error('No sandbox available.');
   }
   reached.add(requestContext);
   return sandbox;
@@ -70,7 +67,7 @@ export async function pauseSandbox(
   const { threadId } = channelContext(requestContext);
   try {
     const sandbox = await getSandbox(requestContext);
-    await sandbox?.retryOnDead(() => sandbox.e2b.pause());
+    await sandbox.retryOnDead(() => sandbox.e2b.pause());
   } catch (error) {
     logger.debug('[sandbox] failed to pause', { error });
   }
@@ -102,11 +99,7 @@ export const workspace: Workspace = new Workspace({
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
-    if (!sandbox) {
-      throw new Error('No E2B sandbox available for filesystem.');
-    }
-
-    return new E2BFilesystem({ sandbox });
+    return new E2BFilesystem(sandbox);
   },
   sandboxCacheKey: ({ requestContext }) =>
     channelContext(requestContext).threadId ?? '__unscoped__',

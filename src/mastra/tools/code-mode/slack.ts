@@ -32,7 +32,7 @@ const timedOut = z.object({
 });
 
 function capResult(outcome: unknown): unknown {
-  const size = JSON.stringify(outcome ?? null)?.length ?? 0;
+  const size = JSON.stringify(outcome ?? null).length;
   if (size <= 60_000) {
     return outcome;
   }

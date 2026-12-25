@@ -76,7 +76,7 @@ export const generateImageTool = createTool({
       Date.now().toString(36);
     const paths = await Promise.all(
       generated.map(async ({ data, mediaType }, index) => {
-        const ext = mediaType.split('/').at(1) ?? 'png';
+        const ext = mediaType.replace('image/', '');
         const path = p(
           'downloads',
           `gorkie-image-${batch}-${index + 1}.${ext}`
@@ -103,7 +103,7 @@ async function requestImages({
   referenceImages: string[];
   sandbox: E2BSandbox;
 }): Promise<{ data: Buffer; mediaType: string }[]> {
-  const filesystem = new E2BFilesystem({ sandbox });
+  const filesystem = new E2BFilesystem(sandbox);
   const references = await Promise.all(
     referenceImages.map(async (path) =>
       readSandboxImage({

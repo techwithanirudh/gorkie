@@ -2,20 +2,14 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { env } from '@/env';
 import { emoji } from '../config';
-import { input, output } from '../types/tools/index';
+import { emojiNameSchema, input, output } from '../types/tools/index';
 
 export const removeEmojiTool = createTool({
   id: 'remove_emoji',
   description:
     'Delete a custom Slack emoji that was added with upload_emoji. Emoji added any other way cannot be removed: those need a workspace admin.',
   inputSchema: input({
-    name: z
-      .string()
-      .regex(
-        /^[a-z0-9_+-]+$/,
-        'Emoji names are lowercase letters, numbers, dashes, and underscores only, no spaces or colons.'
-      )
-      .describe('The emoji name to delete, without colons.'),
+    name: emojiNameSchema.describe('The emoji name to delete, without colons.'),
   }),
   outputSchema: output({
     name: z.string(),
