@@ -48,6 +48,11 @@ async function loadState(threadId: string): Promise<ThreadState> {
   }
   const store = await stateStore();
   const stored = await store.getState({ threadId, type: 'gorkie:chat' });
+  // A save can finish while this read is on its way back, and it is newer.
+  const saved = cache.get(threadId);
+  if (saved) {
+    return saved;
+  }
   const state = threadStateSchema.safeParse(stored ?? {}).data ?? {};
   cache.set(threadId, state);
   return state;
