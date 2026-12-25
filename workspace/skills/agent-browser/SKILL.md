@@ -28,7 +28,7 @@ Run `agent-browser skills list` to see the other guides, such as `dogfood` for e
 **Do not** just retry with a different `--session` name, that never fixes a wedged daemon and only burns turns (this has happened repeatedly and wasted a lot of time). Instead, the moment a second consecutive hang happens on the same task:
 
 ```bash
-pkill -9 -f 'agent-browser' 2>/dev/null
+pkill -9 agent-browser; pkill -9 chrome    # no -f: it would match and kill this shell too
 find ~/.agent-browser -maxdepth 1 \( -name '*.sock' -o -name '*.pid' \) -delete 2>/dev/null
 ```
 
