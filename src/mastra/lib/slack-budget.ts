@@ -1,13 +1,17 @@
 import type { RequestContext } from '@mastra/core/request-context';
-import { slackSearch } from '../config';
+import { slackSearch, upload } from '../config';
 
 const budgets = new WeakMap<
   RequestContext,
-  { calls: number; searches: number }
+  { calls: number; searches: number; uploads: number }
 >();
 
 function budget(requestContext: RequestContext) {
-  const spent = budgets.get(requestContext) ?? { calls: 0, searches: 0 };
+  const spent = budgets.get(requestContext) ?? {
+    calls: 0,
+    searches: 0,
+    uploads: 0,
+  };
   budgets.set(requestContext, spent);
   return spent;
 }
@@ -47,4 +51,17 @@ export function spendSearch(requestContext?: RequestContext): void {
     );
   }
   spent.searches += 1;
+}
+
+export function spendUpload(requestContext?: RequestContext): void {
+  if (!requestContext) {
+    return;
+  }
+  const spent = budget(requestContext);
+  if (spent.uploads >= upload.maxPerTurn) {
+    throw new Error(
+      `This turn has already posted ${upload.maxPerTurn} messages with files, so nothing was posted. Do not try again this turn. Say in your answer which files you did not send, and offer to send them as one zip.`
+    );
+  }
+  spent.uploads += 1;
 }

@@ -239,7 +239,7 @@ closes the plan itself through `runContexts` for that case.
 | Ending | What the user sees | What runs |
 |---|---|---|
 | Answer | Plan, answer, footer `done in ...` with thumbs | All output processors. `turnFooter` marks the turn answered, attaches the footer, clears the status. The handler moves `lastSeenMessage` |
-| `skip`, `react` | Nothing, or a reaction | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
+| `skip`, `react` | Nothing new, a reaction, or files already uploaded with a comment | `stopWhen: [toolCall('skip'), toolCall('wait')]` ends the run. `turnFooter` counts it as answered with no footer |
 | `wait` | Plan with outcome Waiting | A one-shot schedule is created (item 14). Counted as answered |
 | Approval | Approval card, plan outcome Asked for approval | The run suspends. `progress` records the requester in `approvalRequesters`. `onAction` refuses anyone else, then Mastra resumes the run (`autoResumeSuspendedTools`). Until then Mastra holds new messages for that run, and `heldForApproval` in `chat/handlers.ts` tells their senders. A message never answers the card |
 | Model or tool error | `*Oops, something went wrong.*` with the message, or the out-of-credit text | Channels posts `formatError` (`agents/orchestrator.ts`). `onError` pauses the sandbox. Plan outcome Failed |
@@ -564,9 +564,12 @@ then `kill_sandbox`, or kill it by id.
   passes (it checks the name only), and every sandbox start fails with a 404.
   There is no fallback template. Set the tag back and restart.
 - Likely causes: an unpinned package moved (`npm install -g agent-browser
-  wrangler`, the pip list and `cloakbrowser` are not pinned), the NodeSource
+  wrangler` and the pip list are not pinned), the NodeSource
   or GitHub CLI apt repository is unreachable, or `agent-browser install
   --with-deps` changed its prompts.
+- `cloakbrowser` stays at 0.6.5, the last release that runs without a license
+  key. From 0.7.0 `ensure_binary()`, which the build and
+  `workspace/stealth-browser.sh` both call, raises without one.
 - Existing sandboxes keep the image they were created from. Only new threads
   get the new one.
 
@@ -690,8 +693,8 @@ Order matters:
 4. Start the bot.
 
 If the bot runs with the new key before the rows are cleared, GitHub shows
-"Unavailable" in App Home, and one undecryptable MCP token makes the whole
-list fail for that person (item 18). The key is read once at import
+"Unavailable" in App Home, and each MCP server with a token shows a warning
+and is not connected (item 18). The key is read once at import
 (`lib/crypto.ts`), so every change needs a restart. The `v1.` prefix carries
 no key id, so two keys cannot be live at once, and a token saved while a wrong
 key was live is unreadable after switching back.
@@ -1152,6 +1155,9 @@ read tool against it:
   conversation (`readableSlackFile`). A standalone canvas shared nowhere yet
   can be opened only in the thread that created it, for 24 hours or until a
   restart (`canvasThreads`).
+- `list_canvases` with workspace scope drops every canvas `read_canvas` would
+  refuse, so no title or link of a private one is shown (`fileAccess`). It says
+  so in `note` when a check failed.
 - Search results are re-checked per channel with the bot token.
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 
@@ -1210,9 +1216,13 @@ are often interrupted. Read its comments before changing it.
   so a retry would re-pipe a locked stream. The next call resumes instead.
 - The final size is checked against Slack's `size` before `.part` is renamed.
 
-`upload_file` streams from the sandbox to Slack's external upload URL, up to
-1 GB (`config.ts` `upload.maxBytes`). The byte count is checked by hand,
-because Slack accepts a body shorter than promised.
+`upload_file` takes 1 to 10 files and posts them as one message, in order, with
+one `completeUploadExternal` call. That call is what posts, so a file that
+fails before it means nothing appears in Slack. Each file streams from the
+sandbox to Slack's external upload URL, up to 1 GB, and the byte count is
+checked by hand, because Slack accepts a body shorter than promised. A turn can
+post 5 such messages (`lib/slack-budget.ts` `spendUpload`). The limits are in
+`config.ts` `upload`.
 
 ### Canvases
 
@@ -1342,12 +1352,12 @@ every turn from the live result, so it is the current state, not history.
 2. Look for `[mcp] server failed url revalidation at connect`: their hostname
    no longer resolves, or resolves to a private address. It is checked again on
    every turn, and the server returns once it passes.
-3. If `CREDENTIALS_KEY` changed, or one stored token is corrupt, the whole
-   list fails to decrypt, the Home tab shows "None yet", and the log has
-   `[mcp] failed to list user servers` and `[app-home] section failed to load`
-   with the cause. Fix
-   with `update mcp_servers set token = null where token is not null` and ask
-   people to add their tokens again (item 10).
+3. If `CREDENTIALS_KEY` changed, or a stored token is corrupt, the servers it
+   affects are not connected. The rest keep working. The Home tab shows a
+   warning under each broken one, and the log has `[mcp] could not decrypt a
+   server token` with the cause. The person adds the server again with the same
+   name, or removes it. The warning is worked out on each read and is not in
+   `last_error`.
 
 `mcp/errors.ts` builds the text people see from upstream error strings (see
 the internals table). After a `@mastra/mcp` upgrade, add a server with a
@@ -1471,7 +1481,7 @@ says what to look for.
 - [ ] Stop the dev process during a turn: `[shutdown] waiting for turns to finish` is logged and the thread gets the abort notice.
 - [ ] `search_slack` in a channel and in a DM both return results.
 - [ ] `get_slack_file` downloads a file, and a second call returns it from the sandbox.
-- [ ] `upload_file` posts a file in the thread.
+- [ ] `upload_file` posts several files in the thread as one message, in order.
 - [ ] `post_message` to another channel: approval card, then the message, with a Report button when `LOGS_CHANNEL` is set.
 - [ ] `edit_canvas` on a canvas shared only in this channel needs no approval; one shared elsewhere asks.
 - [ ] GitHub in a DM: check out a private repository, commit, push, open a pull request. Then `git ls-remote https://github.com/<that repo>` through `execute_command` must fail, proving the credential window closed.

@@ -1,8 +1,10 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '../../lib/crypto';
 import { rawId } from '../../lib/ids';
+import { logger } from '../../lib/logger';
 import {
   type MCPServerConfig,
+  type StoredMCPServer,
   type ToolPermission,
   toolPermissionSchema,
 } from '../../types';
@@ -11,19 +13,39 @@ import { mcpServers } from '../schema';
 
 export async function listMCPServers(
   userId: string
-): Promise<(MCPServerConfig & { lastError?: string })[]> {
+): Promise<StoredMCPServer[]> {
   const rows = await db
     .select()
     .from(mcpServers)
     .where(eq(mcpServers.userId, rawId(userId)))
     .orderBy(asc(mcpServers.createdAt));
-  return rows.map((row) => ({
-    name: row.name,
-    permission: toolPermissionSchema.parse(row.permission),
-    token: row.token ? decryptSecret(row.token) : undefined,
-    url: row.url,
-    lastError: row.lastError ?? undefined,
-  }));
+  return rows.map((row) => {
+    const server = {
+      name: row.name,
+      permission: toolPermissionSchema.parse(row.permission),
+      url: row.url,
+    };
+    try {
+      return {
+        ...server,
+        token: row.token ? decryptSecret(row.token) : undefined,
+        lastError: row.lastError ?? undefined,
+        tokenUnreadable: false,
+      };
+    } catch (error) {
+      logger.warn('[mcp] could not decrypt a server token', {
+        error,
+        name: row.name,
+        userId,
+      });
+      return {
+        ...server,
+        lastError:
+          "Gorkie can't read its saved token. Add it again with the same name, or remove it.",
+        tokenUnreadable: true,
+      };
+    }
+  });
 }
 
 export async function setMCPServerError({

@@ -12,7 +12,9 @@ export async function userMCPTools({
   userId: string;
 }): Promise<Record<string, unknown>> {
   try {
-    const servers = await listMCPServers(userId);
+    const servers = (await listMCPServers(userId)).filter(
+      ({ tokenUnreadable }) => !tokenUnreadable
+    );
     if (servers.length === 0) {
       dropClient(userId);
       return {};

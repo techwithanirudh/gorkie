@@ -1,11 +1,9 @@
-import type { HomeSection, MCPServerConfig } from '../../../types';
+import type { HomeSection, StoredMCPServer } from '../../../types';
 import { button, heading, note, section } from '../blocks';
 import { PRESETS } from '../presets';
 import { ids } from './ids';
 
-export function mcpServersBlocks(
-  servers: (MCPServerConfig & { lastError?: string })[]
-): HomeSection {
+export function mcpServersBlocks(servers: StoredMCPServer[]): HomeSection {
   const header = {
     ...heading('MCP Servers'),
     accessory: button({ id: ids.add, label: 'Add' }),
