@@ -1129,7 +1129,9 @@ read tool against it:
   shared externally, not a DM or private channel, id starts with `C`), so an
   adapter change moves every read gate with no type error.
 - A file or canvas is readable if it is shared in at least one readable
-  conversation (`readableSlackFile`).
+  conversation (`readableSlackFile`). A standalone canvas shared nowhere yet
+  can be opened only in the thread that created it, for 24 hours or until a
+  restart (`canvasThreads`).
 - Search results are re-checked per channel with the bot token.
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 

@@ -5,6 +5,7 @@ import { channelContext } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
 import { slackError } from '../../lib/slack-error';
 import { input, output } from '../../types/tools/index';
+import { canvasThreads } from '../slack/utils';
 import { assertCanManageChannel } from './utils';
 
 export const createCanvasTool = createTool({
@@ -51,6 +52,9 @@ export const createCanvasTool = createTool({
       });
       if (!response.canvas_id) {
         throw new Error('Slack created the canvas without returning its id.');
+      }
+      if (ctx.threadId && !channelId) {
+        canvasThreads.set(response.canvas_id, ctx.threadId);
       }
       return {
         mode,

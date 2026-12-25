@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Message } from 'chat';
+import { LRUCache } from 'lru-cache';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
@@ -43,6 +44,13 @@ export function fileChannels(
   ];
 }
 
+// A canvas shared nowhere has no channel to check. The thread that made it wrote
+// what is in it, so that thread alone may open it, and only for a while.
+export const canvasThreads = new LRUCache<string, string>({
+  max: 1000,
+  ttl: 24 * 60 * 60_000,
+});
+
 export async function readableSlackFile({
   currentThreadId,
   fileId,
@@ -53,6 +61,13 @@ export async function readableSlackFile({
   const { file } = await slack.webClient.files.info({ file: fileId });
   const channelIds = fileChannels(file);
   if (!file || channelIds.length === 0) {
+    if (
+      file &&
+      currentThreadId &&
+      canvasThreads.get(fileId) === currentThreadId
+    ) {
+      return file;
+    }
     throw new Error('This Slack resource is not associated with a channel.');
   }
 
