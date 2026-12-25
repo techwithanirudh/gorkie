@@ -23,7 +23,7 @@ export const connectView = ({
     ),
     section(`\`${device.userCode}\``),
     section(
-      'GitHub keeps these separate, so do both. This closes itself once GitHub confirms, and the code lasts 15 minutes.'
+      'GitHub keeps these separate, so do both. This updates itself once GitHub confirms, and the code lasts 15 minutes.'
     ),
   ],
 });
