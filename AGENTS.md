@@ -11,7 +11,7 @@ Load the `mastra` skill BEFORE any Mastra work, and read the embedded docs/sourc
 
 ## Setup: use the `wizard` skill
 
-If a person asks how to set up the project, load the `wizard` skill and generate a wizard tailored to their needs (services to configure, where state lives, optional integrations, whether to commit the script).
+If a person asks how to set up the project, ask them to type `/wizard` followed by what they need (services to configure, where state lives, optional integrations, whether to commit the script). Agents cannot start that skill themselves. [README.md](./README.md) has the manual steps.
 
 ## TODO and IMPLEMENTED
 
