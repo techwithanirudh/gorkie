@@ -402,6 +402,12 @@ error delivered inside the stream returns normally, so the patch's fallback
 hunk (item 12) makes it advance with a fresh retry budget. Without that hunk,
 gateway errors delivered in-stream never reach Hack Club.
 
+A reply never waits for Observational Memory. `observation.blockAfter` and
+`reflection.blockAfter` sit at the input limit, so summaries always run in the
+background, and each summary model gets `agent.modelTimeout` before the next one
+takes over. Mastra's defaults make the reply wait from 36,000 unobserved
+tokens, and limit only silence, not the length of a call.
+
 `formatError` turns "budget exceeded", "insufficient credits" or "quota" into
 `*I can't answer right now.* My model provider is out of credit.`
 
