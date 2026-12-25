@@ -1335,10 +1335,10 @@ wrong URL and one with a wrong token, and read what the Home tab shows.
 
 **Where the text is.**
 
-1. `prompts/{core,personality,slack,commands,tools,guardrails}.ts`: the
-   orchestrator's static system message, joined in `prompts/index.ts`.
-2. `prompts/features/code-mode.ts` and `prompts/features/sandbox.ts`: appended
-   for code mode and the sandbox.
+1. `prompts/{core,personality,slack,commands,tools,guardrails}.ts` and
+   `prompts/features/sandbox.ts`: the orchestrator's static system message,
+   joined in `prompts/index.ts`.
+2. `prompts/features/code-mode.ts`: appended for code mode.
 3. `prompts/github.ts`, `prompts/context.ts`: built per turn.
 4. `prompts/processors.ts`: notices injected mid-run.
 5. `prompts/agents/{research,explore}.ts`: the two subagents.
