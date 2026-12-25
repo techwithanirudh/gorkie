@@ -29,9 +29,6 @@ export const killSandboxTool = createTool({
       );
     }
     const sandbox = await getSandbox(requestContext);
-    if (!sandbox) {
-      throw new Error('No sandbox available.');
-    }
     logger.warn('[sandbox] killing on request', { threadId, reason });
     // Both calls go to E2B's API rather than into the VM, so they work when
     // the VM itself has stopped answering. An attached `destroy()` would list

@@ -119,6 +119,13 @@ export const rateLimitSchema = z.looseObject({
   retryAfter: z.number().optional(),
 });
 
+export const emojiNameSchema = z
+  .string()
+  .regex(
+    /^[a-z0-9_+-]+$/,
+    'Emoji names are lowercase letters, numbers, dashes, and underscores only, no spaces or colons.'
+  );
+
 export const emojiSearchResponseSchema = z.object({
   results: z.array(
     z.looseObject({ name: z.string(), summary: z.string().optional() })

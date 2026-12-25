@@ -39,6 +39,7 @@ export const generateImageTool = createTool({
   outputSchema: output({
     prompt: z.string(),
     paths: z.array(z.string()),
+    note: z.string().optional(),
   }),
   transform: {
     display: {
@@ -48,26 +49,23 @@ export const generateImageTool = createTool({
   execute: async ({ prompt, n, referenceImages }, context) => {
     const sandbox = await requireSandbox(context.requestContext);
 
-    const generated =
-      referenceImages && referenceImages.length > 0
-        ? await requestImages({
-            abortSignal: context.abortSignal,
-            prompt,
-            referenceImages,
-            sandbox,
-          })
-        : (
-            await Promise.all(
-              Array.from({ length: n }, () =>
-                requestImages({
-                  abortSignal: context.abortSignal,
-                  prompt,
-                  referenceImages: [],
-                  sandbox,
-                })
-              )
-            )
-          ).flat();
+    const requests = await Promise.allSettled(
+      Array.from({ length: referenceImages?.length ? 1 : n }, () =>
+        requestImages({
+          abortSignal: context.abortSignal,
+          prompt,
+          referenceImages: referenceImages ?? [],
+          sandbox,
+        })
+      )
+    );
+    const generated = requests.flatMap((request) =>
+      request.status === 'fulfilled' ? request.value : []
+    );
+    const failed = requests.filter((request) => request.status === 'rejected');
+    if (generated.length === 0) {
+      throw failed[0]?.reason;
+    }
 
     await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
 
@@ -76,7 +74,7 @@ export const generateImageTool = createTool({
       Date.now().toString(36);
     const paths = await Promise.all(
       generated.map(async ({ data, mediaType }, index) => {
-        const ext = mediaType.split('/').at(1) ?? 'png';
+        const ext = mediaType.replace('image/', '');
         const path = p(
           'downloads',
           `gorkie-image-${batch}-${index + 1}.${ext}`
@@ -88,7 +86,15 @@ export const generateImageTool = createTool({
       })
     );
 
-    return { prompt, paths };
+    return {
+      prompt,
+      paths,
+      ...(failed.length > 0
+        ? {
+            note: `${failed.length} of ${n} images failed: ${failed[0]?.reason}`,
+          }
+        : {}),
+    };
   },
 });
 
@@ -103,7 +109,7 @@ async function requestImages({
   referenceImages: string[];
   sandbox: E2BSandbox;
 }): Promise<{ data: Buffer; mediaType: string }[]> {
-  const filesystem = new E2BFilesystem({ sandbox });
+  const filesystem = new E2BFilesystem(sandbox);
   const references = await Promise.all(
     referenceImages.map(async (path) =>
       readSandboxImage({

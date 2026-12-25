@@ -58,7 +58,7 @@ export const sandbox = {
     }
     try {
       const sandbox = await getSandbox(requestContext);
-      await sandbox?.retryOnDead(() =>
+      await sandbox.retryOnDead(() =>
         sandbox.e2b.setTimeout(sandboxConfig.timeout)
       );
     } catch (error) {

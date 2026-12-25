@@ -9,7 +9,7 @@ import { isAgentSchedule } from './scheduled-tasks/queries';
 export const waitTool = createTool({
   id: 'wait',
   description:
-    'Pause the conversation and automatically resume it later, without blocking. Use for one-time delays, spaced polling, or giving a background job or external event time to progress. The activity card retains your reason and delay as Waiting. Call this last and stop; any text before it is posted as usual. For recurring work, use create_scheduled_task instead.',
+    'Pause the conversation and automatically resume it later, without blocking. Use for one-time delays, spaced polling, or giving a background job or external event time to progress. The activity card shows the delay as Waiting, not your reason. Call this last and stop; any text before it is posted as usual. For recurring work, use create_scheduled_task instead.',
   inputSchema: z.strictObject({
     seconds: z.number().int().min(1).describe('How many seconds to wait.'),
     reason: z
