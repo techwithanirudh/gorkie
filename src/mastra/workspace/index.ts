@@ -55,9 +55,6 @@ export async function getSandbox(
   return sandbox;
 }
 
-// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
-// `onAbort`/`onError` call this too, or the sandbox stays live until its own
-// timeout.
 export async function pauseSandbox(
   requestContext: RequestContext
 ): Promise<void> {
@@ -80,12 +77,15 @@ export { sandboxPath } from './path';
 export { codeModeToolNames, workspaceToolNames } from './tool-names';
 
 // The dev server and the built bundle run from different directories.
-export const skillsPath =
-  [
-    resolve(process.cwd(), 'workspace/skills'),
-    resolve(process.cwd(), '../../../workspace/skills'),
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
-  ].find(existsSync) ?? resolve(process.cwd(), 'workspace/skills');
+const foundSkillsPath = [
+  resolve(process.cwd(), 'workspace/skills'),
+  resolve(process.cwd(), '../../../workspace/skills'),
+  resolve(dirname(fileURLToPath(import.meta.url)), '../../workspace/skills'),
+].find(existsSync);
+if (!foundSkillsPath) {
+  throw new Error(`No workspace/skills folder found from ${process.cwd()}.`);
+}
+export const skillsPath = foundSkillsPath;
 
 export const workspace: Workspace = new Workspace({
   id: 'main-workspace',

@@ -1,7 +1,5 @@
 import { formatSlackDate } from '@chat-adapter/slack/format';
-import { agent as agentConfig } from '../../../config';
-import { chatChannelId } from '../../../lib/ids';
-import { isAgentSchedule } from '../../../tools/scheduled-tasks/queries';
+import { schedulesOf } from '../../../tools/scheduled-tasks/queries';
 import type { HomeSection } from '../../../types';
 import { getMastra } from '../../instance';
 import { button, heading, note, section } from '../blocks';
@@ -10,13 +8,11 @@ import { ids } from './ids';
 export async function scheduledTasksBlocks(
   userId: string
 ): Promise<HomeSection> {
-  const schedules = await getMastra().schedules.list({
-    agentId: agentConfig.id,
-    resourceId: chatChannelId(userId),
+  const schedules = await schedulesOf({
+    schedules: getMastra().schedules,
+    userId,
   });
-  const tasks = schedules
-    .filter(isAgentSchedule)
-    .filter((task) => task.metadata?.kind !== 'wait');
+  const tasks = schedules.filter((task) => task.metadata?.kind !== 'wait');
   const header = heading('Scheduled Tasks');
 
   if (tasks.length === 0) {

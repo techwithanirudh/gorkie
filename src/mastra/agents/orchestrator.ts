@@ -35,7 +35,7 @@ import { delegatedTools } from '../processors/delegated-tools';
 import { lowQuota } from '../processors/low-quota';
 import { mcpStatus } from '../processors/mcp-status';
 import { progress } from '../processors/progress';
-import { sandbox } from '../processors/sandbox';
+import { pauseIdleSandbox, sandbox } from '../processors/sandbox';
 import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
 import { turnFooter } from '../processors/turn-footer';
@@ -50,7 +50,7 @@ import { codeModeSystemPrompt } from '../tools/code-mode/slack';
 import { githubTools } from '../tools/github';
 import { deferredTools, orchestratorTools } from '../tools/toolsets';
 import { yswsCheckTool } from '../tools/ysws-check';
-import { pauseSandbox, workspace } from '../workspace';
+import { workspace } from '../workspace';
 import { autoBackground } from '../workspace/tools';
 import { exploreAgent } from './explore';
 import { researchAgent } from './research';
@@ -140,10 +140,10 @@ const orchestrator = new Agent({
       }
       // Pausing first would freeze the commands !stop is still killing.
       await Promise.allSettled([threadId && killing.get(threadId)]);
-      await pauseSandbox(requestContext);
+      await pauseIdleSandbox(requestContext);
     },
     onError: async () => {
-      await pauseSandbox(requestContext);
+      await pauseIdleSandbox(requestContext);
     },
   }),
   workspace,

@@ -1,5 +1,5 @@
 import { createTool } from '@mastra/core/tools';
-import { computeNextFireAt, validateCron } from '@mastra/core/workflows';
+import { computeNextFireAt } from '@mastra/core/workflows';
 import { z } from 'zod';
 import { agent as agentConfig, scheduledTasks } from '../../config';
 import { channelContext } from '../../lib/context';
@@ -14,7 +14,6 @@ function assertMinimumInterval({
   cron: string;
   timezone?: string;
 }): void {
-  validateCron(cron, timezone);
   let previous = computeNextFireAt(cron, { timezone });
   for (let i = 1; i < 5; i += 1) {
     let fire: number;
@@ -49,9 +48,7 @@ export const createScheduledTaskTool = createTool({
       .string()
       .min(1)
       .optional()
-      .describe(
-        `Cron expression for when to run. Minimum interval: ${minMinutes} minutes between fires.`
-      ),
+      .describe('Cron expression for when to run.'),
     name: z
       .string()
       .min(1)
@@ -76,12 +73,6 @@ export const createScheduledTaskTool = createTool({
       throw new Error('No Mastra schedule service is available.');
     }
 
-    if (Boolean(cron) === Boolean(runAt)) {
-      throw new Error('Set exactly one of cron (repeating) or runAt (once).');
-    }
-    if (runAt && Date.parse(runAt) <= Date.now()) {
-      throw new Error(`${runAt} is in the past. Pick a future time.`);
-    }
     if (cron) {
       assertMinimumInterval({ cron, timezone });
     }
@@ -89,12 +80,14 @@ export const createScheduledTaskTool = createTool({
     return {
       schedule: await service.create({
         agentId: agentConfig.id,
-        ...(cron ? { cron } : { runAt: Date.parse(runAt ?? '') }),
+        cron,
+        runAt: runAt ? Date.parse(runAt) : undefined,
         prompt: task,
         threadId,
         resourceId,
         signalType: 'notification',
-        ifActive: { behavior: 'persist' },
+        // A persisted fire starts no run, and a single run has no later fire.
+        ifActive: { behavior: runAt ? 'deliver' : 'persist' },
         ifIdle: {
           behavior: 'wake',
           streamOptions: {

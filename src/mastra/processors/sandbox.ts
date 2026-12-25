@@ -40,6 +40,20 @@ async function hasRunningBackgroundTask(
   }
 }
 
+// Mastra skips the `sandbox` output processor on an aborted or thrown turn, so
+// `onAbort`/`onError` call this too, or the sandbox stays live until its own
+// timeout.
+export async function pauseIdleSandbox(
+  requestContext: RequestContext
+): Promise<void> {
+  if (
+    runningJobCount(channelContext(requestContext).threadId) === 0 &&
+    !(await hasRunningBackgroundTask(requestContext))
+  ) {
+    await pauseSandbox(requestContext);
+  }
+}
+
 export const sandbox = {
   id: 'sandbox',
   name: 'Sandbox Lifecycle',
@@ -72,12 +86,8 @@ export const sandbox = {
     if (live && threadId) {
       await restoreJobs({ sandbox: live, threadId });
     }
-    if (
-      requestContext &&
-      runningJobCount(threadId) === 0 &&
-      !(await hasRunningBackgroundTask(requestContext))
-    ) {
-      await pauseSandbox(requestContext);
+    if (requestContext) {
+      await pauseIdleSandbox(requestContext);
     }
     return messages;
   },

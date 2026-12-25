@@ -71,17 +71,25 @@ export async function restoreJobs({
   }
   restored.add(threadId);
   try {
-    const listed = (await sandbox.processes?.list()) ?? [];
+    const listed = await sandbox.processes.list();
     for (const { command, pid, running } of listed) {
       if (!running || jobs.get(threadId)?.has(pid)) {
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: a handful of processes, attached one by one
-      const handle = await sandbox.processes?.get(pid);
+      const handle = await sandbox.processes.get(pid);
       if (handle) {
         trackJob({
           description: command ? `Running ${command}` : 'Running a command',
           handle,
+          threadId,
+        });
+      } else {
+        // Either it just ended or the attach failed, so the next lookup tries
+        // again.
+        restored.delete(threadId);
+        logger.warn('[sandbox] could not re-attach to a command', {
+          pid,
           threadId,
         });
       }
@@ -103,32 +111,39 @@ export function runningJobCount(threadId: string | undefined): number {
   return threadId ? (jobs.get(threadId)?.size ?? 0) : 0;
 }
 
+// Only a sandbox that is already running is attached to: listing processes
+// would resume a paused one, or create one for a thread that never had it.
+async function restoreLiveJobs(threadId: string): Promise<void> {
+  if (restored.has(threadId)) {
+    return;
+  }
+  const live = await Sandbox.list({
+    apiKey: env.E2B_API_KEY,
+    query: { metadata: { 'thread-id': threadId }, state: ['running'] },
+  }).nextItems();
+  if (live.length === 0) {
+    return;
+  }
+  const sandbox = await getSandbox(
+    new RequestContext([['channel', { threadId }]])
+  );
+  await restoreJobs({ sandbox, threadId });
+  if (!restored.has(threadId)) {
+    throw new Error('Could not re-attach to every running command.');
+  }
+}
+
 export async function killJobs(
   threadId: string
 ): Promise<PromiseSettledResult<unknown>[]> {
-  // Only a sandbox that is already running is attached to: listing processes
-  // would resume a paused one, or create one for a thread that never had it.
-  if (!restored.has(threadId)) {
-    const live = await Sandbox.list({
-      apiKey: env.E2B_API_KEY,
-      query: { metadata: { 'thread-id': threadId }, state: ['running'] },
-    })
-      .nextItems()
-      .catch(() => []);
-    const sandbox =
-      live.length > 0
-        ? await getSandbox(new RequestContext([['channel', { threadId }]]))
-        : undefined;
-    if (sandbox) {
-      await restoreJobs({ sandbox, threadId });
-    }
-  }
-  return Promise.allSettled(
+  const [restore] = await Promise.allSettled([restoreLiveJobs(threadId)]);
+  const kills = await Promise.allSettled(
     threadJobs(threadId).map((job) => {
       job.stopped = true;
       return job.handle.kill();
     })
   );
+  return restore.status === 'rejected' ? [restore, ...kills] : kills;
 }
 
 export function forgetJobs(threadId: string): void {

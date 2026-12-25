@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { E2BSandbox } from '@mastra/e2b';
 import { env } from '@/env';
 import { agentmail, sandbox as config } from '../config';
-import { sandboxPrompt } from '../prompts/features/sandbox';
 
 export function createSandbox(threadId: string): E2BSandbox {
   const id = `gorkie-${createHash('sha256').update(threadId).digest('hex').slice(0, 32)}`;
@@ -21,7 +20,6 @@ export function createSandbox(threadId: string): E2BSandbox {
       GIT_COMMITTER_EMAIL: agentmail.inbox,
     },
     metadata: { 'thread-id': threadId },
-    instructions: sandboxPrompt,
     timeout: config.timeout,
     // A crash inside a GitHub credential window leaves its rule on the sandbox,
     // and create options do not apply when reconnecting. Failing here fails the

@@ -565,6 +565,8 @@ then `kill_sandbox`, or kill it by id.
 
 **Logs.** `[sandbox] failed to extend lifetime`, `[sandbox] failed to pause`,
 `[sandbox] killing on request`, `[sandbox] could not list running commands`,
+`[sandbox] could not look up a running sandbox`, `[sandbox] could not re-attach
+to a command`, `[sandbox] a late command failed to start or stop`,
 `[sandbox] some jobs failed to stop`.
 
 ## 9. GitHub
@@ -585,14 +587,14 @@ the rule is dropped. Only one window per sandbox is open at a time. If dropping 
 after retries, the sandbox is killed, because the rule would otherwise
 outlive the turn.
 
-When the window fails to close you see `[github] failed to drop the
-credential`, then either success on retry or
+When the window fails to close, or a failed open may still have applied, you
+see `[github] failed to drop the credential`, then either success on retry or
 `[github] failed to kill a credentialed sandbox`. In the last case, see "A
 stuck credential window" below.
 
 `updateNetwork` replaces the whole network config: fields left out are
 cleared. Any change to the sandbox's network options must be repeated at all
-four `updateNetwork` calls (three in `tools/github/git.ts`, one in
+three `updateNetwork` calls (two in `tools/github/git.ts`, one in
 `workspace/sandbox.ts` `onStart`), or the first git command or resume
 silently resets it.
 
@@ -936,7 +938,9 @@ update the manifest in the same commit.
   `metadata.kind = 'wait'`, and deletes this thread's earlier waits that have
   already fired.
 - Both wake the thread with `ifIdle: { behavior: 'wake' }` and the original
-  channel context, and persist a signal if a turn is running.
+  channel context. If a turn is running, a single run from
+  `create_scheduled_task` joins it; a repeating task or a `wait` is only saved
+  to the thread and starts no run.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
   `index.ts`). Without polling, a schedule created while the server runs is
   missed until a restart.
@@ -950,7 +954,10 @@ check skips a repeating fire and lets a one-shot fire. Rows from before
 fire.
 
 People manage their schedules with the tools or in App Home
-(`chat/app-home/scheduled-tasks/`).
+(`chat/app-home/scheduled-tasks/`), and only the ones they created
+(`scheduleCreator` in `tools/scheduled-tasks/queries.ts`). A row's `resourceId`
+is whoever started the Slack thread, not the creator: Mastra needs it to find
+the conversation, so do not filter by it or change it.
 
 By hand, through the running server on loopback (default port 4111):
 
@@ -979,7 +986,7 @@ stay until deleted by hand (`status = 'completed'`, through the API).
 
 The tools read Mastra's memory ids (`context.agent.threadId`, `resourceId`),
 not the Slack ids. Both store the creator's channel context in the schedule
-row with no `messageId`; `schedule-hooks.ts` reads the creator back from it.
+row with no `messageId`; `scheduleCreator` reads the creator back from it.
 `search_slack` needs a person's message behind the turn, so it refuses on
 scheduled runs. `wait` also stores `waitedMessageId`, the message the turn was
 answering, and a resumed turn may search until that message is 24 hours old
@@ -1338,10 +1345,10 @@ wrong URL and one with a wrong token, and read what the Home tab shows.
 
 **Where the text is.**
 
-1. `prompts/{core,personality,slack,commands,tools,guardrails}.ts`: the
-   orchestrator's static system message, joined in `prompts/index.ts`.
-2. `prompts/features/code-mode.ts` and `prompts/features/sandbox.ts`: appended
-   for code mode and the sandbox.
+1. `prompts/{core,personality,slack,commands,tools,guardrails}.ts` and
+   `prompts/features/sandbox.ts`: the orchestrator's static system message,
+   joined in `prompts/index.ts`.
+2. `prompts/features/code-mode.ts`: appended for code mode.
 3. `prompts/github.ts`, `prompts/context.ts`: built per turn.
 4. `prompts/processors.ts`: notices injected mid-run.
 5. `prompts/agents/{research,explore}.ts`: the two subagents.

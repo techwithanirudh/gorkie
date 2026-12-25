@@ -19,9 +19,11 @@ export type ExecuteCommand = (
 
 export const commandInput = z.looseObject({
   background: z.boolean().nullish(),
+  command: z.string().nullish(),
   description: z.string().nullish(),
-  tail: z.number().int().nullish(),
-  timeout: z.number().nullish(),
+  // Models send numbers as strings, which Mastra's own schema accepts.
+  tail: z.coerce.number().int().nullish(),
+  timeout: z.coerce.number().nullish(),
 });
 
 export const executableSchema = z.looseObject({
