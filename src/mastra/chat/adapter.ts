@@ -25,6 +25,10 @@ const slackEdit = pThrottle(activity.slackEdits)(
 
 const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
 
+// [ \t] and not \s, which crosses lines and takes seconds on a run of blank ones.
+const tableSeparator =
+  /^[ \t]*(?:\|[ \t]*)?:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+(?:\|[ \t]*)?$/m;
+
 export class SlackAgentAdapter extends SlackAdapter {
   // The adapter keeps both members private and has no option for either.
   protected override startSocketMode(): ReturnType<
@@ -169,9 +173,7 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (
       typeof message !== 'object' ||
       !('markdown' in message) ||
-      !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(
-        message.markdown
-      )
+      !tableSeparator.test(message.markdown)
     ) {
       return message;
     }
