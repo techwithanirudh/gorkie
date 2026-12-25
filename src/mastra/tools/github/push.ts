@@ -16,7 +16,7 @@ export const pushTool = ({
     id: 'github_push_branch',
     transform: { display: { input: () => ({ summary: 'pushing a branch' }) } },
     description:
-      'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; main and master are refused. Then open the pull request with github_create_pull_request.',
+      'Push a committed branch of a sandbox checkout to GitHub. The branch must already exist locally with the work committed; the default branch, main and master are refused. Then open the pull request with github_create_pull_request.',
     requireApproval: approval,
     inputSchema: input({
       repository: repositorySchema.describe(
@@ -62,20 +62,31 @@ export const pushTool = ({
         });
       return await withCredential({
         operation: async () => {
+          const head = await git({
+            command: `git ls-remote --symref ${sh(remote)} HEAD`,
+            sandbox,
+          });
+          if (head.startsWith(`ref: refs/heads/${branch}\t`)) {
+            throw new Error(
+              `${branch} is the default branch of ${repository}, and direct pushes to it are not allowed. Push a feature branch and open a pull request.`
+            );
+          }
           try {
             await push();
           } catch (error) {
             const message = error instanceof Error ? error.message : `${error}`;
+            // The output also holds the branch and repository names, so these
+            // match text with a space or bracket, which no name can contain.
             // github_checkout clones with --depth 50, and git refuses a push
             // whose history bottoms out at that boundary.
-            if (/shallow/i.test(message)) {
+            if (/shallow update not allowed/i.test(message)) {
               await git({
                 command: 'git fetch --unshallow',
                 cwd: path,
                 sandbox,
               });
               await push();
-            } else if (/workflow.*permission/i.test(message)) {
+            } else if (/refusing to allow .*workflow/i.test(message)) {
               const file = /`?(\.github\/workflows\/[^`\s]+)`?/.exec(
                 message
               )?.[1];
@@ -83,9 +94,7 @@ export const pushTool = ({
                 `${message}\n\nGitHub refused the push because the branch changes a workflow file${file ? ` (${file})` : ''}, and this GitHub App is not allowed to edit workflows. Take that change out of the branch and push again, or hand the workflow change to them to push themselves.`,
                 { cause: error }
               );
-            } else if (
-              /non-fast-forward|fetch first|\[rejected\]/i.test(message)
-            ) {
+            } else if (message.includes('[rejected]')) {
               // Fetched here because outside the credential window a private
               // repo cannot be fetched at all.
               await git({
@@ -97,7 +106,7 @@ export const pushTool = ({
                 `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase origin/${branch}), resolve any conflicts, and push again.`,
                 { cause: error }
               );
-            } else if (/denied|permission|403|forbidden/i.test(message)) {
+            } else if (/error: 403|Permission to .* denied/i.test(message)) {
               throw new Error(
                 `${message}\n\nThe account or the GitHub App installation has no write access to ${repository}. The commit is still in the sandbox. Say so, and offer to hand over the patch or have them add the repository to the App installation at https://github.com/settings/installations.`,
                 { cause: error }
@@ -109,7 +118,7 @@ export const pushTool = ({
           return {
             branch,
             sha: await git({
-              command: `git rev-parse ${sh(branch)}`,
+              command: `git rev-parse ${sh(`refs/heads/${branch}`)}`,
               cwd: path,
               sandbox,
             }),
