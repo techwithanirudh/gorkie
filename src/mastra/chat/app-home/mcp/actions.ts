@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { Modal, TextInput } from 'chat';
 import {
   listMCPServers,
@@ -49,7 +50,11 @@ async function addServer({
       errors: isGitHub ? { url: message } : { name: message },
     };
   }
-  const urlError = await findMCPUrlError(parsed.data.url);
+  // Slack needs the ack within 3 seconds, and a dead nameserver takes longer.
+  const urlError = await Promise.race([
+    findMCPUrlError(parsed.data.url),
+    delay(2000, "Couldn't resolve that hostname."),
+  ]);
   if (urlError) {
     return { action: 'errors', errors: { url: urlError } };
   }
