@@ -1,3 +1,5 @@
+import { yswsCheck as config } from '../../config';
+
 export const description =
   'Researches a focused question across Slack and the web without taking actions. Use for people, channels, threads, projects, links, current facts, or multi-source synthesis. Returns compact citations, dates, attribution, and uncertainty.';
 
@@ -93,4 +95,6 @@ ${claims.map((claim) => `- ${claim}`).join('\n')}
 
 Recheck every claim against ysws_lookup (set \`program\` for each program named), the program's site and its Slack channel, and follow the checker part of the ysws instructions that ysws_lookup returns. Redo every hours figure from the stated price and rate. Look for what the draft missed: a cheaper item or grant in another shop, a login-only shop nobody searched, a program that closed or has not launched.
 
-Return each claim as confirmed, wrong (with the correct value and its source) or unverifiable, then anything the draft missed. Under 300 words.`;
+For things that change, such as review times, prices and dates, the newest dated statement wins over an undated page, official or not. When sources disagree on one, call the claim conflicting, not wrong, and give both values with their sources and dates, newest first.
+
+You have about ${config.reportAfterMs / 60_000} minutes, then your tools stop and you report from what you have. Return each claim as confirmed, wrong (with the correct value and its source), conflicting or unverifiable, then anything the draft missed. Under 300 words.`;
