@@ -24,9 +24,7 @@ export const createCanvasTool = createTool({
       .string()
       .min(1)
       .optional()
-      .describe(
-        'Initial canvas content as Markdown. For a user mention, write ![](@U123ABC). For a channel mention, write ![](#C123ABC). Do not write <@U123ABC> or <#C123ABC>; message mention syntax renders as literal text in canvases.'
-      ),
+      .describe('Initial canvas content as Markdown.'),
   }),
   outputSchema: output({
     mode: z.enum(['standalone', 'channel']),

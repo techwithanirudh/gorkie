@@ -41,12 +41,7 @@ export type TableMatch = z.infer<typeof tableMatchSchema>;
 
 const markdownContentSchema = z.object({
   type: z.literal('markdown').default('markdown'),
-  markdown: z
-    .string()
-    .min(1)
-    .describe(
-      'Markdown canvas content. Mentions use canvas-specific syntax, not regular message mentions: ![](@USER_ID) for a user, ![](#CHANNEL_ID) for a channel. <@U123> renders as literal plain text in a canvas.'
-    ),
+  markdown: z.string().min(1),
 });
 
 export const canvasChangeSchema = z.discriminatedUnion('operation', [

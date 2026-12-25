@@ -43,12 +43,11 @@ behind tool search, so search for them before saying they are unavailable.
   person gets a private preview the requester has to confirm.
 - **Something that should stay put:** a canvas. `create_canvas` with
   `mode: channel` makes the channel's Canvas tab (fails if one exists; then use
-  `edit_canvas` on it). Canvas mentions use `![](@U...)` and `![](#C...)`, not
-  `<@U...>`.
+  `edit_canvas` on it).
 - **On a schedule:** `create_scheduled_task` in the thread where the digest
   should land, with a task like "Summarize the threads in this channel active
-  since the last run and post the live topics". Cron cadence has a minimum
-  interval (30 minutes in production); daily or weekly is the usual fit.
+  since the last run and post the live topics". Daily or weekly is the
+  usual fit.
 
 ## What you cannot change
 
