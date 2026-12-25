@@ -7,6 +7,9 @@ import { neutralizeBroadcasts } from './message';
 
 export const followUpActionPrefix = 'follow_up:';
 
+// A backtick after the opening run makes the line inline code, not a fence.
+const codeFence = /^\s*`{3,}[^`]*$/;
+
 // Strings reach Slack through props and through $state, so every string in a
 // patch is neutralized, whatever path it lands on.
 function neutralized(value: unknown): unknown {
@@ -32,6 +35,11 @@ export function answerStream({ thread }: { thread: Thread }) {
   const lines = new ReadableStream<string>({
     start(controller) {
       patches = controller;
+    },
+    // streamCard cancels this when Slack refuses the card mid-answer, and a
+    // cancelled stream throws on every later enqueue and close.
+    cancel() {
+      patches = undefined;
     },
   });
   let card: Promise<unknown> | undefined;
@@ -85,7 +93,7 @@ export function answerStream({ thread }: { thread: Thread }) {
     }
     // Slack refuses a message that is only an empty code block (`no_text`),
     // so an opening fence waits for its first line.
-    if (!openFence && /^\s*```[^`]*$/.test(text)) {
+    if (!openFence && codeFence.test(text)) {
       heldOpener += text;
       return;
     }
@@ -98,21 +106,24 @@ export function answerStream({ thread }: { thread: Thread }) {
       segment.enqueue(openFence ? `${openFence}\n${chunk}` : chunk);
     }
     for (const line of chunk.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('```')) {
-        openFence = openFence ? undefined : trimmed;
+      if (codeFence.test(line)) {
+        openFence = openFence ? undefined : line.trim();
       }
     }
     segmentChars += chunk.length;
   };
   const pushText = (text: string) => {
     if (text.length > config.maxMessageChars) {
+      // The u flag counts an emoji as one character and length counts it as two.
       for (const piece of text.match(
-        new RegExp(`[\\s\\S]{1,${config.answerSplitChars}}`, 'gu')
+        new RegExp(`[\\s\\S]{1,${config.answerSplitChars / 2}}`, 'gu')
       ) ?? []) {
         pushText(piece);
       }
       return;
+    }
+    if (segmentChars + text.length > config.maxMessageChars) {
+      endSegment();
     }
     const lineEnd = text.indexOf('\n');
     if (segmentChars >= config.answerSplitChars && lineEnd !== -1) {
@@ -120,9 +131,6 @@ export function answerStream({ thread }: { thread: Thread }) {
       endSegment();
       write(text.slice(lineEnd + 1));
       return;
-    }
-    if (segmentChars + text.length > config.maxMessageChars) {
-      endSegment();
     }
     write(text);
   };
@@ -191,6 +199,11 @@ export function answerStream({ thread }: { thread: Thread }) {
     card ??= streamCard(thread, lines, {
       updateIntervalMs: config.editIntervalMs,
       limits: { charts: 2, tables: 1 },
+    }).catch((error: unknown) => {
+      logger.warn('[card] the card did not render', {
+        error,
+        threadId: thread.id,
+      });
     });
   };
 
@@ -228,12 +241,7 @@ export function answerStream({ thread }: { thread: Thread }) {
         line(buffer);
       }
       patches?.close();
-      await card?.catch((error: unknown) => {
-        logger.warn('[card] the card did not render', {
-          error,
-          threadId: thread.id,
-        });
-      });
+      await card;
       endSegment();
       const sent = await Promise.all(segments.map(settle));
       // A card posts after the text, so the footer goes under it instead. A
