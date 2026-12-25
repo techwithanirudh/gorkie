@@ -30,6 +30,12 @@ const content = {
   ],
 };
 
+export const webClientOptions = {
+  logger: slackWebLogger,
+  retryConfig: { factor: 3.86, retries: 5 },
+  timeout: 15_000,
+};
+
 export const slack = new SlackAgentAdapter({
   mode: 'socket',
   agentView: true,
@@ -43,9 +49,5 @@ export const slack = new SlackAgentAdapter({
   // re-post on finalize failure. See the CRITICAL item in TODO.md.
   nativeStreaming: false,
   suggestedPrompts: { prompts: content.starters },
-  webClientOptions: {
-    logger: slackWebLogger,
-    retryConfig: { factor: 3.86, retries: 5 },
-    timeout: 15_000,
-  },
+  webClientOptions,
 });

@@ -12,13 +12,13 @@ import { env } from '@/env';
 import { addAllowedUser } from '../lib/allowed-users';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
-import { slack } from './client';
+import { slack, webClientOptions } from './client';
 import { notify } from './notify';
 
 export const optInIds = { accept: 'opt_in_accept' };
 
 const inviter = env.OPT_IN_INVITER_TOKEN
-  ? new WebClient(env.OPT_IN_INVITER_TOKEN)
+  ? new WebClient(env.OPT_IN_INVITER_TOKEN, webClientOptions)
   : slack.webClient;
 
 export async function offerOptIn({
@@ -64,7 +64,6 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     thread,
   } = event;
   try {
-    await addAllowedUser(userId);
     if (env.OPT_IN_CHANNEL) {
       await inviter.conversations
         .invite({ channel: env.OPT_IN_CHANNEL, users: userId })
@@ -74,6 +73,7 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
           }
         });
     }
+    await addAllowedUser(userId);
   } catch (error) {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
