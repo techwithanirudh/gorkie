@@ -241,14 +241,19 @@ const sendMessageTool = createTool({
   }),
   execute: async ({ attachments, ...input }, context) => {
     const label = requesterLabel(context);
-    return await client.inboxes.messages.send(config.inbox, {
-      ...input,
-      ...(await readAttachments({
-        attachments,
-        requestContext: context.requestContext,
-      })),
-      labels: [label],
-    });
+    return await client.inboxes.messages.send(
+      config.inbox,
+      {
+        ...input,
+        ...(await readAttachments({
+          attachments,
+          requestContext: context.requestContext,
+        })),
+        labels: [label],
+      },
+      // The SDK retries a failed POST, which would send the mail twice.
+      { idempotencyKey: crypto.randomUUID() }
+    );
   },
 });
 
@@ -276,14 +281,19 @@ const replyToMessageTool = createTool({
   execute: async ({ attachments, messageId, ...input }, context) => {
     const label = requesterLabel(context);
     await ownMessage({ label, messageId });
-    return await client.inboxes.messages.reply(config.inbox, messageId, {
-      ...input,
-      ...(await readAttachments({
-        attachments,
-        requestContext: context.requestContext,
-      })),
-      labels: [label],
-    });
+    return await client.inboxes.messages.reply(
+      config.inbox,
+      messageId,
+      {
+        ...input,
+        ...(await readAttachments({
+          attachments,
+          requestContext: context.requestContext,
+        })),
+        labels: [label],
+      },
+      { idempotencyKey: crypto.randomUUID() }
+    );
   },
 });
 
