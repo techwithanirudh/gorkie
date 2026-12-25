@@ -1130,8 +1130,8 @@ from moderation_events order by user_id, created_at desc;
 
 **Opt-in.** With `OPT_IN_CHANNEL` set, only members of that channel can use
 the bot. The member list is built at startup (a failure stops the start),
-refreshed every 10 minutes, and updated when someone joins. It lives in Chat
-SDK state, in memory. Anyone else gets an opt-in card; accepting
+refreshed every 10 minutes, and updated when someone joins. It lives in
+memory, in `lib/allowed-users.ts`. Anyone else gets an opt-in card; accepting
 (`opt_in_accept`, `chat/onboarding.ts`) adds them to the list and invites them
 to the channel.
 
