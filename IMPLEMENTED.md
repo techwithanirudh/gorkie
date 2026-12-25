@@ -227,7 +227,7 @@ Closed by the 2026-12-25 cleanup and bug-fix branch:
 
 Work of the same branch that had no `TODO.md` entry:
 
-- [x] **Each person in a thread gets their own turn.** `ThreadAgent` (`agents/thread-agent.ts`) lets a message join a running turn only when it comes from the person that turn is for, because a run keeps the identity and connections it started with. Everyone else's message waits in `chat/turn-line.ts` and gets a private note.
+- [x] **Each person in a thread gets their own turn.** `ThreadAgent` (`agents/thread-agent.ts`) lets a message join a running turn only when it comes from the person that turn is for, because a run keeps the identity and connections it started with. Everyone else's message waits in `chat/turn-line.ts` and gets a private note. Schedule fires and subagent results wait the same way, survive a `!stop` from someone else, and are reported if a restart loses them.
 - [x] **Subagent results wake the thread as the person who launched them.** `chat/report-task.ts` sends one notification when the last background task of a run ends. Mastra's own `untilIdle` stream is off, because it follows every task in the thread and gave one person's results to another person's turn.
 - [x] **Lost subagent work is reported.** A subagent dies with the process and Mastra only marks its row, so `chat/lost-tasks.ts` posts in the thread at shutdown, or at the next start after a crash.
 - [x] **One-off schedules and waits run during a turn.** They used to be saved to the thread and start nothing. `prepareScheduledFire` in `schedule-hooks.ts` now delivers them, and the same file posts in the thread when one hits the usage limit, fails, or has to wait for an approval card.

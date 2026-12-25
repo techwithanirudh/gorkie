@@ -258,7 +258,11 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  			sender
  		};
  		const { Message: ChatMessage, ThreadImpl } = await getChatModule();
-@@ -51045,7 +51092,7 @@ var AgentChannels = class {
+@@ -51043,9 +51090,11 @@ var AgentChannels = class {
+ 			id: externalThreadId,
+ 			isDM,
++			streamingUpdateIntervalMs: chat._streamingUpdateIntervalMs,
++			fallbackStreamingPlaceholderText: chat._fallbackStreamingPlaceholderText,
  			stateAdapter: this.stateAdapter
  		});
  		return {
@@ -267,7 +271,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  			sender
  		};
  	}
-@@ -51111,7 +51158,7 @@ var AgentChannels = class {
+@@ -51111,7 +51160,7 @@ var AgentChannels = class {
  		let statusSent = false;
  		try {
  			for await (const chunk of stream) {
@@ -276,7 +280,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  					let result;
  					try {
  						result = typingStatusFn(chunk, {
-@@ -83387,7 +83434,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
+@@ -83387,7 +83436,13 @@ function createMapResultsStep({ capabilities, options, resourceId, threadId: thr
  					});
  					await options.onError?.({ error });
  				},
@@ -291,7 +295,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  				abortSignal: options.abortSignal,
  				stepOwner: options.stepOwner
  			},
-@@ -100436,6 +100489,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100436,6 +100491,16 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  						apiError: void 0,
  						deferredErrorChunk: void 0
  					});
@@ -308,7 +312,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  				}
  			}
  			let skipUnavailableAttachments = inputData.skipUnavailableAttachments;
-@@ -100492,7 +100555,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100492,7 +100557,11 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				}
  				const currentProcessorRetryCount = inputData.processorRetryCount || 0;
  				const steps = inputData.output?.steps || [];
@@ -321,7 +325,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  				const messages = {
  					all: messageList.get.all.aiV5.model(),
  					user: messageList.get.input.aiV5.model(),
-@@ -100521,7 +100588,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100521,7 +100590,7 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  					},
  					messages,
  					processorRetryCount: nextProcessorRetryCount,
@@ -330,7 +334,7 @@ index 9b51d2c9c5f68527a67f5efbeaf0710cce172139..9ae15294e8d0f50723ca6ea24c700422
  					...skipUnavailableAttachments ? { skipUnavailableAttachments } : {}
  				};
  			}
-@@ -100663,6 +100730,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
+@@ -100663,6 +100732,15 @@ function createLLMExecutionStep({ models, _internal, messageId: messageIdPassed,
  				metadata: processOutputStepTripwire.options?.metadata,
  				processorId: processOutputStepTripwire.processorId
  			} : void 0;

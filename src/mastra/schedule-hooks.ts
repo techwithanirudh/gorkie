@@ -49,22 +49,25 @@ async function tellHeldUp({
     });
 }
 
-// A fire that joins a run parked on an approval card waits as long as the card.
+// A fire waits for a run parked on an approval card, whoever the card is for.
 export async function tellParkedFire({
   effective,
   mastra,
   outcome,
-  runId,
   schedule,
   trigger,
 }: ScheduleFinishContext<Mastra>): Promise<void> {
   if (trigger.kind !== 'once' || outcome !== 'delivered') {
     return;
   }
-  const { runs } = await mastra
-    .getAgentById(agentConfig.id)
-    .listSuspendedRuns({ threadId: effective.threadId });
-  if (runs.some((run) => run.runId === runId)) {
+  const { resourceId, threadId } = effective;
+  if (!(resourceId && threadId)) {
+    return;
+  }
+  const agent = mastra.getAgentById(agentConfig.id);
+  const activeRunId = agent.getActiveThreadRunId({ resourceId, threadId });
+  const { runs } = await agent.listSuspendedRuns({ threadId });
+  if (runs.some(({ runId }) => runId === activeRunId)) {
     await tellHeldUp({
       problem:
         'it has to wait until the approval card in this thread is answered.',

@@ -3,14 +3,17 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type {
   AgentMessageInput,
   AgentSignal,
+  CreatedAgentSignal,
   QueueAgentSignalOptions,
   SendAgentSignalOptions,
   SendAgentSignalResult,
 } from '@mastra/core/agent';
-import { Agent } from '@mastra/core/agent';
+import { Agent, createMessageSignal, createSignal } from '@mastra/core/agent';
 import { runChannels } from '../chat/state';
+import { heldSignals, tellLostSignal } from '../chat/turn-line';
 import { agent as config } from '../config';
 import { channelContext } from '../lib/context';
+import { logger } from '../lib/logger';
 
 function inOwnRun<Output>(
   target: SendAgentSignalOptions<Output>
@@ -20,8 +23,8 @@ function inOwnRun<Output>(
   if (!(resourceId && threadId && streamOptions)) {
     return target;
   }
-  // Named here, because a run that is starting or waiting has said nothing yet
-  // that would tell whose it is.
+  // Named here, because a run that is starting has said nothing yet that would
+  // tell whose it is.
   const runId = randomUUID();
   runChannels.set(runId, channelContext(streamOptions.requestContext));
   return {
@@ -30,7 +33,7 @@ function inOwnRun<Output>(
     threadId,
     // A finished run holds its thread until its answer is on Slack, and Mastra
     // hands anything sent meanwhile to that run. With scopes set, even none, it
-    // refuses the message instead, and retryWhileEnding sends it again.
+    // refuses the message instead, and #deliver sends it again.
     scopes: [],
     ifIdle: {
       ...target.ifIdle,
@@ -42,76 +45,135 @@ function inOwnRun<Output>(
   };
 }
 
-function retryWhileEnding<Output>(
-  send: () => SendAgentSignalResult<Output>
-): SendAgentSignalResult<Output> {
-  const first = send();
-  return {
-    ...first,
-    accepted: (async () => {
-      let outcome = await first.accepted;
-      while (
-        outcome.action === 'blocked' &&
-        outcome.reason === 'scope-mismatch'
-      ) {
-        // biome-ignore lint/performance/noAwaitInLoops: this polls until the ended run lets go of the thread
-        await sleep(config.turnPollMs);
-        outcome = await send().accepted;
-      }
-      return outcome;
-    })(),
-  };
-}
-
 // Everyone in a Slack thread shares one Mastra thread. Mastra delivers a new
 // message into the run that is active there, and that run keeps the request
 // context it started with, so a second person's message would be worked on with
 // the first person's identity and connections. Here a message joins only a run
 // of its own sender's, and otherwise waits for a run of its own.
+//
+// It waits here and not in Mastra's queue, which !stop empties for everyone and
+// which stays stuck when a run parked on an approval card expires.
 export class ThreadAgent extends Agent {
   override sendMessage<Output>(
     message: AgentMessageInput,
     target: SendAgentSignalOptions<Output>
   ): SendAgentSignalResult<Output> {
-    return retryWhileEnding(() =>
-      this.#mayJoin(target)
-        ? super.sendMessage(message, inOwnRun(target))
-        : super.queueMessage(message, inOwnRun(target))
-    );
+    const own = inOwnRun(target);
+    return this.#deliver({
+      mayStart: () => this.#mayJoin(target),
+      send: () => super.sendMessage(message, own),
+      signal: createMessageSignal(message),
+    });
   }
 
+  // A schedule fire or a subagent's report. Mastra's schedule worker waits for
+  // the outcome, so one that has to wait counts as delivered right away.
   override sendSignal<Output>(
     signal: AgentSignal,
     target: SendAgentSignalOptions<Output>
   ): SendAgentSignalResult<Output> {
-    return retryWhileEnding(() =>
-      this.#mayJoin(target)
-        ? super.sendSignal(signal, inOwnRun(target))
-        : super.queueSignal(signal, inOwnRun(target))
-    );
+    const own = inOwnRun(target);
+    const mayStart = () => this.#mayJoin(target);
+    const send = () => super.sendSignal(signal, own);
+    return mayStart()
+      ? this.#deliver({ mayStart, send, signal: createSignal(signal) })
+      : this.#hold({ mayStart, own, send, signal });
   }
 
   override queueSignal<Output>(
     signal: AgentSignal,
     target: QueueAgentSignalOptions<Output>
   ): SendAgentSignalResult<Output> {
-    return retryWhileEnding(() => super.queueSignal(signal, inOwnRun(target)));
+    const own = inOwnRun(target);
+    return this.#hold({
+      mayStart: () => !this.#activeRunId(target),
+      own,
+      send: () => super.sendSignal(signal, own),
+      signal,
+    });
   }
 
-  #mayJoin<Output>({
-    ifActive,
-    ifIdle,
+  #hold<Output>({
+    mayStart,
+    own,
+    send,
+    signal,
+  }: {
+    mayStart: () => boolean;
+    own: SendAgentSignalOptions<Output>;
+    send: () => SendAgentSignalResult<Output>;
+    signal: AgentSignal;
+  }): SendAgentSignalResult<Output> {
+    const streamOptions = own.ifIdle?.streamOptions;
+    const channel = channelContext(streamOptions?.requestContext);
+    heldSignals.add(channel);
+    const created = createSignal(signal);
+    this.#deliver({ mayStart, send, signal: created })
+      .accepted.catch(async (error: unknown) => {
+        logger.error('[chat] a held signal never got a run', {
+          error,
+          threadId: channel.threadId,
+        });
+        await tellLostSignal({ channel, reason: 'something went wrong' });
+      })
+      .finally(() => heldSignals.delete(channel));
+    return {
+      signal: created,
+      accepted: Promise.resolve({
+        action: 'deliver',
+        runId: streamOptions?.runId ?? '',
+      }),
+    };
+  }
+
+  #deliver<Output>({
+    mayStart,
+    send,
+    signal,
+  }: {
+    mayStart: () => boolean;
+    send: () => SendAgentSignalResult<Output>;
+    signal: CreatedAgentSignal;
+  }): SendAgentSignalResult<Output> {
+    const first = mayStart() ? send() : undefined;
+    const accepted = (async () => {
+      let refusedSince: number | undefined;
+      let outcome = await first?.accepted;
+      while (!outcome || outcome.action === 'blocked') {
+        // The thread looked free but refused: a run is still posting its answer,
+        // or an expired one has not let go yet.
+        if (outcome) {
+          refusedSince ??= Date.now();
+          if (Date.now() - refusedSince > config.refusedSendMs) {
+            throw new Error(`The thread stayed blocked: ${outcome.reason}.`);
+          }
+        }
+        // biome-ignore lint/performance/noAwaitInLoops: this polls until the thread takes the message
+        await sleep(config.turnPollMs);
+        outcome = mayStart() ? await send().accepted : undefined;
+      }
+      return outcome;
+    })();
+    return { signal, ...first, accepted };
+  }
+
+  #activeRunId<Output>({
     resourceId,
     threadId,
-  }: SendAgentSignalOptions<Output>): boolean {
-    const activeRunId =
-      resourceId && threadId
-        ? this.getActiveThreadRunId({ resourceId, threadId })
-        : undefined;
-    if (!activeRunId || ifActive?.behavior === 'persist') {
+  }: SendAgentSignalOptions<Output>): string | undefined {
+    return resourceId && threadId
+      ? this.getActiveThreadRunId({ resourceId, threadId })
+      : undefined;
+  }
+
+  #mayJoin<Output>(target: SendAgentSignalOptions<Output>): boolean {
+    const activeRunId = this.#activeRunId(target);
+    if (!activeRunId || target.ifActive?.behavior === 'persist') {
       return true;
     }
-    const sender = channelContext(ifIdle?.streamOptions?.requestContext).userId;
+    const sender = channelContext(
+      target.ifIdle?.streamOptions?.requestContext
+    ).userId;
     return (
       sender !== undefined && sender === runChannels.get(activeRunId)?.userId
     );

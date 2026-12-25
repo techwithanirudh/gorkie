@@ -115,7 +115,11 @@ The path of one message:
    wait orderly; `agents/thread-agent.ts` is what makes it safe, because it
    also covers schedules, waits and subagent results: it lets Mastra deliver
    into an active run only when the sender is the person that run is for
-   (`chat/state.ts` `runChannels`), and queues everything else as its own run.
+   (`chat/state.ts` `runChannels`), and holds everything else until the thread
+   is free. It holds them itself (`heldSignals`), because `!stop` empties
+   Mastra's own queue for everyone, and that queue stays stuck when a run
+   parked on an approval card expires (30 minutes, then the next run in any
+   thread drops it).
 7. **History backfill** (`chat/history.ts` `withHistory`, not in DMs). It
    prepends the thread messages the bot has not seen yet: everything newer
    than `lastSeenMessage` (or the message an in-flight turn already has), at
@@ -210,6 +214,7 @@ forgotten on restart.
 | Where | What | Effect of a restart |
 |---|---|---|
 | `chat/turn-line.ts` `turns`, `lines` | Who each thread's turn is for, and the messages waiting for theirs | A clean shutdown tells the people waiting to send it again; a crash loses the messages |
+| `chat/turn-line.ts` `heldSignals` | Schedule fires and subagent results waiting for the thread | A clean shutdown says so in the thread; a crash loses them |
 | `chat/state.ts` `runChannels` | Who each run acts for | None once the runs are gone |
 | `chat/report-task.ts` `finished` | Subagent results held until the run's last one ends | The results are not reported |
 | `chat/state.ts` `answeredTurns`, `inFlightMessages` | Whether a turn answered, its newest message | The killed turn does not move the cursor |
@@ -773,8 +778,9 @@ key was live is unreadable after switching back.
   production (`config.ts` `shutdown.drainTimeoutMs`, 10 s in dev).
   Mastra's own `shutdown()` aborts running turns at once, so `mastra/index.ts`
   wraps it to call `drainTurns` (`chat/turn-drain.ts`) first. That waits for
-  running turns (it skips ones suspended for approval), tells everyone still
-  waiting in line to send their message again, aborts the rest 10 s before the deadline, and
+  running turns, turns still being set up and subagent results not yet reported
+  (it skips whatever waits on an approval card), tells everyone still waiting
+  in line to send their message again, aborts the rest 10 s before the deadline, and
   logs `[shutdown] waiting for turns to finish` and
   `[shutdown] aborting turns still running`. A subagent counts as a running
   turn; if one is aborted after the turn that started it ended,
@@ -883,7 +889,7 @@ line number.
 | 7 | `ChatChannelOutputProcessor` `processOutputStream` | Set `render.abortActivity` (push an abort piece, close the queue, await the driver). Also close the queue on `finish` | Lets `!stop` and `onAbort` close the plan |
 | 8 | `ChatChannelOutputProcessor` `#resolveRenderContext` | Pass `requestContext?.get("channel")?.userId` to `buildRenderContextForThread`, and set the rebuilt context on `requestContext` | Approval requester on rebuilt contexts; lets a stop close the plan of a scheduled run |
 | 9 | `AgentChannels` `initialize`, the `chat.onAction` handler for `tool_approve:` / `tool_deny:` | Refuse when the requester is unknown, not only when it differs: `(!requesterId \|\| requesterId !== actorId)` | Approval requester |
-| 10 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns | Approval requester |
+| 10 | `AgentChannels` `buildRenderContextForThread` and `loadChannelThread` | Accept `requesterId` and pass `{ requesterId }` to `_buildRenderContext` in both returns. Give the rebuilt `ThreadImpl` the chat's `_streamingUpdateIntervalMs` and `_fallbackStreamingPlaceholderText` | Approval requester. Without the settings, a scheduled run or a subagent report posts "..." first and edits it every 500 ms |
 | 11 | `AgentChannels` `withTypingStatus` | Run the typing status also while `typingGate.transientActivity` | Status line during the activity card |
 | 12 | `createMapResultsStep` (from `src/agent/workflows/prepare-stream/map-results-step.ts`) | Wrap `onAbort` so it first calls `requestContext?.get(CHAT_CHANNEL_RENDER_CONTEXT_KEY)?.abortActivity?.()` | Closes the plan on abort |
 | 13 | `createLLMExecutionStep`, after `let apiErrorRetryResult = processAPIErrorRetry` | Add `else if (activeFallbackModelIndex + 1 < models.length)` setting `{ retry: true, advanceFallbackModel: true }`. Where `nextProcessorRetryCount` is computed, reset it to 0 and use `nextFallbackModelIndex` when advancing | Fallback on in-stream model errors (item 6). Upstream bug |
@@ -989,9 +995,9 @@ update the manifest in the same commit.
   channel context. If a turn is running, `prepareScheduledFire` decides: a
   single run or a `wait` joins it when it is the creator's own turn and gets a
   turn of its own otherwise. A repeating task is only saved to the thread and
-  starts no run. A
-  turn parked on an approval card counts as running, so the fire waits for
-  the card.
+  starts no run. A turn parked on an approval card counts as running, so the
+  fire waits for the card, whoever it is for, and `tellParkedFire` says so in
+  the thread.
 - The scheduler polls every 10 s (`scheduler: { enabled: true }` in
   `index.ts`), so a wake that gets lost only delays a fire. A schedule that came
   due while the server was down fires at the next start. `index.ts` must not
@@ -1486,7 +1492,7 @@ covers the rows marked yes.
 | `chat/state.ts` | Stores type `gorkie:chat` in the `threadState` domain, whose types name only `task` and `goal` | Store is public | No |
 | `chat/commands/compact.ts` | `memory.omEngine`, `om.observe({ force })`, `om.reflect` | `.d.ts` only | No |
 | `agents/thread-agent.ts` | A finished run keeps its thread until its reply is posted, and Mastra hands what is sent meanwhile to that run, with its request context, unless the message has `scopes` set. Then it answers `scope-mismatch` | Documented for differing scopes, not for this use | Yes |
-| `agents/thread-agent.ts` | `ifIdle.streamOptions.runId` names the run a message starts, also from the queue; `queueMessage` and `queueSignal` never join an active run | Yes | No |
+| `agents/thread-agent.ts` | `ifIdle.streamOptions.runId` names the run a message starts, and is free again after a refusal; a refused message answers `blocked` | Yes | No |
 | `chat/commands/stop.ts`, `chat/turn-drain.ts`, `chat/turn-line.ts` | `getActiveThreadRunId` (`.d.ts` only); `abortThreadStream`, `listActiveThreadRuns`, `listSuspendedRuns` | Mostly | No |
 | `chat/follow-task.ts` | Shape `payload.payload.payload.output` of background-task stream chunks, and that a task with a `resourceId` streams only to a caller that passes it | No | No |
 | `agents/orchestrator.ts` `onDelegationComplete` | `finishReason` is `stop` only for a subagent that finished | In a `.d.ts` | No |

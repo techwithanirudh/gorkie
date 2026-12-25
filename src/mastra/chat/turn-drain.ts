@@ -3,25 +3,23 @@ import type { Mastra } from '@mastra/core/mastra';
 import { agent as agentConfig, shutdown } from '../config';
 import { logger } from '../lib/logger';
 import { tellLostTasks, unfinishedTasks } from './lost-tasks';
+import { isReporting } from './report-task';
 import { closeActivity, runContexts } from './status';
-import { dropAllWaiting } from './turn-line';
+import { dropAllWaiting, isTurnDue } from './turn-line';
 
-async function pollWhile<T>({
+async function pollWhile({
   check,
   intervalMs,
   until,
 }: {
-  check: () => Promise<T[]>;
+  check: () => Promise<boolean>;
   intervalMs: number;
   until: number;
-}): Promise<T[]> {
-  let pending = await check();
-  while (pending.length > 0 && Date.now() < until) {
-    // biome-ignore lint/performance/noAwaitInLoops: polling, each check has to wait for the last.
+}): Promise<void> {
+  // biome-ignore lint/performance/noAwaitInLoops: polling, each check has to wait for the last.
+  while ((await check()) && Date.now() < until) {
     await sleep(intervalMs);
-    pending = await check();
   }
-  return pending;
 }
 
 // Mastra's shutdown aborts in-process agent streams before it drains anything
@@ -58,21 +56,23 @@ export async function drainTurns({
   logger.info('[shutdown] waiting for turns to finish', {
     timeoutMs: drainTimeout,
   });
-  const pending = await pollWhile({
-    check: running,
+  await pollWhile({
+    // A turn has no run while it is being set up, and neither has a finished
+    // subagent whose report has not started.
+    check: async () => {
+      const [runs, tasks] = await Promise.all([
+        running(),
+        unfinishedTasks(mastra),
+      ]);
+      return (
+        runs.length > 0 || tasks.length > 0 || isReporting() || isTurnDue()
+      );
+    },
     intervalMs: 1000,
     until: abortAt,
   });
-  await dropAllWaiting(
-    "I'm restarting before I got to your message, so please send it again in a minute."
-  );
-  if (pending.length === 0) {
-    return;
-  }
-
-  logger.warn('[shutdown] aborting turns still running', {
-    threads: pending.map(({ threadId }) => threadId),
-  });
+  const pending = await running();
+  await dropAllWaiting();
   // An aborted turn posts its own notice. A subagent whose turn has ended does
   // not, and aborting it reads as a finished task.
   const aborted = new Set(pending.map(({ threadId }) => threadId));
@@ -81,6 +81,13 @@ export async function drainTurns({
     tasks: (await unfinishedTasks(mastra)).filter(
       ({ threadId }) => !(threadId && aborted.has(threadId))
     ),
+  });
+  if (pending.length === 0) {
+    return;
+  }
+
+  logger.warn('[shutdown] aborting turns still running', {
+    threads: pending.map(({ threadId }) => threadId),
   });
   for (const run of pending) {
     orchestrator.abortThreadStream({
@@ -101,5 +108,9 @@ export async function drainTurns({
       });
     })
   );
-  await pollWhile({ check: running, intervalMs: 250, until: deadline });
+  await pollWhile({
+    check: async () => (await running()).length > 0,
+    intervalMs: 250,
+    until: deadline,
+  });
 }

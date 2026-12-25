@@ -1,6 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Message, Thread } from 'chat';
 import { agent as agentConfig } from '../config';
+import { logger } from '../lib/logger';
+import type { ChannelContext } from '../types';
+import { slack } from './client';
 import { getMastra } from './instance';
 import { notify } from './notify';
 import { runChannels } from './state';
@@ -85,25 +88,70 @@ export function endTurn(threadId: string): boolean {
   return true;
 }
 
-export async function dropWaiting({
+// Empties a thread's line. `told` settles once everyone in it has been told.
+export function dropWaiting({
   text,
   threadId,
 }: {
   text: string;
   threadId: string;
-}): Promise<number> {
+}): { count: number; told: Promise<unknown> } {
   const dropped = lines.get(threadId)?.splice(0) ?? [];
   lines.delete(threadId);
-  await Promise.all(
-    dropped.map(({ message, thread }) =>
-      notify({ messageId: message.id, text, thread, user: message.author })
-    )
-  );
-  return dropped.length;
+  return {
+    count: dropped.length,
+    told: Promise.all(
+      dropped.map(({ message, thread }) =>
+        notify({ messageId: message.id, text, thread, user: message.author })
+      )
+    ),
+  };
 }
 
-export async function dropAllWaiting(text: string): Promise<void> {
-  await Promise.all(
-    [...lines.keys()].map((threadId) => dropWaiting({ text, threadId }))
-  );
+// Schedule fires and subagent reports waiting for someone else's run to end.
+export const heldSignals = new Set<ChannelContext>();
+
+export async function tellLostSignal({
+  channel: { threadId, userId },
+  reason,
+}: {
+  channel: ChannelContext;
+  reason: string;
+}): Promise<void> {
+  if (!threadId) {
+    return;
+  }
+  await slack
+    .postMessage(
+      threadId,
+      `${userId ? `<@${userId}> ` : ''}_${reason} before I could get to something you were waiting for here. ask me again if you still want it._`
+    )
+    .catch((error: unknown) => {
+      logger.warn('[chat] could not report a lost signal', { error, threadId });
+    });
+}
+
+// Whether a turn is being set up, or about to be, that has no run to show for
+// it yet. What waits behind an approval card is not.
+export function isTurnDue(): boolean {
+  const waiting = [...lines.keys()];
+  for (const { threadId } of heldSignals) {
+    if (threadId) {
+      waiting.push(threadId);
+    }
+  }
+  return turns.size > 0 || waiting.some((id) => !activePerson(id));
+}
+
+export async function dropAllWaiting(): Promise<void> {
+  const text =
+    "I'm restarting before I got to your message, so please send it again in a minute.";
+  await Promise.all([
+    ...[...lines.keys()].map(
+      (threadId) => dropWaiting({ text, threadId }).told
+    ),
+    ...[...heldSignals].map((channel) =>
+      tellLostSignal({ channel, reason: 'I restarted' })
+    ),
+  ]);
 }

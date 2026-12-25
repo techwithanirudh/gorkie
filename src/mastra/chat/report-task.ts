@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { BackgroundTask } from '@mastra/core/background-tasks';
 import { RequestContext } from '@mastra/core/request-context';
 import { LRUCache } from 'lru-cache';
@@ -9,18 +10,48 @@ import { runChannels } from './state';
 // Tasks that ended while others from the same run were still going, by run id.
 const finished = new LRUCache<string, BackgroundTask[]>({ max: 1000 });
 
+const reporting = new Set<string>();
+
+// Whether a finished task has yet to reach its thread.
+export function isReporting(): boolean {
+  return reporting.size > 0;
+}
+
+export async function reportTask(task: BackgroundTask): Promise<void> {
+  reporting.add(task.id);
+  try {
+    await report(task);
+  } finally {
+    reporting.delete(task.id);
+  }
+}
+
 // Wakes the thread with what a run's background tasks found, once the last of
 // them ends, as the person who launched them.
-export async function reportTask(task: BackgroundTask): Promise<void> {
+async function report(task: BackgroundTask): Promise<void> {
   const { resourceId, runId, threadId } = task;
   if (!(resourceId && threadId)) {
     return;
   }
   finished.set(runId, [...(finished.get(runId) ?? []), task]);
-  const running = await getMastra().backgroundTaskManager?.listTasks({
-    runId,
-    status: ['pending', 'running', 'suspended'],
-  });
+  const listRunning = () =>
+    getMastra().backgroundTaskManager?.listTasks({
+      runId,
+      status: ['pending', 'running', 'suspended'],
+    });
+  // Nothing calls this again for these tasks, so a failed query must not lose
+  // them. Reporting early only means a second report for the ones still going.
+  const running = await listRunning()
+    ?.catch(async () => {
+      await sleep(1000);
+      return listRunning();
+    })
+    .catch((error: unknown) => {
+      logger.warn('[tasks] could not check for tasks still running', {
+        error,
+        runId,
+      });
+    });
   const tasks = finished.get(runId);
   // Two that end together both see none running, and the first reports both.
   if (running?.tasks.length || !tasks) {

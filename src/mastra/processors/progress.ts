@@ -85,7 +85,12 @@ export const progress = {
     if (!(requestContext && threadId)) {
       return part;
     }
-    runChannels.set(part.runId, channel);
+    // Only the run's own steps count. A subagent's tool calls pass through here
+    // under its own run id, and it can outlast the turn: recorded as this
+    // person's, it would hold up everyone else in the thread.
+    if (part.type === 'step-start') {
+      runChannels.set(part.runId, channel);
+    }
     const turn: Turn = turns.get(state) ?? {
       phases: [],
       calls: new Map(),

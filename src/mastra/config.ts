@@ -65,6 +65,9 @@ export const agent = {
   turnTimeoutMs: 45 * 60 * 1000,
   // How often a message held back by someone else's turn checks for its own.
   turnPollMs: 250,
+  // A thread refuses a message while an answer is still being posted, or for the
+  // 15 seconds an expired run keeps its lease.
+  refusedSendMs: 5 * 60_000,
 };
 
 // A YSWS turn cannot answer until ysws_check has run. The checker runs inline,

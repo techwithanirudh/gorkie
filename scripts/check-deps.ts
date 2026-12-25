@@ -23,6 +23,7 @@ const patchMarkers = [
   '"__mastra_chat_channel_render"',
   'title: `Requesting approval: ',
   'requestContext?.set(CHAT_CHANNEL_RENDER_CONTEXT_KEY, rebuilt)',
+  'fallbackStreamingPlaceholderText: chat._fallbackStreamingPlaceholderText',
   'sweepExpired() {',
   'const previousStep = steps.at(-1);',
   'const previousStep = self.#bufferedSteps.at(-1);',

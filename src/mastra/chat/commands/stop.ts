@@ -45,7 +45,7 @@ async function stopThread(threadId: string): Promise<{
   failed: number;
   killed: number;
 }> {
-  const dropped = await dropWaiting({
+  const { count: dropped, told } = dropWaiting({
     threadId,
     text: 'This thread was stopped before I got to your message. Send it again if you still want an answer.',
   });
@@ -77,6 +77,7 @@ async function stopThread(threadId: string): Promise<{
   }
   const [kills] = await Promise.all([
     kill,
+    told,
     aborted &&
       closeActivity(context).catch((error: unknown) => {
         logger.warn('[commands] could not close the plan', { error, threadId });
