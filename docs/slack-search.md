@@ -1,7 +1,7 @@
 # Slack search setup
 
-Gorkie's `search_slack` tool runs one Slack message search per call over
-**public channels only**. DMs, private channels, and Slack Connect
+Gorkie's `search_slack` tool runs one Slack search per call, for messages or
+for channels, over **public channels only**. DMs, private channels, and Slack Connect
 conversations are never searched.
 
 Search runs as a single workspace identity: the user token in
@@ -70,7 +70,7 @@ unaffected by revoking.
 Confirm the granted scopes without trusting the config page:
 
 ```
-curl -s https://slack.com/api/auth.test -d token=xoxp-... | jq .response_metadata.scopes
+curl -s -o /dev/null -D - https://slack.com/api/auth.test -d token=xoxp-... | grep -i x-oauth-scopes
 ```
 
 It should list `search:read.public` and none of the DM or private variants.
