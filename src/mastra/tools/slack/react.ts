@@ -1,15 +1,16 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
+import { reaction } from '../../config';
 import { channelContext } from '../../lib/context';
 import { chatChannelId, parseSlackId } from '../../lib/ids';
+import { spendReaction } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import { assertReadableChannel } from './utils';
 
 export const reactTool = createTool({
   id: 'react',
-  description:
-    'Add or remove an emoji reaction on a Slack message by current channel timestamp, channel/message id, or message URL.',
+  description: `Add or remove an emoji reaction on a Slack message by current channel timestamp, channel/message id, or message URL. A turn can add at most ${reaction.maxPerTurn} reactions, and some channels allow none. Removing has no limit.`,
   inputSchema: input({
     channelId: z
       .string()
@@ -61,6 +62,14 @@ export const reactTool = createTool({
     });
 
     const emoji = emojiInput.replaceAll(':', '');
+    if (action === 'add') {
+      if (reaction.blockedChannels.includes(target.channel)) {
+        throw new Error(
+          'Adding reactions is turned off in this channel, so nothing was added. Do not try again. Removing your own reactions still works.'
+        );
+      }
+      spendReaction(context.requestContext);
+    }
     await slack.webClient.reactions[action]({
       channel: target.channel,
       name: emoji,
