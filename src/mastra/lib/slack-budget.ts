@@ -67,6 +67,13 @@ export function spendReaction(requestContext?: RequestContext): void {
   spent.reactions += 1;
 }
 
+// For a reaction Slack refused, such as an emoji that does not exist.
+export function refundReaction(requestContext?: RequestContext): void {
+  if (requestContext) {
+    budget(requestContext).reactions -= 1;
+  }
+}
+
 export function spendUpload(requestContext?: RequestContext): void {
   if (!requestContext) {
     return;

@@ -4,7 +4,7 @@ import { slack } from '../../chat/client';
 import { reaction } from '../../config';
 import { channelContext } from '../../lib/context';
 import { chatChannelId, parseSlackId } from '../../lib/ids';
-import { spendReaction } from '../../lib/slack-budget';
+import { refundReaction, spendReaction } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import { assertReadableChannel } from './utils';
 
@@ -74,6 +74,11 @@ export const reactTool = createTool({
       channel: target.channel,
       name: emoji,
       timestamp: target.ts,
+    }).catch((error: unknown) => {
+      if (action === 'add') {
+        refundReaction(context.requestContext);
+      }
+      throw error;
     });
     return {
       action,
