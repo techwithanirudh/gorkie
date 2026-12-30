@@ -25,6 +25,17 @@ jobs:
       - name: Run type check
         run: bun run typecheck
 
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7
+      - name: Setup
+        uses: ./.github/actions/setup
+      - name: Run tests
+        run: bun run test
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

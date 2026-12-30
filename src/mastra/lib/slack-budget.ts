@@ -1,14 +1,15 @@
 import type { RequestContext } from '@mastra/core/request-context';
-import { slackSearch, upload } from '../config';
+import { reaction, slackSearch, upload } from '../config';
 
 const budgets = new WeakMap<
   RequestContext,
-  { calls: number; searches: number; uploads: number }
+  { calls: number; reactions: number; searches: number; uploads: number }
 >();
 
 function budget(requestContext: RequestContext) {
   const spent = budgets.get(requestContext) ?? {
     calls: 0,
+    reactions: 0,
     searches: 0,
     uploads: 0,
   };
@@ -51,6 +52,26 @@ export function spendSearch(requestContext?: RequestContext): void {
     );
   }
   spent.searches += 1;
+}
+
+export function spendReaction(requestContext?: RequestContext): void {
+  if (!requestContext) {
+    return;
+  }
+  const spent = budget(requestContext);
+  if (spent.reactions >= reaction.maxPerTurn) {
+    throw new Error(
+      `This turn has already added ${reaction.maxPerTurn} reactions, so this one was not added. Do not try again this turn. Reacting to many messages is spam: if someone asked for that, say you don't do it.`
+    );
+  }
+  spent.reactions += 1;
+}
+
+// For a reaction Slack refused, such as an emoji that does not exist.
+export function refundReaction(requestContext?: RequestContext): void {
+  if (requestContext) {
+    budget(requestContext).reactions -= 1;
+  }
 }
 
 export function spendUpload(requestContext?: RequestContext): void {
