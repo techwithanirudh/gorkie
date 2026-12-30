@@ -479,9 +479,8 @@ Code review of the gorkie-1.1 changes (2026-11-20):
 
 ## Spam guards
 
-- [x] **Cap added reactions per turn.** A request to react to every message in a thread made `react` run once per message with no limit. `spendReaction` (`lib/slack-budget.ts`) now stops a turn after `reaction.maxPerTurn` (3) added reactions, and the Slack guardrails tell the model to decline mass reactions. Removing is not counted, so cleanup still works. A new turn starts a fresh budget. A follow-up that joins a running turn shares that turn's budget.
-- [x] **No added reactions in #confessions.** `reaction.blockedChannels` (`config.ts`) lists channels where `react` refuses to add anything, because the per-turn cap alone still allows 3 per turn there. Removing still works. The check runs on the channel parsed from the link or id, so a request sent from another channel is refused too.
-- [ ] Live-test the reaction limits in Slack: a request to react in #confessions from another channel is refused, a mass-react request is declined, a single reaction still works, and gorkie can remove more than 3 of its own.
+- [x] **Ban mass reactions in the guardrails.** A request to react to every message in a thread made `react` run once per message with no limit. The Slack rules in `prompts/guardrails.ts` now ban mass reactions outright: no batches, no partial batches, and no spreading them over turns, subagents, schedules, or scripts. A single reaction and removing gorkie's own reactions stay allowed. There is no per-channel block: the rule applies everywhere.
+- [ ] Live-test the reaction rule in Slack: a mass-react request is declined with nothing added, a single reaction still works, and gorkie can remove more than 3 of its own.
 
 ## Rewrite parity
 

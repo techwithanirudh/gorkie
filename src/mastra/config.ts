@@ -29,15 +29,6 @@ export const upload = {
   maxPerTurn: 5,
 };
 
-export const reaction = {
-  // Both limits cover added reactions only, so gorkie can always clean up.
-  blockedChannels: [
-    // #confessions: bots can't post there, and reactions were a way around it.
-    'CNMU9L92Q',
-  ],
-  maxPerTurn: 3,
-};
-
 export const file = {
   // Without a cap, `fallocate -l 8G x && read_file x` OOMs the host (reachable
   // from injected repo content).
