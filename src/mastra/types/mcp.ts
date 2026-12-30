@@ -27,7 +27,7 @@ export const mcpServerSchema = z.object({
     .max(2000)
     // Sent as a header, which only carries Latin-1 and no line breaks.
     .regex(
-      /^[\x20-\xff]+$/,
+      /^[\x20-\x7e\xa0-\xff]+$/,
       'This token has a character that cannot be sent. Paste it again.'
     )
     .optional(),
