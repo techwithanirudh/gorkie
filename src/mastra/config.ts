@@ -29,6 +29,11 @@ export const upload = {
   maxPerTurn: 5,
 };
 
+export const reaction = {
+  // Added reactions only, so gorkie can always clean up.
+  maxPerTurn: 3,
+};
+
 export const file = {
   // Without a cap, `fallocate -l 8G x && read_file x` OOMs the host (reachable
   // from injected repo content).

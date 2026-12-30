@@ -41,6 +41,20 @@ test('a single reaction is added', async () => {
   expect(add).toHaveBeenCalledTimes(1);
 });
 
+test('a turn adds at most three reactions', async () => {
+  const requestContext = new RequestContext();
+  const results = await Promise.allSettled(
+    Array.from({ length: 45 }, () => react({ action: 'add', requestContext }))
+  );
+  expect(add).toHaveBeenCalledTimes(3);
+  expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(
+    42
+  );
+
+  await react({ action: 'add', requestContext: new RequestContext() });
+  expect(add).toHaveBeenCalledTimes(4);
+});
+
 test('removing reactions has no limit', async () => {
   const requestContext = new RequestContext();
   await Promise.all(
@@ -49,4 +63,16 @@ test('removing reactions has no limit', async () => {
     )
   );
   expect(remove).toHaveBeenCalledTimes(10);
+});
+
+test('a reaction Slack refuses is not counted', async () => {
+  const requestContext = new RequestContext();
+  add.mockImplementationOnce(() => Promise.reject(new Error('invalid_name')));
+  await expect(react({ action: 'add', requestContext })).rejects.toThrow(
+    'invalid_name'
+  );
+  await Promise.all(
+    Array.from({ length: 3 }, () => react({ action: 'add', requestContext }))
+  );
+  expect(add).toHaveBeenCalledTimes(4);
 });
