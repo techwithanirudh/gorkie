@@ -7,6 +7,14 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-30
+
+- [x] [Known issues] User MCP tokens with characters outside Latin-1 make Bun throw `Header
+  '14' has invalid value`; `types/mcp.ts:24` accepts any string, so reject
+  them when saved.
+
+  Done: `mcpServerSchema.token` now allows only printable Latin-1, so the App Home form shows an error on the token field. Line breaks and other control characters are rejected too. Tokens already stored are not checked.
+
 ## 2026-12-25
 
 Entries closed in the 2026-12-25 triage. Each keeps its original text and ends

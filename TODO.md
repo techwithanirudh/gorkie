@@ -164,9 +164,6 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   `finishReason: stop` and no text. Unproven as the general cause.
 - [ ] Code-mode Slack scans: 1,339 `conversations.info` rate limits since the
   2026-11-30 deploy, from `Promise.all` over 25 to 50 history reads.
-- [ ] User MCP tokens with characters outside Latin-1 make Bun throw `Header
-  '14' has invalid value`; `types/mcp.ts:24` accepts any string, so reject
-  them when saved.
 
 From the 2026-12-01 production review of one DM thread, a feedback thread and the usage limits:
 
