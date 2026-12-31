@@ -31,7 +31,7 @@ export const rfc: SharedCommand = async ({ channelId, isDM }) => {
   const rules = await slack.policy.refresh(channelId);
   const where = `<#${rawId(channelId)}>`;
   if (rules.status === 'unknown') {
-    return `*I can't read the topic and description of ${where}, so its AI agent tags are unknown.* Until I can, I don't join it, read it or follow threads in it.\n${prefixes}`;
+    return `*I can't read the topic and description of ${where}, so its AI agent tags are unknown.* Until I can, I don't join it or follow threads in it, and I read only messages that mention me.\n${prefixes}`;
   }
   const inForce = [...rules.restrictions].map((name) =>
     name === 'no-agent-reads' &&

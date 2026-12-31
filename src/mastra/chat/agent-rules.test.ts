@@ -70,6 +70,12 @@ describe('agent rule tags', () => {
     ]);
   });
 
+  test('a visible and a hidden copy of one tag are told apart', () => {
+    const tag = '!--no-agent-reads--!';
+    const { tags } = parse({ topic: `${hidden(tag)} ${tag} ${hidden(tag)}` });
+    expect(tags.map((item) => item.hidden)).toEqual([true, false, true]);
+  });
+
   for (const [topic, reason] of [
     ['!--No-Agents--!', 'tag names are lowercase only'],
     ['!-- no-agents --!', 'spaces inside the markers'],

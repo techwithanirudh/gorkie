@@ -303,7 +303,17 @@ async function readableResults({
     visible.flatMap(({ channelId, messages }) => (messages ? [channelId] : []))
   );
 
+  const isWithheld = messages.some(
+    ({ channelId, text }) =>
+      channelId &&
+      listed.has(channelId) &&
+      (!readable.has(channelId) || isIgnoredText(text))
+  );
+
   return {
+    note: isWithheld
+      ? 'Some matches were left out, because their channel keeps AI agents from reading it or because they are side comments not meant for you. Do not say nothing was found: say some results could not be read.'
+      : undefined,
     messages: messages.flatMap((message) => {
       const { channelId } = message;
       if (
@@ -380,6 +390,7 @@ export const searchSlackTool = createTool({
       })
     ),
     nextCursor: z.string().optional(),
+    note: z.string().optional(),
   }),
   transform: {
     display: {

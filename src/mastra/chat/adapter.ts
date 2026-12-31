@@ -1,5 +1,5 @@
 import { replaceBareMentions } from '@chat-adapter/shared';
-import { SlackAdapter } from '@chat-adapter/slack';
+import { isBotMention, SlackAdapter } from '@chat-adapter/slack';
 import {
   codeBlock,
   isTableNode,
@@ -17,11 +17,7 @@ import { logger } from '../lib/logger';
 import { activityPlanMarkerSchema } from '../types/progress';
 import { admitsMessage } from './agent-rules';
 import { ChannelPolicy } from './channel-policy';
-import {
-  isCommentText,
-  isIgnoredText,
-  withoutLeadingMentions,
-} from './message';
+import { isCommentText, isIgnoredText, isStopText } from './message';
 import { watchSocket, withSocketTimeout } from './socket';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
@@ -81,8 +77,8 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (isIgnoredText(text)) {
       return;
     }
-    const mentionsBot = [...text.matchAll(mentionPattern)].some(
-      ([, id]) => id === this.botUserId
+    const mentionsBot = Boolean(
+      this.botUserId && isBotMention(event, this.botUserId)
     );
     // Slack escapes a typed <> in event text. Side comments go too, since a batch
     // reaches the model without the handler seeing each of its messages.
@@ -102,7 +98,7 @@ export class SlackAgentAdapter extends SlackAdapter {
       event.channel_type === 'im' ||
       !(mentionsBot || event.thread_ts) ||
       // No tag overrides it, and it must not wait for a lookup.
-      /^!stop\b/i.test(withoutLeadingMentions(text).trim())
+      isStopText(text)
     ) {
       return super.handleMessageEvent(...args);
     }

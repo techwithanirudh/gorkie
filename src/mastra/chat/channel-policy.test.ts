@@ -69,6 +69,22 @@ describe('joining and leaving', () => {
     expect(join).not.toHaveBeenCalled();
   });
 
+  test('does not join on old rules when the channel cannot be reread', async () => {
+    const { info, join, policy } = fakeSlack();
+    await policy.rules(channel);
+    info.mockImplementation(() => Promise.reject(new Error('offline')));
+    await expect(policy.join(channel)).rejects.toThrow("couldn't read");
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  test('joins again after someone removed it', async () => {
+    const { join, policy } = fakeSlack();
+    await policy.join(channel);
+    await policy.refresh(channel);
+    await policy.join(channel);
+    expect(join).toHaveBeenCalledTimes(2);
+  });
+
   test('leaves when the tag appears, and does not come back', async () => {
     const { join, leave, policy, state } = fakeSlack();
     await policy.join(channel);
@@ -150,6 +166,45 @@ describe('keeping rules current', () => {
       ['no-agent-reads'],
       ['no-agent-reads'],
     ]);
+  });
+
+  test('an old read waits when the newer answer is outdated too', async () => {
+    const { info, policy, state } = fakeSlack();
+    const before = await info();
+    const early = Promise.withResolvers<typeof before>();
+    const reread = Promise.withResolvers<typeof before>();
+    info.mockImplementationOnce(() => early.promise);
+    info.mockImplementationOnce(() => reread.promise);
+    const first = policy.rules(channel);
+    await Bun.sleep(1);
+    await policy.sweep();
+    await Bun.sleep(1);
+    const changed = policy.changed(channel);
+    early.resolve(before);
+    await Bun.sleep(1);
+    state.topic = readsTag;
+    reread.resolve({
+      channel: { id: channel, is_member: true, topic: { value: readsTag } },
+      ok: true,
+    });
+    await changed;
+    expect((await first).restrictions.has('no-agent-reads')).toBe(true);
+  });
+
+  test('a slow read does not replace what a later one found', async () => {
+    const { info, policy, state } = fakeSlack();
+    const before = await info();
+    const slow = Promise.withResolvers<typeof before>();
+    info.mockImplementationOnce(() => slow.promise);
+    const early = policy.rules(channel);
+    await Bun.sleep(1);
+    state.topic = readsTag;
+    await policy.sweep();
+    slow.resolve(before);
+    expect((await early).restrictions.has('no-agent-reads')).toBe(true);
+    expect(policy.lastKnown(channel).restrictions.has('no-agent-reads')).toBe(
+      true
+    );
   });
 
   test('a failed read keeps the last known rules', async () => {

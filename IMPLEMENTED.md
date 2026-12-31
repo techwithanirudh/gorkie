@@ -19,6 +19,10 @@ Newest first. The bracketed label is the `TODO.md` section the item came from.
 
   Unknown is not absent. A channel whose topic cannot be read is never joined or read, and gets an answer only to a direct mention.
 
+  A failed reread is fine for reading, where the last known rules still apply, but not for joining: a join cannot be taken back, so it needs a read that succeeded just then.
+
+  A mention is what the Chat SDK calls one (`isBotMention`), not the bot id in the text. An id inside code used to pass the gate and then count as unmentioned further in.
+
   Two older rules became stricter with it. A message that opens with `##` is now ignored even when it mentions gorkie and in DMs, where a pasted heading used to be answered. A user group ping without a mention no longer starts a turn in a followed thread.
 
   Not true, as it turned out: that a bot can read a public channel without joining. Slack allows that only for user tokens, so a channel that rules out members cannot be read either.

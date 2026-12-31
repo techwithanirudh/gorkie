@@ -48,8 +48,14 @@ function parseField({ field, text }: { field: ChannelField; text: string }): {
   ignored: IgnoredAgentTag[];
   tags: AgentTag[];
 } {
-  const visible = text.replace(/[\u{E0020}-\u{E007F}]/gu, (character) =>
-    String.fromCodePoint((character.codePointAt(0) ?? 0) - 0xe_00_00)
+  const hiddenAt = new Set<number>();
+  const visible = text.replace(
+    /[\u{E0020}-\u{E007F}]/gu,
+    (character, offset: number) => {
+      // Each of these takes two UTF-16 units and becomes one.
+      hiddenAt.add(offset - hiddenAt.size);
+      return String.fromCodePoint((character.codePointAt(0) ?? 0) - 0xe_00_00);
+    }
   );
   const ignored: IgnoredAgentTag[] = [];
   const tags: AgentTag[] = [];
@@ -57,9 +63,12 @@ function parseField({ field, text }: { field: ChannelField; text: string }): {
   // cannot swallow a real tag.
   const rest = visible.replace(
     /!--((?:(?!!--)[\s\S])*?)--!/g,
-    (match, name: string) => {
+    (match, name: string, offset: number) => {
       if (expansions.has(name)) {
-        tags.push({ field, hidden: !text.includes(match), name });
+        const hidden = [...hiddenAt].some(
+          (at) => at >= offset && at < offset + match.length
+        );
+        tags.push({ field, hidden, name });
       } else {
         ignored.push({ field, reason: ignoredReason(name), text: match });
       }

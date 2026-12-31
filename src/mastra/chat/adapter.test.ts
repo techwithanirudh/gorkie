@@ -52,7 +52,10 @@ afterEach(() => {
 
 async function reaches(
   text: string,
-  options: { channel_type?: string; thread_ts?: string } = {}
+  options: Pick<
+    Parameters<SlackAdapter['handleMessageEvent']>[0],
+    'blocks' | 'channel_type' | 'thread_ts'
+  > = {}
 ): Promise<boolean> {
   adapter.receive({
     channel: 'C0CHANNEL0',
@@ -112,6 +115,20 @@ describe('tagged channels', () => {
       expect(await reaches(`<@${bot}> hello`)).toBe(true);
     });
   }
+
+  test('its id inside code is not a mention', async () => {
+    topic = '!--no-agent-reads--!';
+    const text = `<@${bot}> hello`;
+    const mention = { type: 'user', user_id: bot };
+    const block = (type: string) => ({
+      blocks: [
+        { type: 'rich_text', elements: [{ type, elements: [mention] }] },
+      ],
+    });
+    expect(await reaches(text, block('rich_text_section'))).toBe(true);
+    expect(await reaches(text, block('rich_text_preformatted'))).toBe(false);
+    expect(await reaches(`\`<@${bot}>\` hello`)).toBe(false);
+  });
 
   test('nothing but !stop gets through where agents may not be', async () => {
     topic = '!--no-agents--!';

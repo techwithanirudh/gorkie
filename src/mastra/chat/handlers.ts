@@ -8,7 +8,7 @@ import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
 import { memoryThread } from '../lib/memory';
-import { mayFollowThreads } from './agent-rules';
+import { admitsMessage, mayFollowThreads } from './agent-rules';
 import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
@@ -17,7 +17,12 @@ import { wasStoppedByUser } from './commands/stop';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat, getMastra } from './instance';
-import { neutralizeBroadcasts, newerMessage } from './message';
+import {
+  isStopText,
+  neutralizeBroadcasts,
+  newerMessage,
+  rawText,
+} from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -435,10 +440,18 @@ export async function onSubscribedMessage(
   // A mention is answered either way, and in a channel that limits reading the
   // thread root may not be read to find out.
   const mentioned = [...skipped, message].some(({ isMention }) => isMention);
+  // A tag that rules out following must not leave a run nobody can stop. Read
+  // from what is known, because !stop never waits for a lookup.
+  const stopping =
+    isStopText(rawText(message)) &&
+    !mayFollowThreads(
+      slack.policy.lastKnown(slack.decodeThreadId(thread.id).channel)
+    );
   // Without the saved state there may be a choice this would overwrite.
   if (
     !(
       mentioned ||
+      stopping ||
       (state?.respondOnThreadMessages ??
         (await rootMentionsBot({ remember: state !== null, thread })))
     )
@@ -554,6 +567,18 @@ async function refusedApproval(event: ActionEvent): Promise<boolean> {
 }
 
 export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
+  // Buttons outlive the tag being added, and gorkie may be unable to leave.
+  if (
+    event.thread &&
+    !admitsMessage({
+      mentionsBot: true,
+      rules: await slack.policy.rules(
+        slack.decodeThreadId(event.thread.id).channel
+      ),
+    })
+  ) {
+    return;
+  }
   if (
     await refusedByBan({
       author: event.user,

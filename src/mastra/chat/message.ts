@@ -24,6 +24,10 @@ export function isIgnored(message: Message): boolean {
   return !message.author.isMe && isIgnoredText(rawText(message));
 }
 
+export function isStopText(text: string): boolean {
+  return /^!stop\b/i.test(withoutLeadingMentions(text).trim());
+}
+
 export function isCommentText(text: string): boolean {
   // Slack autocorrects `--` to an em dash as people type it.
   return /^\s*(?:##|;;|aside ##|--|\u2014)/i.test(withoutLeadingMentions(text));

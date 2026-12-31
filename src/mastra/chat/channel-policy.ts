@@ -86,12 +86,16 @@ export class ChannelPolicy {
     readAt: number;
   }): Promise<ChannelRules> {
     const id = rawId(channelId);
+    if (details.isMember === false) {
+      this.joined.delete(id);
+    }
+    // Before the entry is trusted, since the change may have outdated it too.
+    if (readAt < (this.changedAt.get(id) ?? 0)) {
+      return await this.rules(id);
+    }
     const entry = this.entries.get(id);
     if (entry && entry.readAt > readAt) {
       return entry.rules;
-    }
-    if (readAt < (this.changedAt.get(id) ?? 0)) {
-      return await this.rules(id);
     }
     const rules = parseAgentRules(details);
     this.entries.set(id, { readAt, rules });
@@ -107,9 +111,11 @@ export class ChannelPolicy {
       return;
     }
     // Slack sends no change events for a channel gorkie is not in, so what is
-    // cached can be out of date.
+    // cached can be out of date, and a failed refresh answers with just that.
+    const startedAt = performance.now();
     const rules = await this.refresh(id);
-    if (rules.restrictions.has('no-agents-as-members')) {
+    const isCurrent = (this.entries.get(id)?.readAt ?? 0) >= startedAt;
+    if (!isCurrent || rules.restrictions.has('no-agents-as-members')) {
       throw new AgentRuleError({
         action: 'join it, and I have to be a member to read or post there',
         restriction: 'no-agents-as-members',

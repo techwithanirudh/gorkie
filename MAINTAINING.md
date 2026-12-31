@@ -1229,8 +1229,10 @@ Every new read tool must call `assertReadableMessages`, `readableSlackFile`, or
 A read that returns less than everything says so in its result, because the
 model otherwise reports it as complete: `note` in `read_conversation_history`
 (messages on the page, threads with unread replies, whether older pages exist),
-`list_threads` and `summarize_thread`. Slack's channel history holds only
-top-level messages, so replies always need a read of their own thread.
+`list_threads`, `summarize_thread` and `search_slack` (matches withheld by an
+agent rule or a side comment prefix, never which channel). Slack's channel
+history holds only top-level messages, so replies always need a read of their
+own thread.
 
 ### Agent rules
 
@@ -1247,10 +1249,13 @@ People limit AI agents with tags in a channel's topic or description (RFC 2i):
   the last known rules. A channel never read is unknown, which counts as every
   restriction except having to leave.
 - Join only through `slack.policy.join`. It rereads the channel first, because
-  Slack sends no events for a channel gorkie is not in.
+  Slack sends no events for a channel gorkie is not in, and refuses when that
+  read fails, whatever was known before.
 - `!--no-agents-as-members--!` makes it leave. Without the `channels:manage` and
   `groups:write` scopes Slack refuses, `[agent-rules] could not leave, staying
   silent there` is logged, and only `!stop` still works in that channel.
+  Buttons on older answers do nothing there (`onAction`).
+- An unmentioned `!stop` still works where a tag rules out following threads.
 
 `!rfc` shows a channel's tags, the rules in force and what was ignored.
 

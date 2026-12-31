@@ -1,9 +1,10 @@
-import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { MastraStateAdapter } from '@mastra/core/channels';
 import { RequestContext } from '@mastra/core/request-context';
 import { InMemoryStore } from '@mastra/core/storage';
 import { Chat } from 'chat';
 import { slackApi, slackCalls } from '../../../../scripts/test-env';
+import { summarizer } from '../../agents/summarizer';
 import { slack } from '../../chat/client';
 import { rfc } from '../../chat/commands/rfc';
 import { withHistory } from '../../chat/history';
@@ -267,6 +268,7 @@ describe('no-agent-reads', () => {
     });
     expect(result).toContain('open message');
     expect(result).toContain('open context');
+    expect(result).toContain('Some matches were left out');
     for (const text of [
       'tagged message',
       'tagged context',
@@ -276,6 +278,18 @@ describe('no-agent-reads', () => {
       expect(result).not.toContain(text);
     }
   });
+});
+
+test('a search that found nothing does not claim anything was left out', async () => {
+  slackApi.set('auth.test', () => ({
+    response_metadata: { scopes: ['search:read.public'] },
+  }));
+  slackApi.set('assistant.search.context', () => ({ results: {} }));
+  const result = await run({
+    input: { content: 'messages', query: 'nothing' },
+    tool: searchSlackTool,
+  });
+  expect(result).not.toContain('left out');
 });
 
 describe('no-agent-thread-subscriptions', () => {
@@ -313,7 +327,47 @@ describe('both tags at once', () => {
       input: { includeComments: true },
       tool: readConversationHistoryTool,
     });
-    expect(read).not.toContain('nor this');
+    expect(read).toContain('the request');
+    for (const text of ['nor this', 'plain chatter', 'root, not for the bot']) {
+      expect(read).not.toContain(text);
+    }
+  });
+
+  test('a summary says what it could not cover', async () => {
+    const generate = spyOn(summarizer, 'generate');
+    generate.mockImplementation(() =>
+      Promise.resolve(Object.assign(Object.create(null), { text: 'summary' }))
+    );
+    await tag({ channel: here, topic });
+    const limited = await run({ tool: summarizeThreadTool });
+    const [[prompt]] = generate.mock.calls;
+    generate.mockRestore();
+    expect(prompt).not.toContain('plain chatter');
+    expect(prompt).toContain('Left out: 5 messages');
+    expect(limited).toContain('Left out: 5 messages');
+  });
+});
+
+describe('what the prompt says about the current channel', () => {
+  test('a mention still opens its own thread', async () => {
+    await tag({ channel: here, topic: '!--no-agent-reads--!' });
+    expect(contextPrompt(turn())).toContain('You can read the current thread');
+    await tag({
+      channel: here,
+      topic: '!--no-agent-reads--! !--no-agent-thread-subscriptions--!',
+    });
+    expect(contextPrompt(turn())).toContain('only the messages that mention');
+  });
+
+  test('unknown rules are not blamed on a tag', () => {
+    const requestContext = new RequestContext();
+    requestContext.set('channel', {
+      channelId: 'slack:C0UNREAD00',
+      isDM: false,
+    });
+    const prompt = contextPrompt(requestContext);
+    expect(prompt).toContain('could not be read');
+    expect(prompt).not.toContain('blocks it');
   });
 });
 
@@ -418,6 +472,7 @@ describe('!rfc', () => {
       slackApi.set('conversations.info', readable);
     }
     expect(text).toContain('unknown');
+    expect(text).toContain('only messages that mention me');
     expect(text).not.toContain('• none');
   });
 });
