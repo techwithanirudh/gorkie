@@ -416,8 +416,8 @@
         "#embassy-help",
         "#embassy-bulletin"
       ],
-      "endDate": "2027-01-07",
-      "deadlines": null,
+      "endDate": "2027-02-07",
+      "deadlines": "extended from jan 7 to feb 7, 2027, the last day to ship; no source says by when a grant has to be spent (site faq; #embassy-bulletin, dec 25)",
       "build": "software or hardware, any theme; more than a basic project: unique features, effort, proper README. ages not stated on site",
       "hoursFrom": null,
       "earn": "10 stamps per hour; 11/hour if a reviewer accepts a zine with the project (site faq)",
@@ -432,7 +432,7 @@
         "drip grant covers clothes, shoes, glasses and watches; bags and perfume were refused (organiser and #embassy-help threads, nov)",
         "snack grant covers anything you eat or drink, fast food included (#embassy, nov 3)"
       ],
-      "checkedAt": "2026-12-08"
+      "checkedAt": "2026-12-31"
     },
     {
       "name": "Mipmap",

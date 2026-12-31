@@ -4,8 +4,10 @@ import type {
 } from '@mastra/core/background-tasks';
 import type { Mastra } from '@mastra/core/mastra';
 import { agent as agentConfig } from '../config';
+import { takeUnfinishedTurns } from '../db/queries/turns';
 import { logger } from '../lib/logger';
 import { slack } from './client';
+import { tellLostSignal } from './turn-line';
 
 const unfinished: BackgroundTaskStatus[] = ['pending', 'running'];
 
@@ -25,9 +27,11 @@ export async function unfinishedTasks(
 export async function tellLostTasks({
   mastra,
   tasks,
+  told,
 }: {
   mastra: Mastra;
   tasks: BackgroundTask[];
+  told?: ReadonlySet<string>;
 }): Promise<void> {
   const memory = await mastra.getAgentById(agentConfig.id).getMemory();
   await Promise.all(
@@ -37,7 +41,7 @@ export async function tellLostTasks({
           ? await memory?.getThreadById({ threadId: id })
           : undefined;
         const slackThreadId = thread?.metadata?.channel_externalThreadId;
-        if (typeof slackThreadId !== 'string') {
+        if (typeof slackThreadId !== 'string' || told?.has(slackThreadId)) {
           return;
         }
         await slack.postMessage(
@@ -54,14 +58,31 @@ export async function tellLostTasks({
   );
 }
 
+async function tellCrashedTurns(): Promise<Set<string>> {
+  const turns = await takeUnfinishedTurns().catch((error: unknown) => {
+    logger.warn('[chat] could not look for unfinished turns', { error });
+    return [];
+  });
+  const people = new Map(
+    turns.map((turn) => [`${turn.threadId} ${turn.userId}`, turn])
+  );
+  await Promise.all(
+    [...people.values()].map((channel) =>
+      tellLostSignal({ channel, reason: 'I crashed' })
+    )
+  );
+  return new Set(turns.map(({ threadId }) => threadId));
+}
+
 // After a crash nothing ran at shutdown, so the next start reports instead.
-export async function tellCrashedTasks({
+export async function tellCrashedWork({
   mastra,
   startedAt,
 }: {
   mastra: Mastra;
   startedAt: Date;
 }): Promise<void> {
+  const told = await tellCrashedTurns();
   const manager = mastra.backgroundTaskManager;
   try {
     const listed = await manager?.listTasks({
@@ -72,7 +93,7 @@ export async function tellCrashedTasks({
     const lost = (listed?.tasks ?? []).filter(
       ({ completedAt }) => !completedAt || completedAt >= startedAt
     );
-    await tellLostTasks({ mastra, tasks: lost });
+    await tellLostTasks({ mastra, tasks: lost, told });
     // Closed here, so another restart does not report them again.
     await Promise.all(lost.map(({ id }) => manager?.cancel(id)));
   } catch (error) {

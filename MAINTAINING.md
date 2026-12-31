@@ -55,9 +55,9 @@ Socket Mode connections race for events and the result is hard to diagnose.
 `scripts/smoke.ts` never starts a server; `--api` only probes one that is
 already running.
 
-A healthy start logs, in order: four `[self-check] <name>: pass` lines
-(`slack`, `postgres`, `langfuse`, `e2b`), `[allowlist] opt-in cache built`
-when `OPT_IN_CHANNEL` is set, then `[agent] online`. A failure logs
+A healthy start logs, in order: `[allowlist] opt-in cache built` when
+`OPT_IN_CHANNEL` is set, four `[self-check] <name>: pass` lines (`slack`,
+`postgres`, `langfuse`, `e2b`), then `[agent] online`. A failure logs
 `[agent] initialization failed` and the process exits with status 1.
 
 ## 1. How a Slack message becomes a turn
@@ -162,7 +162,7 @@ itself on start. drizzle does not touch them (`drizzle.config.ts`
 | `mastra_thread_state` | gorkie's per-thread state, `type = 'gorkie:chat'` (`chat/state.ts`, shape in `types/thread.ts`) |
 | `mastra_schedules`, `mastra_schedule_triggers` | Scheduled tasks and waits |
 | `mastra_background_tasks` | Background `research` and `explore` runs |
-| `mastra_workflow_snapshot` and others | Mastra internals |
+| `mastra_workflow_snapshot` and others | Mastra internals. `db/snapshots.ts` saves each long text of a snapshot once, under `__gorkieTexts`, so a build from before that cannot resume those runs |
 
 **Postgres, managed by gorkie** (`db/schema.ts`, migrations in `drizzle/`):
 
@@ -170,7 +170,8 @@ itself on start. drizzle does not touch them (`drizzle.config.ts`
 |---|---|---|
 | `github_credentials` | `user_id` | Encrypted GitHub user token and refresh token |
 | `mcp_servers` | `user_id`, `name` | Per-user MCP servers, encrypted bearer token |
-| `user_settings` | `user_id` | Custom instructions, GitHub permission and thread setting |
+| `user_settings` | `user_id` | Custom instructions, GitHub permission and thread setting, and `opted_in_at` for someone who accepted but could not be added to the opt-in channel |
+| `unfinished_turns` | `thread_id`, `message_id` | Messages gorkie took and has not finished with. Rows left at a start mean a crash, and `chat/lost-tasks.ts` tells those people and empties it |
 | `usage` | `user_id`, `kind` | Usage counters per limit window |
 | `moderation_events` | `id` | Append-only bans and unbans |
 
@@ -222,7 +223,7 @@ forgotten on restart.
 | `chat/status/index.ts` `liveStatus`, `runContexts` | Current status line, run context for `!stop` | Status is not restored |
 | `chat/activity.ts` `openAnswers`, `endedAnswers` | Footer handshake | A footer may be posted as its own message |
 | `workspace/jobs.ts` `jobs` | Background sandbox commands | Re-attached from the VM's process list by `restoreJobs`; output from before the restart is gone, descriptions become `Running <command>` |
-| `lib/allowed-users.ts` `allowedUsers` | The opt-in allowlist | Rebuilt from the channel on start |
+| `lib/allowed-users.ts` `allowedUsers` | The opt-in allowlist | Rebuilt from the channel and `user_settings.opted_in_at` before Slack connects |
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
 | `tools/code-mode/slack.ts` `instances` | Built code-mode tools | Rebuilt on next use |
@@ -704,7 +705,7 @@ production keeps its env: see item 11.
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG` | GitHub App settings | App Home sign-in and install links break |
 | `AGENTMAIL_API_KEY` | AgentMail (optional) | Unset: the `agentmail_*` tools are not registered and the prompt does not mention the inbox. Wrong: the tools are registered and every call fails |
 | `EMOJI_PROXY_TOKEN` | Hack Club emoji proxy (optional) | `upload_emoji` and `remove_emoji` fail |
-| `OPT_IN_INVITER_TOKEN` | Bot token of another Slack app with `channels:write.invites` (optional) | Unset: the main bot sends the opt-in invite. Wrong: the invite fails with `[onboarding] failed to opt in`, and the person is told to join by hand |
+| `OPT_IN_INVITER_TOKEN` | Bot token of another Slack app with `channels:write.invites` (optional) | Unset: the main bot sends the opt-in invite. Wrong: the invite fails with `[onboarding] could not invite, saved the opt-in`, and the person is opted in without joining the channel |
 
 **`CREDENTIALS_KEY` is different.** It encrypts stored GitHub and MCP tokens
 with AES-256-GCM (`lib/crypto.ts`, values start with `v1.`). There is no
@@ -974,8 +975,8 @@ update the manifest in the same commit.
 | `features.agent_view`, with `agentView: true` in `chat/client.ts` | Slack's stop button (`chat/commands/stop.ts` `onAgentSessionStopped`), agent-session status, `app_home_opened` for both tabs |
 | `chat:write.customize` | `chat/send.ts` `postAsPerson` (name and avatar) |
 | `channels:join` | `chat/send.ts`, the Slack read tools |
-| `channels:write.invites` | `chat/onboarding.ts` invite to the opt-in channel, unless `OPT_IN_INVITER_TOKEN` sends it. There is no `groups:write.invites`, so the invite fails for a private channel |
-| `member_joined_channel` event | `lib/allowed-users.ts`. There is no leave event, which is why the allowlist is rebuilt every 10 minutes |
+| `channels:write.invites` | `chat/onboarding.ts` invite to the opt-in channel, unless `OPT_IN_INVITER_TOKEN` sends it. Without it, or in a private channel, which needs `groups:write.invites`, the acceptance is saved in `user_settings` instead |
+| `member_joined_channel` event | `chat/events.ts`. There is no leave event, which is why the allowlist is rebuilt every 10 minutes |
 | `agent_session_stopped`, `app_context_changed`, `app_home_opened`, `app_mention`, `message.*` | Chat SDK handlers |
 | `slash_commands[0].usage_hint` and `description` | A hand copy of `chat/commands/index.ts` and `chat/moderation/commands.ts` |
 | User scope `search:read.public` only | `tools/slack/search-slack.ts` refuses a broader token |
@@ -1134,27 +1135,28 @@ from moderation_events order by user_id, created_at desc;
   channel`. Without it, delivered messages get no Report button
   (`chat/send.ts`).
 
-**Opt-in.** With `OPT_IN_CHANNEL` set, only members of that channel can use
-the bot. The member list is built at startup (a failure stops the start),
+**Opt-in.** With `OPT_IN_CHANNEL` set, only members of that channel, and
+people who accepted but could not be added to it, can use the bot. The member list is built at startup (a failure stops the start),
 refreshed every 10 minutes, and updated when someone joins. It lives in
 memory, in `lib/allowed-users.ts`. Anyone else gets an opt-in card; accepting
 (`opt_in_accept`, `chat/onboarding.ts`) adds them to the list and invites them
 to the channel.
 
 - The list is rebuilt from `conversations.members` (`config.ts`
-  `optIn.refreshMs`). To revoke someone, remove them from the channel and wait
-  up to 10 minutes. There is no table to edit.
+  `optIn.refreshMs`). To revoke someone, remove them from the channel, set
+  `opted_in_at` to null on their `user_settings` row, and wait up to 10
+  minutes.
 - To let someone in by hand, add them to the channel. The join event adds
   them at once.
 - `OPT_IN_CHANNEL` must be a bare channel id (`C...` or `G...`). `src/env.ts`
   checks the format at startup, so a channel name or a `slack:C...` id stops
   the start.
 - The invite goes out with `OPT_IN_INVITER_TOKEN` when it is set, otherwise
-  with the main bot's token. In a private channel it fails without
-  `groups:write.invites`, which the manifest does not have, and a member has
-  to add the person.
-- Until `[allowlist] opt-in cache built` is logged after a start, everyone
-  reads as not opted in.
+  with the main bot's token. When it fails, as it does in a private channel
+  without `groups:write.invites`, the acceptance is saved to
+  `user_settings.opted_in_at` instead and the person can use the bot at once.
+- The list is built before Slack connects, so a restart never asks someone who
+  opted in to do it again.
 
 **Files.** `chat/moderation/*`, `db/queries/moderation.ts`,
 `lib/allowed-users.ts`, `chat/onboarding.ts`.
