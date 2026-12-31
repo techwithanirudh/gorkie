@@ -49,10 +49,29 @@ export const userSettings = pgTable('user_settings', {
   instructions: text('instructions'),
   githubPermission: text('github_permission').$type<GitHubPermission>(),
   githubThreads: boolean('github_threads'),
+  optedInAt: timestamp('opted_in_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
+
+export const unfinishedTurns = pgTable(
+  'unfinished_turns',
+  {
+    threadId: text('thread_id').notNull(),
+    messageId: text('message_id').notNull(),
+    userId: text('user_id').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.threadId, table.messageId],
+      name: 'unfinished_turns_pk',
+    }),
+  ]
+);
 
 export const usage = pgTable(
   'usage',

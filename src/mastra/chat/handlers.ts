@@ -4,6 +4,7 @@ import type {
 } from '@mastra/core/channels';
 import { type ActionEvent, Message, parseMarkdown, type Thread } from 'chat';
 import { agent as agentConfig, limitWindowHours } from '../config';
+import { deleteUnfinishedTurn, saveUnfinishedTurn } from '../db/queries/turns';
 import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
@@ -125,6 +126,27 @@ async function runTurn({
     await setThreadState({
       thread,
       patch: { lastSeenMessage: newerMessage(newest, seen) },
+    });
+  }
+}
+
+// A crash tells nobody, so what is left in the table is told at the next start.
+async function runSavedTurn(
+  turn: Parameters<typeof runTurn>[0]
+): Promise<void> {
+  const saved = { messageId: turn.message.id, threadId: turn.thread.id };
+  const saving = saveUnfinishedTurn({
+    ...saved,
+    userId: turn.message.author.userId,
+  }).catch((error: unknown) => {
+    logger.warn('[chat] could not save an unfinished turn', { error });
+  });
+  try {
+    await runTurn(turn);
+  } finally {
+    await saving;
+    await deleteUnfinishedTurn(saved).catch((error: unknown) => {
+      logger.warn('[chat] could not clear a finished turn', { error });
     });
   }
 }
@@ -363,7 +385,7 @@ async function admitTurn({
   // Channels awaits the whole run in defaultHandler, and batching holds the thread
   // lock until this handler returns. Waiting would queue !stop behind the very run
   // it should stop.
-  runTurn({ defaultHandler, message, skipped, thread })
+  runSavedTurn({ defaultHandler, message, skipped, thread })
     .catch((error: unknown) => {
       logger.error('[chat] turn failed', { error, threadId: thread.id });
       return thread.post(stoppedBeforeAnswering);

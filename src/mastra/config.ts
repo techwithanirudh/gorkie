@@ -206,4 +206,6 @@ export const optIn = {
 
 export const database = {
   connectAttemptTimeoutMs: 2000,
+  // A text this long is saved once per workflow snapshot, however often it repeats.
+  sharedTextMinChars: 4096,
 };

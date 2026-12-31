@@ -9,6 +9,7 @@ import {
   CardText,
 } from 'chat';
 import { env } from '@/env';
+import { saveOptIn } from '../db/queries/settings';
 import { addAllowedUser } from '../lib/allowed-users';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
@@ -37,7 +38,7 @@ export async function offerOptIn({
             `hi <@${user.userId}>! i'm gorkie. before i can help, you need to accept the terms posted in <#${env.OPT_IN_CHANNEL}>.`
           ),
           CardText(
-            "tap below to opt in, i'll add you to the terms channel and we can get started."
+            'tap below to accept them and opt in, and we can get started.'
           ),
           Actions([
             Button({
@@ -67,10 +68,17 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     if (env.OPT_IN_CHANNEL) {
       await inviter.conversations
         .invite({ channel: env.OPT_IN_CHANNEL, users: userId })
-        .catch((error: unknown) => {
-          if (slackError(error) !== 'already_in_channel') {
-            throw error;
+        .catch(async (error: unknown) => {
+          if (slackError(error) === 'already_in_channel') {
+            return;
           }
+          // Channel membership is the record of who opted in. Someone who
+          // could not be added has none, so their acceptance is saved instead.
+          logger.warn('[onboarding] could not invite, saved the opt-in', {
+            error,
+            userId,
+          });
+          await saveOptIn(userId);
         });
     }
     addAllowedUser(userId);
@@ -78,7 +86,7 @@ export async function acceptOptIn(event: ActionEvent): Promise<void> {
     logger.warn('[onboarding] failed to opt in', { error, userId });
     await notify({
       messageId: event.messageId,
-      text: `I couldn't add you to <#${env.OPT_IN_CHANNEL}>. Join it yourself to finish opting in.`,
+      text: `I couldn't save that. Join <#${env.OPT_IN_CHANNEL}> to finish opting in.`,
       thread,
       user,
     });
