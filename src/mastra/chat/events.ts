@@ -1,4 +1,5 @@
 import { registerAppHome } from './app-home';
+import { slack } from './client';
 import { onAgentSessionStopped } from './commands/stop';
 import {
   feedbackIds,
@@ -14,6 +15,12 @@ export function registerEvents(): void {
   const bot = chat();
 
   bot.onAgentSessionStopped(onAgentSessionStopped);
+  bot.onMemberJoinedChannel(async ({ channelId, userId }) => {
+    if (userId === slack.botUserId) {
+      await slack.policy.refresh(channelId);
+    }
+  });
+  slack.policy.start();
 
   registerAppHome();
   registerModeration();

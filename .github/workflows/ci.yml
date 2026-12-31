@@ -36,6 +36,17 @@ jobs:
       - name: Run lint
         run: bun run check
 
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7
+      - name: Setup
+        uses: ./.github/actions/setup
+      - name: Run tests
+        run: bun run test
+
   spelling:
     name: Spelling
     runs-on: ubuntu-latest

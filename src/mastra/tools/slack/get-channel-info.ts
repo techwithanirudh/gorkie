@@ -1,15 +1,17 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
+import { agentRestrictions, channelTextSchema } from '../../types';
 import { input, output } from '../../types/tools/index';
 import { assertReadableChannel, channelLabel } from './utils';
 
 export const getChannelInfoTool = createTool({
   id: 'get_channel_info',
   description:
-    'Inspect one Slack channel by id. Returns its name, member count, DM status, and visibility. Defaults to the current channel. The current conversation is always readable; other channels must be public. This does not read messages or discover channels by name.',
+    'Inspect one Slack channel by id. Returns its name, topic, description, member count, DM status, visibility, and the rules its topic or description sets for AI agents. Defaults to the current channel. The current conversation is always readable; other channels must be public. This does not read messages or discover channels by name.',
   inputSchema: input({
     channelId: z
       .string()
@@ -24,6 +26,9 @@ export const getChannelInfoTool = createTool({
     isDM: z.boolean(),
     memberCount: z.number().optional(),
     visibility: z.string().optional(),
+    topic: z.string().optional(),
+    channelDescription: z.string().optional(),
+    agentRules: z.array(z.enum(agentRestrictions)),
   }),
   transform: {
     display: {
@@ -47,12 +52,17 @@ export const getChannelInfoTool = createTool({
       channelId: chId,
       currentThreadId: ctx.threadId,
     });
+    const { purpose, topic } = channelTextSchema.parse(info.metadata);
+    const { restrictions } = await slack.policy.rules(chId);
     return {
       channelId: info.id,
       name: info.name,
       isDM: info.isDM ?? false,
       memberCount: info.memberCount,
       visibility: info.channelVisibility,
+      topic,
+      channelDescription: purpose,
+      agentRules: [...restrictions],
     };
   },
 });

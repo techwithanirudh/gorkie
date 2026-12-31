@@ -1,5 +1,7 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
+import { AgentRuleError, mayFollowThreads } from '../../chat/agent-rules';
+import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { setThreadState } from '../../chat/state';
 import { channelContext } from '../../lib/context';
@@ -20,6 +22,18 @@ export const joinThreadTool = createTool({
     const { threadId } = channelContext(context.requestContext);
     if (!threadId) {
       throw new Error('No current thread.');
+    }
+    const rules = await slack.policy.rules(
+      slack.decodeThreadId(threadId).channel
+    );
+    if (!mayFollowThreads(rules)) {
+      throw new AgentRuleError({
+        action: 'follow this thread. People can still mention me each time',
+        restriction: rules.restrictions.has('no-agent-thread-subscriptions')
+          ? 'no-agent-thread-subscriptions'
+          : 'no-agent-reads',
+        rules,
+      });
     }
     const thread = chat().thread(threadId);
     await thread.subscribe();

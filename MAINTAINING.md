@@ -42,6 +42,7 @@ one with the real answer.
 bun run typecheck
 bun run check              # Biome/ultracite
 bun run check:spelling
+bun run test               # unit tests; scripts/test-env.ts answers every Slack call
 bun run check-deps         # patch markers and upstream strings gorkie depends on
 bun run smoke              # typecheck, Biome, check-deps, drizzle check, build
 bun scripts/smoke.ts --no-build --api --url=http://localhost:4111   # also probe a running server
@@ -71,9 +72,12 @@ The path of one message:
 
 1. **Socket Mode event.** `chat/client.ts` builds `SlackAgentAdapter`
    (`chat/adapter.ts`), a subclass of the Chat SDK `SlackAdapter`.
-   `handleMessageEvent` drops a message before Chat SDK sees it when it starts
-   with `<>` anywhere, or is a side comment (`##`, `--` or an em dash first)
-   outside a DM, unless it mentions the bot.
+   `handleMessageEvent` drops a message before Chat SDK sees it when its raw
+   text starts with `##`, `;;` or `aside ##`, in a DM or with a mention too.
+   Unless it mentions the bot, it also drops one that starts with `<>`, and,
+   outside a DM, a side comment (`--` or an em dash first) or a user group ping.
+   Then the channel's agent rules apply (see [Agent rules](#agent-rules)): it
+   waits for them only for a mention or a thread reply.
    `chat/socket.ts` bounds reconnecting: 10 s for each request for a socket
    address, at most 10 s between tries, 15 s for the handshake (`config.ts`
    `slackSocket`). `[slack] socket reconnected` logs how long it was offline.
@@ -973,9 +977,10 @@ update the manifest in the same commit.
 | `slash_commands[0].should_escape: true` | `chat/moderation/commands.ts` parses `<@U...\|name>`. With it off, `/gorkie ban @someone` answers with the usage line |
 | `features.agent_view`, with `agentView: true` in `chat/client.ts` | Slack's stop button (`chat/commands/stop.ts` `onAgentSessionStopped`), agent-session status, `app_home_opened` for both tabs |
 | `chat:write.customize` | `chat/send.ts` `postAsPerson` (name and avatar) |
-| `channels:join` | `chat/send.ts`, the Slack read tools |
+| `channels:join` | `chat/channel-policy.ts` `join`, for `chat/send.ts` and the Slack read tools |
+| `channels:manage`, `groups:write` | `chat/channel-policy.ts` `leave`, for public and private channels |
 | `channels:write.invites` | `chat/onboarding.ts` invite to the opt-in channel, unless `OPT_IN_INVITER_TOKEN` sends it. There is no `groups:write.invites`, so the invite fails for a private channel |
-| `member_joined_channel` event | `lib/allowed-users.ts`. There is no leave event, which is why the allowlist is rebuilt every 10 minutes |
+| `member_joined_channel` event | `chat/events.ts` (gorkie added to a channel) and `lib/allowed-users.ts`. There is no leave event, which is why the allowlist is rebuilt every 10 minutes |
 | `agent_session_stopped`, `app_context_changed`, `app_home_opened`, `app_mention`, `message.*` | Chat SDK handlers |
 | `slash_commands[0].usage_hint` and `description` | A hand copy of `chat/commands/index.ts` and `chat/moderation/commands.ts` |
 | User scope `search:read.public` only | `tools/slack/search-slack.ts` refuses a broader token |
@@ -1213,13 +1218,41 @@ read tool against it:
 - Search results are re-checked per channel with the bot token.
   `tools/slack/search-slack.ts` holds a hand copy of the visibility rule.
 
-Every new read tool must call `assertReadableChannel` or `readableSlackFile`.
+- A tool that returns messages also has to respect the channel's agent rules,
+  so it calls `assertReadableMessages` instead, and filters to mentions when
+  that answers `'mentions'`. Channel names, topics and descriptions stay
+  readable under every tag.
+
+Every new read tool must call `assertReadableMessages`, `readableSlackFile`, or
+`assertReadableChannel` if it returns no message content.
 
 A read that returns less than everything says so in its result, because the
 model otherwise reports it as complete: `note` in `read_conversation_history`
 (messages on the page, threads with unread replies, whether older pages exist),
 `list_threads` and `summarize_thread`. Slack's channel history holds only
 top-level messages, so replies always need a read of their own thread.
+
+### Agent rules
+
+People limit AI agents with tags in a channel's topic or description (RFC 2i):
+`!--no-agents-as-members--!`, `!--no-agent-reads--!`,
+`!--no-agent-thread-subscriptions--!`, and `!--no-agents--!` for all three.
+`chat/agent-rules.ts` parses them and decides what each rules out.
+`chat/channel-policy.ts` (`slack.policy`) keeps each channel's rules current:
+
+- A sweep at start and every 10 minutes lists every joined channel with its
+  topic and description. A topic or description change, and gorkie being added
+  somewhere, rereads that channel at once.
+- A read that began before a change never overwrites it. A failed read keeps
+  the last known rules. A channel never read is unknown, which counts as every
+  restriction except having to leave.
+- Join only through `slack.policy.join`. It rereads the channel first, because
+  Slack sends no events for a channel gorkie is not in.
+- `!--no-agents-as-members--!` makes it leave. Without the `channels:manage` and
+  `groups:write` scopes Slack refuses, `[agent-rules] could not leave, staying
+  silent there` is logged, and only `!stop` still works in that channel.
+
+`!rfc` shows a channel's tags, the rules in force and what was ignored.
 
 ### Write policy
 
@@ -1529,7 +1562,9 @@ says what to look for.
 - [ ] Follow-up in a followed thread without a mention: the bot answers when addressed and stays quiet on chatter between people (`[chat] relevance check`).
 - [ ] A second person mentions the bot during a turn: they get a private note, and their own answer after the first one. The first person's own follow-up still steers their turn.
 - [ ] Two research subagents launched at once: one answer when both are done.
-- [ ] A message starting with `##` is ignored.
+- [ ] A message starting with `##`, `;;` or `aside ##` is ignored, with a mention and in a DM too.
+- [ ] With `!--no-agent-reads--! !--no-agent-thread-subscriptions--!` in a channel's topic, `!rfc` lists both, a mention gets an answer that knows only messages mentioning the bot, and a follow-up without a mention gets none.
+- [ ] Adding `!--no-agents-as-members--!` to a channel's description makes the bot leave (`[agent-rules] left a channel that keeps agents out`), and asking it from elsewhere to read that channel gets a refusal naming the tag.
 - [ ] `!stop` during a long tool call: `_stopped the current turn..._`, plan closes, status clears, no "stopped before I finished" notice.
 - [ ] Slack's own stop button on a running turn: plan closes, the run stops.
 - [ ] An approval card: the requester's click works; a second person's click is refused with `Only <@...> can answer this approval.`

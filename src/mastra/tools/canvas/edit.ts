@@ -29,7 +29,7 @@ export const editCanvasTool = createTool({
   },
   execute: async ({ canvasId, changes }, context) => {
     await readableSlackFile({
-      currentThreadId: channelContext(context.requestContext).threadId,
+      ctx: channelContext(context.requestContext),
       fileId: canvasId,
     });
     // Slack takes one change per call, so a failure part way says how many

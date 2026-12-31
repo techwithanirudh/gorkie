@@ -1,5 +1,7 @@
 import type { Message, Thread } from 'chat';
 import { parseMarkdown, stringifyMarkdown } from 'chat';
+import { invokedReadScope } from './agent-rules';
+import { slack } from './client';
 import {
   isComment,
   newerMessage,
@@ -32,6 +34,10 @@ export async function withHistory({
     inFlightMessages.get(thread.id) ?? '0',
     (await threadState(thread))?.lastSeenMessage
   );
+  const mentionsOnly =
+    invokedReadScope(
+      await slack.policy.rules(slack.decodeThreadId(thread.id).channel)
+    ) === 'mentions';
   const waiting = waitingIds(thread.id);
   const lines: string[] = [];
   let scanned = 0;
@@ -50,7 +56,11 @@ export async function withHistory({
       break;
     }
     scanned++;
-    if (inBatch.has(previous.id) || previous.author.isMe) {
+    if (
+      inBatch.has(previous.id) ||
+      previous.author.isMe ||
+      (mentionsOnly && !previous.isMention)
+    ) {
       continue;
     }
     if (isComment(previous)) {

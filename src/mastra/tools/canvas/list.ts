@@ -5,7 +5,7 @@ import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
-import { assertReadableChannel, fileAccess } from '../slack/utils';
+import { assertReadableMessages, fileAccess } from '../slack/utils';
 
 const canvasFile = z
   .looseObject({
@@ -73,16 +73,13 @@ export const listCanvasesTool = createTool({
     },
   },
   execute: async ({ query, scope, channelId, limit, page }, context) => {
-    const id =
-      scope === 'workspace'
-        ? undefined
-        : (channelId ?? channelContext(context.requestContext).channelId);
+    const ctx = channelContext(context.requestContext);
+    const id = scope === 'workspace' ? undefined : (channelId ?? ctx.channelId);
     if (scope === 'channel' && !id) {
       throw new Error('No channel to list canvases from.');
     }
-    const currentThreadId = channelContext(context.requestContext).threadId;
     if (id) {
-      await assertReadableChannel({ channelId: id, currentThreadId });
+      await assertReadableMessages({ channelId: id, ctx });
     }
 
     spendSlackCall(context.requestContext);
@@ -101,7 +98,7 @@ export const listCanvasesTool = createTool({
     // The channel filter already limits channel scope to a readable channel.
     const access = id
       ? matches.map(() => 'readable')
-      : await fileAccess({ currentThreadId, files: matches });
+      : await fileAccess({ ctx, files: matches });
     const canvases = matches
       .filter((_, index) => access[index] === 'readable')
       .map((file) => canvasFile.parse(file));

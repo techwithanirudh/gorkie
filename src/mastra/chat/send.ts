@@ -4,6 +4,7 @@ import { send as config } from '../config';
 import { logger } from '../lib/logger';
 import { slackError } from '../lib/slack-error';
 import { membersPageSchema } from '../types';
+import { AgentRuleError } from './agent-rules';
 import { slack } from './client';
 import { chat } from './instance';
 import { moderationIds } from './moderation/cards';
@@ -57,6 +58,7 @@ export async function assertCanSendTo({
   currentChannelId?: string;
   requesterId: string;
 }): Promise<void> {
+  const readAt = performance.now();
   const info = await slack.webClient.conversations
     .info({ channel })
     .catch((error: unknown) => {
@@ -76,6 +78,23 @@ export async function assertCanSendTo({
       return;
     }
     throw new Error('To message someone directly, use their user id.');
+  }
+  const rules = await slack.policy.learn({
+    channelId: channel,
+    details: {
+      description: details?.purpose?.value,
+      isDM: false,
+      isMember: details?.is_member,
+      topic: details?.topic?.value,
+    },
+    readAt,
+  });
+  if (rules.restrictions.has('no-agents-as-members')) {
+    throw new AgentRuleError({
+      action: 'post there',
+      restriction: 'no-agents-as-members',
+      rules,
+    });
   }
   if (details?.is_private) {
     if (!details.is_member) {
@@ -187,11 +206,14 @@ export async function deliver({
       if (slackError(error) !== 'not_in_channel') {
         throw error;
       }
-      await slack.webClient.conversations.join({ channel });
+      await slack.policy.join(channel);
       return post();
     })
     .catch((error: unknown) => {
       logger.warn('[send] delivery failed', { error, channel });
+      if (error instanceof AgentRuleError) {
+        throw error;
+      }
       throw slackError(error)
         ? sendRefusalError(error)
         : new Error(

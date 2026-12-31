@@ -8,6 +8,7 @@ import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
 import { memoryThread } from '../lib/memory';
+import { mayFollowThreads } from './agent-rules';
 import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
@@ -205,6 +206,9 @@ async function rootMentionsBot({
   thread: Thread;
 }): Promise<boolean> {
   const { channel, threadTs } = slack.decodeThreadId(thread.id);
+  if (!mayFollowThreads(await slack.policy.rules(channel))) {
+    return false;
+  }
   const replies = await slack.webClient.conversations
     .replies({ channel, ts: threadTs, limit: 1 })
     .catch((error: unknown) => {
@@ -392,8 +396,11 @@ export async function onMention(
   }
   await admitTurn({
     afterAdmit: async () => {
-      const { threadTs } = slack.decodeThreadId(message.threadId);
-      if ([...skipped, message].some(({ id }) => id === threadTs)) {
+      const { channel, threadTs } = slack.decodeThreadId(message.threadId);
+      if (
+        [...skipped, message].some(({ id }) => id === threadTs) &&
+        mayFollowThreads(await slack.policy.rules(channel))
+      ) {
         await setThreadState({
           thread,
           patch: { respondOnThreadMessages: true },
@@ -425,12 +432,17 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
-  // Without the saved state there may be a choice this would overwrite.
-  const isFollowingThread =
-    state?.respondOnThreadMessages ??
-    (await rootMentionsBot({ remember: state !== null, thread }));
+  // A mention is answered either way, and in a channel that limits reading the
+  // thread root may not be read to find out.
   const mentioned = [...skipped, message].some(({ isMention }) => isMention);
-  if (!(isFollowingThread || mentioned)) {
+  // Without the saved state there may be a choice this would overwrite.
+  if (
+    !(
+      mentioned ||
+      (state?.respondOnThreadMessages ??
+        (await rootMentionsBot({ remember: state !== null, thread })))
+    )
+  ) {
     return;
   }
   await admitTurn({

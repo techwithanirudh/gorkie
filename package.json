@@ -22,6 +22,7 @@
     "prepare": "lefthook install",
     "smoke": "bun scripts/smoke.ts",
     "start": "mastra start",
+    "test": "bun test src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

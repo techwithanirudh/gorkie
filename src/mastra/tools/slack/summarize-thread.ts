@@ -2,12 +2,13 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { summarizer } from '../../agents/summarizer';
 import { slack } from '../../chat/client';
+import { isIgnored } from '../../chat/message';
 import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import {
-  assertReadableChannel,
+  assertReadableMessages,
   channelLabel,
   joinChannel,
   slackDate,
@@ -56,16 +57,25 @@ export const summarizeThreadTool = createTool({
     const target = slackThreadId({ threadId: suppliedThreadId });
 
     const channelId = slack.channelIdFromThreadId(target);
-    await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
+    const scope = await assertReadableMessages({
+      channelId,
+      ctx,
+      threadId: target,
+    });
     await joinChannel(channelId);
 
     spendSlackCall(context.requestContext);
-    const { messages, nextCursor } = await slack.fetchMessages(target, {
-      limit: threadReads.maxMessages,
-      direction: 'backward',
-    });
+    const { messages: fetched, nextCursor } = await slack.fetchMessages(
+      target,
+      { limit: threadReads.maxMessages, direction: 'backward' }
+    );
+    const messages = fetched.filter(
+      (message) =>
+        message.author.isMe ||
+        !(isIgnored(message) || (scope === 'mentions' && !message.isMention))
+    );
     if (messages.length === 0) {
-      throw new Error('No messages found in the thread.');
+      throw new Error('No messages I can read were found in the thread.');
     }
 
     const lines = messages.map((message, index) => {

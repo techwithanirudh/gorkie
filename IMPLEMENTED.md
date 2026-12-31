@@ -7,6 +7,24 @@ value here, not the fact that something got done.
 
 Newest first. The bracketed label is the `TODO.md` section the item came from.
 
+## 2026-12-31
+
+- [x] [Product] **Follow RFC 2i, agent rule tags in a channel's topic and description.** People can now keep gorkie out of a channel, or limit it there, without asking anyone: `!--no-agents-as-members--!`, `!--no-agent-reads--!`, `!--no-agent-thread-subscriptions--!` and `!--no-agents--!`, visible or in Unicode tag characters.
+
+  Where it lives: `chat/agent-rules.ts` parses and decides, `chat/channel-policy.ts` keeps rules current and is the only place that joins or leaves, `chat/adapter.ts` `handleMessageEvent` gates messages, and `assertReadableMessages` in `tools/slack/utils.ts` gates every tool that returns messages or files. `!rfc` reports what was found.
+
+  Why the gate is in the adapter and not in the handlers: Mastra passes the earlier messages of a batch to the model itself, so a message a handler skipped would still have reached it with the next mention.
+
+  Why rules carry the time they were read: a lookup can finish after a topic change that happened while it was running. A cache that only deletes the entry on a change would then store the old rules again.
+
+  Unknown is not absent. A channel whose topic cannot be read is never joined or read, and gets an answer only to a direct mention.
+
+  Two older rules became stricter with it. A message that opens with `##` is now ignored even when it mentions gorkie and in DMs, where a pasted heading used to be answered. A user group ping without a mention no longer starts a turn in a followed thread.
+
+  Not true, as it turned out: that a bot can read a public channel without joining. Slack allows that only for user tokens, so a channel that rules out members cannot be read either.
+
+  First tests in the repo: `bun run test`. `scripts/test-env.ts` replaces the environment and answers every Slack call, so a test cannot reach Slack.
+
 ## 2026-12-25
 
 Entries closed in the 2026-12-25 triage. Each keeps its original text and ends

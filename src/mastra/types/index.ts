@@ -1,3 +1,4 @@
+export * from './agent-rules';
 export * from './app-home';
 export * from './approval';
 export * from './channel';

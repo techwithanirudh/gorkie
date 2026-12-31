@@ -3,13 +3,15 @@ import type { Message } from 'chat';
 import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
+import { AgentRuleError, invokedReadScope } from '../../chat/agent-rules';
 import { slack } from '../../chat/client';
 import { chat } from '../../chat/instance';
 import { activity as activityConfig } from '../../config';
+import { searchAllowed } from '../../lib/context';
 import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { logger } from '../../lib/logger';
 import { slackError } from '../../lib/slack-error';
-import type { ChannelContext } from '../../types';
+import { type ChannelContext, channelTextSchema } from '../../types';
 import type { Target } from '../../types/target';
 
 const notReadable =
@@ -23,7 +25,14 @@ export async function assertReadableChannel({
   currentThreadId?: string;
 }) {
   const id = chatChannelId(channelId);
+  const readAt = performance.now();
   const metadata = await chat().channel(id).fetchMetadata();
+  const { purpose, topic } = channelTextSchema.parse(metadata.metadata);
+  await slack.policy.learn({
+    channelId: id,
+    details: { description: purpose, isDM: metadata.isDM ?? false, topic },
+    readAt,
+  });
   if (currentThreadId && id === chatChannelId(currentThreadId)) {
     return metadata;
   }
@@ -33,6 +42,33 @@ export async function assertReadableChannel({
   }
 
   throw new Error(notReadable);
+}
+
+// Which messages this turn may read there. A tag that keeps agents from reading
+// a channel leaves only the thread a person called gorkie into, and with thread
+// following ruled out too, only the messages that mention it.
+export async function assertReadableMessages({
+  channelId,
+  ctx,
+  threadId,
+}: {
+  channelId: string;
+  ctx: ChannelContext;
+  threadId?: string;
+}): Promise<'all' | 'mentions'> {
+  await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
+  const rules = await slack.policy.rules(channelId);
+  if (!rules.restrictions.has('no-agent-reads')) {
+    return 'all';
+  }
+  if (threadId && threadId === ctx.threadId && searchAllowed(ctx)) {
+    return invokedReadScope(rules) === 'mentions' ? 'mentions' : 'all';
+  }
+  throw new AgentRuleError({
+    action: 'read its messages or files',
+    restriction: 'no-agent-reads',
+    rules,
+  });
 }
 
 // A file shared only in a DM is listed under `ims`.
@@ -56,23 +92,57 @@ export const canvasThreads = new LRUCache<string, string>({
 // Every thread shares one Slack client, and a rate limit pauses all of it.
 const lookups = pLimit(4);
 
+type SlackFile = Parameters<typeof fileChannels>[0] &
+  Pick<
+    NonNullable<Awaited<ReturnType<typeof slack.webClient.files.info>>['file']>,
+    'id' | 'shares'
+  >;
+
+async function sharedInInvocation({
+  ctx,
+  file,
+}: {
+  ctx: ChannelContext;
+  file: SlackFile;
+}): Promise<boolean> {
+  if (!(ctx.threadId && searchAllowed(ctx))) {
+    return false;
+  }
+  const { channel, threadTs } = slack.decodeThreadId(ctx.threadId);
+  const scope = invokedReadScope(await slack.policy.rules(channel));
+  const shares = [
+    ...(file.shares?.public?.[channel] ?? []),
+    ...(file.shares?.private?.[channel] ?? []),
+  ];
+  return shares.some(({ thread_ts, ts }) =>
+    scope === 'mentions'
+      ? ts === (ctx.messageId ?? ctx.waitedMessageId)
+      : (thread_ts ?? ts) === threadTs
+  );
+}
+
 // One answer per file, in order. Each channel is looked up once, however many
 // of the files are shared in it.
 export async function fileAccess({
-  currentThreadId,
+  ctx,
   files,
 }: {
-  currentThreadId?: string;
-  files: (Parameters<typeof fileChannels>[0] & { id?: string })[];
-}): Promise<('readable' | 'private' | 'unshared' | 'unchecked')[]> {
+  ctx: ChannelContext;
+  files: SlackFile[];
+}): Promise<
+  ('readable' | 'private' | 'restricted' | 'unshared' | 'unchecked')[]
+> {
   const channels = new Map(
     await Promise.all(
       [...new Set(files.flatMap(fileChannels))].map((channelId) =>
         lookups(async () => {
           try {
-            await assertReadableChannel({ channelId, currentThreadId });
+            await assertReadableMessages({ channelId, ctx });
             return [channelId, 'readable'] as const;
           } catch (error) {
+            if (error instanceof AgentRuleError) {
+              return [channelId, 'restricted'] as const;
+            }
             if (
               (error instanceof Error && error.message === notReadable) ||
               slackError(error) === 'channel_not_found'
@@ -92,32 +162,41 @@ export async function fileAccess({
       )
     )
   );
-  return files.map((file) => {
-    const shared = fileChannels(file).map((id) => channels.get(id));
-    if (shared.length === 0) {
-      return file.id &&
-        currentThreadId &&
-        canvasThreads.get(file.id) === currentThreadId
-        ? 'readable'
-        : 'unshared';
-    }
-    if (shared.includes('readable')) {
-      return 'readable';
-    }
-    return shared.includes('unchecked') ? 'unchecked' : 'private';
-  });
+  return await Promise.all(
+    files.map(async (file) => {
+      const shared = fileChannels(file).map((id) => channels.get(id));
+      if (shared.length === 0) {
+        return file.id &&
+          ctx.threadId &&
+          canvasThreads.get(file.id) === ctx.threadId
+          ? 'readable'
+          : 'unshared';
+      }
+      if (
+        shared.includes('readable') ||
+        (shared.includes('restricted') &&
+          (await sharedInInvocation({ ctx, file })))
+      ) {
+        return 'readable';
+      }
+      if (shared.includes('unchecked')) {
+        return 'unchecked';
+      }
+      return shared.includes('restricted') ? 'restricted' : 'private';
+    })
+  );
 }
 
 export async function readableSlackFile({
-  currentThreadId,
+  ctx,
   fileId,
 }: {
-  currentThreadId?: string;
+  ctx: ChannelContext;
   fileId: string;
 }) {
   const { file } = await slack.webClient.files.info({ file: fileId });
   const [access] = file
-    ? await fileAccess({ currentThreadId, files: [{ ...file, id: fileId }] })
+    ? await fileAccess({ ctx, files: [{ ...file, id: fileId }] })
     : [];
   if (file && access === 'readable') {
     return file;
@@ -125,6 +204,11 @@ export async function readableSlackFile({
   if (access === 'unchecked') {
     throw new Error(
       'Could not check whether this Slack resource is readable, so it was not opened. This says nothing about whether it is private. Retry before concluding anything.'
+    );
+  }
+  if (access === 'restricted') {
+    throw new Error(
+      "That file is in a channel whose topic or description keeps AI agents from reading it, so I can't open it. Say so plainly and do not look for a way around it."
     );
   }
   if (access === 'private') {
@@ -205,21 +289,13 @@ export function assertCanPostTo({
   }
 }
 
-// Expires because nothing tells gorkie when it is removed from a channel.
-const joinedChannels = new LRUCache<string, true>({
-  max: 1000,
-  ttl: 10 * 60_000,
-});
-
 export async function joinChannel(channelId: string): Promise<void> {
-  const id = rawId(channelId);
-  if (joinedChannels.has(id)) {
-    return;
-  }
   try {
-    await slack.webClient.conversations.join({ channel: id });
-    joinedChannels.set(id, true);
+    await slack.policy.join(channelId);
   } catch (error) {
+    if (error instanceof AgentRuleError) {
+      throw error;
+    }
     // A failure may be transient, so it is not cached and a later call retries.
     logger.debug('[slack] could not join the channel', { channelId, error });
   }

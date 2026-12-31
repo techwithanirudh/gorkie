@@ -34,7 +34,7 @@ export const lookupCanvasSectionsTool = createTool({
     spendSlackCall(context.requestContext);
 
     await readableSlackFile({
-      currentThreadId: channelContext(context.requestContext).threadId,
+      ctx: channelContext(context.requestContext),
       fileId: canvasId,
     });
 

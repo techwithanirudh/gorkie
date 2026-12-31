@@ -5,6 +5,8 @@ import { LRUCache } from 'lru-cache';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { env } from '@/env';
+import { slack } from '../../chat/client';
+import { isIgnoredText } from '../../chat/message';
 import { slackSearch } from '../../config';
 import { channelContext, searchAllowed } from '../../lib/context';
 import { chatChannelId, rawId } from '../../lib/ids';
@@ -235,10 +237,10 @@ async function readableResults({
     }
   }
 
-  const readableChannelId = async (channelId: string) => {
-    if (threadId && channelId === chatChannelId(threadId)) {
-      return channelId;
-    }
+  const checkChannel = async (
+    channelId: string
+  ): Promise<{ channelId: string; messages: boolean } | undefined> => {
+    const readAt = performance.now();
     try {
       const info = () =>
         searchClient.conversations.info({
@@ -261,7 +263,20 @@ async function readableResults({
         channel?.is_mpim ||
         channel?.is_private
       );
-      return shared && rawId(channelId).startsWith('C') ? channelId : undefined;
+      const isCurrent = threadId && channelId === chatChannelId(threadId);
+      if (!(isCurrent || (shared && rawId(channelId).startsWith('C')))) {
+        return;
+      }
+      const { restrictions } = await slack.policy.learn({
+        channelId,
+        details: {
+          description: channel?.purpose?.value,
+          isDM: Boolean(channel?.is_im || channel?.is_mpim),
+          topic: channel?.topic?.value,
+        },
+        readAt,
+      });
+      return { channelId, messages: !restrictions.has('no-agent-reads') };
     } catch (error) {
       if (slackError(error) === 'channel_not_found') {
         return;
@@ -279,24 +294,31 @@ async function readableResults({
   // Unbounded parallel conversations.info calls trip Slack rate limits. Not
   // cached: a stale "workspace" entry would leak a channel that went private.
   const limit = pLimit(4);
-  const resolved = await Promise.all(
-    [...channelIds].map((channelId) =>
-      limit(() => readableChannelId(channelId))
-    )
+  const checked = await Promise.all(
+    [...channelIds].map((channelId) => limit(() => checkChannel(channelId)))
   );
+  const visible = checked.filter((channel) => channel !== undefined);
+  const listed = new Set(visible.map(({ channelId }) => channelId));
   const readable = new Set(
-    resolved.filter((channelId) => channelId !== undefined)
+    visible.flatMap(({ channelId, messages }) => (messages ? [channelId] : []))
   );
 
   return {
     messages: messages.flatMap((message) => {
       const { channelId } = message;
-      if (!(channelId && readable.has(channelId))) {
+      if (
+        !(channelId && readable.has(channelId)) ||
+        isIgnoredText(message.text)
+      ) {
         return [];
       }
       const contextText = (items: typeof message.before) =>
         items
-          .filter((item) => readable.has(item.channelId ?? channelId))
+          .filter(
+            (item) =>
+              readable.has(item.channelId ?? channelId) &&
+              !isIgnoredText(item.text)
+          )
           .map((item) => item.text.slice(0, 400));
       return [
         {
@@ -307,7 +329,7 @@ async function readableResults({
       ];
     }),
     channels: channels.filter(
-      (channel) => channel.channelId && readable.has(channel.channelId)
+      (channel) => channel.channelId && listed.has(channel.channelId)
     ),
     nextCursor: response.response_metadata?.next_cursor,
   };

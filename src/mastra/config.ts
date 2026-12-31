@@ -96,6 +96,15 @@ export const slackSearch = {
   waitGrantMs: 24 * 60 * 60 * 1000,
 };
 
+// The tags in a channel's topic and description that tell AI agents what they may
+// do there. A sweep rereads every joined channel well before an entry expires.
+export const agentRules = {
+  joinedMs: 10 * 60_000,
+  maxAgeMs: 30 * 60_000,
+  maxChannels: 10_000,
+  sweepMs: 10 * 60_000,
+};
+
 // Reconnecting to Slack after the network drops.
 export const slackSocket = {
   requestTimeoutMs: 10_000,

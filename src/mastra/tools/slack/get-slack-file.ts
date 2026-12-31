@@ -59,7 +59,7 @@ export const getSlackFileTool = createTool({
     spendSlackCall(context.requestContext);
 
     const fileInfo = await readableSlackFile({
-      currentThreadId: channelContext(context.requestContext).threadId,
+      ctx: channelContext(context.requestContext),
       fileId,
     });
     const url = fileInfo.url_private_download ?? fileInfo.url_private;

@@ -20,8 +20,8 @@
     "slash_commands": [
       {
         "command": "/gorkie",
-        "description": "gorkie commands: help, limits, connections, ban, unban, bans",
-        "usage_hint": "help | limits | connections | ban @user [90m|12h|7d|2w|perm] [reason] | unban @user | bans",
+        "description": "gorkie commands: help, limits, connections, rfc, ban, unban, bans",
+        "usage_hint": "help | limits | connections | rfc | ban @user [90m|12h|7d|2w|perm] [reason] | unban @user | bans",
         "should_escape": true
       }
     ]
@@ -36,6 +36,7 @@
         "canvases:write",
         "channels:history",
         "channels:join",
+        "channels:manage",
         "channels:read",
         "channels:write.invites",
         "chat:write",
@@ -46,6 +47,7 @@
         "files:write",
         "groups:history",
         "groups:read",
+        "groups:write",
         "im:history",
         "im:read",
         "im:write",

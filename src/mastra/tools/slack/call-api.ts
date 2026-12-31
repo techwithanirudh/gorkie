@@ -8,7 +8,7 @@ import { redactSecrets } from '../../lib/redact';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { workDescriptionSchema } from '../../types/progress';
 import { requireSandbox, sandboxPath } from '../../workspace';
-import { assertReadableChannel } from './utils';
+import { assertReadableChannel, assertReadableMessages } from './utils';
 
 const slackId = z
   .string()
@@ -21,7 +21,11 @@ const slackTs = z
 
 const methods = new Map<
   string,
-  { params: z.ZodType<Record<string, unknown>>; channelParam?: string }
+  {
+    params: z.ZodType<Record<string, unknown>>;
+    channelParam?: string;
+    returnsMessages?: true;
+  }
 >([
   [
     'reactions.get',
@@ -32,11 +36,16 @@ const methods = new Map<
         full: z.boolean().optional(),
       }),
       channelParam: 'channel',
+      returnsMessages: true,
     },
   ],
   [
     'pins.list',
-    { params: z.strictObject({ channel: slackId }), channelParam: 'channel' },
+    {
+      params: z.strictObject({ channel: slackId }),
+      channelParam: 'channel',
+      returnsMessages: true,
+    },
   ],
   [
     'bookmarks.list',
@@ -125,10 +134,13 @@ A response too large to return whole is written in full to a file in the thread 
     const args = parsed.data;
     const channel = allowed.channelParam && args[allowed.channelParam];
     if (typeof channel === 'string') {
-      await assertReadableChannel({
-        channelId: channel,
-        currentThreadId: channelContext(context.requestContext).threadId,
-      });
+      const ctx = channelContext(context.requestContext);
+      await (allowed.returnsMessages
+        ? assertReadableMessages({ channelId: channel, ctx })
+        : assertReadableChannel({
+            channelId: channel,
+            currentThreadId: ctx.threadId,
+          }));
     }
     spendSlackCall(context.requestContext);
 

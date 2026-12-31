@@ -1,4 +1,6 @@
 import type { RequestContext } from '@mastra/core/request-context';
+import { mayFollowThreads } from '../chat/agent-rules';
+import { slack } from '../chat/client';
 import { channelContext } from '../lib/context';
 
 export function contextPrompt(requestContext: RequestContext): string {
@@ -19,6 +21,19 @@ export function contextPrompt(requestContext: RequestContext): string {
   );
   if (ctx.channelId) {
     lines.push(`The current channel id is ${ctx.channelId}.`);
+    const rules = slack.policy.lastKnown(ctx.channelId);
+    if (rules.restrictions.has('no-agent-reads')) {
+      lines.push(
+        rules.status === 'known'
+          ? "This channel's topic or description tells AI agents not to read it. Beyond what is already in front of you, do not look for its messages or files, and never repeat them elsewhere."
+          : "This channel's topic and description could not be read, so whether AI agents may read it is unknown. Do not look for its messages or files."
+      );
+    }
+    if (!mayFollowThreads(rules)) {
+      lines.push(
+        "You cannot follow threads in this channel, so people have to mention you each time. If someone asks you to follow along, say the channel's topic or description blocks it."
+      );
+    }
   }
   if (ctx.threadId) {
     lines.push(`The current thread id is ${ctx.threadId}.`);

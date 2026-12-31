@@ -3,6 +3,7 @@ import { env } from '@/env';
 import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { rawId } from '../../lib/ids';
+import type { ChannelContext } from '../../types';
 import {
   assertSlackFileHost,
   fileChannels,
@@ -14,7 +15,7 @@ export function assertCanManageChannel({
   ctx,
 }: {
   channelId: string;
-  ctx: ReturnType<typeof channelContext>;
+  ctx: ChannelContext;
 }): void {
   if (!ctx.channelId) {
     throw new Error('No current Slack channel to compare against.');
@@ -51,12 +52,12 @@ export async function canvasWriteNeedsApproval({
 
 export async function readCanvasHtml({
   canvasId,
-  currentThreadId,
+  ctx,
 }: {
   canvasId: string;
-  currentThreadId?: string;
+  ctx: ChannelContext;
 }): Promise<{ html: string; title?: string }> {
-  const file = await readableSlackFile({ currentThreadId, fileId: canvasId });
+  const file = await readableSlackFile({ ctx, fileId: canvasId });
   const url = file.url_private_download ?? file.url_private;
   if (!url) {
     throw new Error(

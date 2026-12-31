@@ -467,6 +467,7 @@ Code review of the gorkie-1.1 changes (2026-11-20):
 - [ ] Add OAuth for MCP servers, and finish the GitHub OAuth flow. Blocked on the webhook item above rather than on each other: both need a public redirect URI, which is the shared prerequisite. Note MCP is access-token only today and that was a deliberate call, so this reverses it.
 - [ ] Try `connectGithubScopesForTools` from `@github-tools/sdk/connect` to derive the exact GitHub App permissions our 33 tools need, instead of hand-tuning the App config. It is a pure function over the SDK's internal tool catalog (`connect/scopes.ts:177-185`, no `@vercel/connect` import), but the `/connect` barrel also exports `resolveGithubConnector`, which does need `@vercel/connect`. That is an optional peer dep and is not installed, so test that the subpath resolves before relying on it.
 - [ ] Ask for permission before submitting user feedback.
+- [ ] **Agent rule tags, live check.** The tags are covered by tests against a fake Slack, not by a real workspace. Reinstall the app for `channels:manage` and `groups:write` (without them `conversations.leave` is refused and gorkie only goes silent), then run the three tag lines in the `MAINTAINING.md` Slack checklist.
 - [ ] Rotate the bot token.
 - [ ] Run an agent security scan against gorkie.
 - [ ] Add a model router.

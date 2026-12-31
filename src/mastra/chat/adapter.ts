@@ -13,8 +13,15 @@ import pLimit from 'p-limit';
 import pThrottle from 'p-throttle';
 import { z } from 'zod';
 import { activity } from '../config';
+import { logger } from '../lib/logger';
 import { activityPlanMarkerSchema } from '../types/progress';
-import { isCommentText } from './message';
+import { admitsMessage } from './agent-rules';
+import { ChannelPolicy } from './channel-policy';
+import {
+  isCommentText,
+  isIgnoredText,
+  withoutLeadingMentions,
+} from './message';
 import { watchSocket, withSocketTimeout } from './socket';
 
 // Every chat.update the bot makes (plan edits, card and fallback stream edits,
@@ -29,7 +36,16 @@ const mentionPattern = /<@([A-Z0-9_]+)(?:\|([^<>]+))?>/g;
 const tableSeparator =
   /^[ \t]*(?:\|[ \t]*)?:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+(?:\|[ \t]*)?$/m;
 
+const ruleChanges = new Set([
+  'channel_purpose',
+  'channel_topic',
+  'group_purpose',
+  'group_topic',
+]);
+
 export class SlackAgentAdapter extends SlackAdapter {
+  readonly policy = new ChannelPolicy(() => this.webClient);
+
   // The adapter keeps both members private and has no option for either.
   protected override startSocketMode(): ReturnType<
     SlackAdapter['startSocketMode']
@@ -51,7 +67,20 @@ export class SlackAgentAdapter extends SlackAdapter {
     ...args: Parameters<SlackAdapter['handleMessageEvent']>
   ): ReturnType<SlackAdapter['handleMessageEvent']> {
     const [event] = args;
+    const { channel } = event;
+    if (channel && event.subtype && ruleChanges.has(event.subtype)) {
+      this.policy.changed(channel).catch((error: unknown) => {
+        logger.warn('[agent-rules] could not apply a change', {
+          channelId: channel,
+          error,
+        });
+      });
+      return;
+    }
     const text = event.text ?? '';
+    if (isIgnoredText(text)) {
+      return;
+    }
     const mentionsBot = [...text.matchAll(mentionPattern)].some(
       ([, id]) => id === this.botUserId
     );
@@ -60,11 +89,36 @@ export class SlackAgentAdapter extends SlackAdapter {
     if (
       !mentionsBot &&
       (/^\s*(?:<>|&lt;&gt;)/.test(text) ||
-        (event.channel_type !== 'im' && isCommentText(text)))
+        (event.channel_type !== 'im' &&
+          (isCommentText(text) || text.includes('<!subteam^'))))
     ) {
       return;
     }
-    return super.handleMessageEvent(...args);
+    // Nothing follows a channel's top level, so only a mention or a reply can
+    // start a turn. Checking here keeps a barred message out of the batch that
+    // a later mention starts.
+    if (
+      !channel ||
+      event.channel_type === 'im' ||
+      !(mentionsBot || event.thread_ts) ||
+      // No tag overrides it, and it must not wait for a lookup.
+      /^!stop\b/i.test(withoutLeadingMentions(text).trim())
+    ) {
+      return super.handleMessageEvent(...args);
+    }
+    this.policy
+      .rules(channel)
+      .then((rules) => {
+        if (admitsMessage({ mentionsBot, rules })) {
+          super.handleMessageEvent(...args);
+        }
+      })
+      .catch((error: unknown) => {
+        logger.error('[chat] could not handle a message', {
+          channelId: channel,
+          error,
+        });
+      });
   }
 
   private readonly userLookups = new Map<

@@ -14,9 +14,19 @@ export function withoutLeadingMentions(text: string): string {
   return text.replace(/^\s*(?:<@[A-Z0-9][A-Z0-9._-]*(?:\|[^>]+)?>\s*)+/, '');
 }
 
+// Checked on the raw text, before mentions are stripped: a message that opens
+// this way is never for gorkie, even when it mentions it.
+export function isIgnoredText(text: string): boolean {
+  return /^\s*(?:##|;;|aside ##)/i.test(text);
+}
+
+export function isIgnored(message: Message): boolean {
+  return !message.author.isMe && isIgnoredText(rawText(message));
+}
+
 export function isCommentText(text: string): boolean {
   // Slack autocorrects `--` to an em dash as people type it.
-  return /^\s*(?:##|--|\u2014)/.test(withoutLeadingMentions(text));
+  return /^\s*(?:##|;;|aside ##|--|\u2014)/i.test(withoutLeadingMentions(text));
 }
 
 // gorkie's own answers can open with a heading or a dash.
