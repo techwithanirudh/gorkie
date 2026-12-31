@@ -8,7 +8,7 @@ import { deleteUnfinishedTurn, saveUnfinishedTurn } from '../db/queries/turns';
 import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
-import { memoryThread } from '../lib/memory';
+import { memoryThread, suspendedRun } from '../lib/memory';
 import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
@@ -275,12 +275,14 @@ async function heldForApproval({
     if (!activeRunId) {
       return false;
     }
-    const { runs } = await orchestrator.listSuspendedRuns({
+    const run = await suspendedRun({
+      agent: orchestrator,
+      runId: activeRunId,
       threadId: memory.id,
     });
-    const approval = runs
-      .find(({ runId }) => runId === activeRunId)
-      ?.toolCalls.find(({ requiresApproval }) => requiresApproval);
+    const approval = run?.toolCalls.find(
+      ({ requiresApproval }) => requiresApproval
+    );
     if (!approval) {
       return false;
     }
