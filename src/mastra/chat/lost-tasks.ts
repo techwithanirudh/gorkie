@@ -58,8 +58,9 @@ export async function tellLostTasks({
   );
 }
 
-async function tellCrashedTurns(): Promise<Set<string>> {
-  const turns = await takeUnfinishedTurns().catch((error: unknown) => {
+// Slack is connected by now, so a turn may already have started since.
+async function tellCrashedTurns(startedAt: Date): Promise<Set<string>> {
+  const turns = await takeUnfinishedTurns(startedAt).catch((error: unknown) => {
     logger.warn('[chat] could not look for unfinished turns', { error });
     return [];
   });
@@ -82,7 +83,7 @@ export async function tellCrashedWork({
   mastra: Mastra;
   startedAt: Date;
 }): Promise<void> {
-  const told = await tellCrashedTurns();
+  const told = await tellCrashedTurns(startedAt);
   const manager = mastra.backgroundTaskManager;
   try {
     const listed = await manager?.listTasks({

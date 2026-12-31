@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { db } from '../client';
 import { unfinishedTurns } from '../schema';
 
@@ -7,7 +7,11 @@ export async function saveUnfinishedTurn(turn: {
   threadId: string;
   userId: string;
 }): Promise<void> {
-  await db.insert(unfinishedTurns).values(turn).onConflictDoNothing();
+  // This process's clock, because takeUnfinishedTurns compares it with one.
+  await db
+    .insert(unfinishedTurns)
+    .values({ ...turn, startedAt: new Date() })
+    .onConflictDoNothing();
 }
 
 export async function deleteUnfinishedTurn({
@@ -28,11 +32,14 @@ export async function deleteUnfinishedTurn({
 }
 
 // Deletes what it returns, so another restart does not report it again.
-export async function takeUnfinishedTurns(): Promise<
-  { threadId: string; userId: string }[]
-> {
-  return await db.delete(unfinishedTurns).returning({
-    threadId: unfinishedTurns.threadId,
-    userId: unfinishedTurns.userId,
-  });
+export async function takeUnfinishedTurns(
+  before: Date
+): Promise<{ threadId: string; userId: string }[]> {
+  return await db
+    .delete(unfinishedTurns)
+    .where(lt(unfinishedTurns.startedAt, before))
+    .returning({
+      threadId: unfinishedTurns.threadId,
+      userId: unfinishedTurns.userId,
+    });
 }

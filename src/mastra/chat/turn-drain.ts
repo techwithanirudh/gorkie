@@ -125,7 +125,7 @@ export async function drainTurns({
   });
   // Everyone still waiting has been told by now, so the next start must not
   // take these for a crash.
-  await takeUnfinishedTurns().catch((error: unknown) => {
+  await takeUnfinishedTurns(new Date()).catch((error: unknown) => {
     logger.warn('[shutdown] could not clear the unfinished turns', { error });
   });
 }
