@@ -48,7 +48,9 @@ export const env = createEnv({
     LANGFUSE_PUBLIC_KEY: z.string().min(1),
     LANGFUSE_SECRET_KEY: z.string().min(1),
 
+    SANDBOX_PROVIDER: z.enum(['e2b', 'daytona']).default('e2b'),
     E2B_API_KEY: z.string().min(1),
+    DAYTONA_API_KEY: z.string().min(1).optional(),
 
     CREDENTIALS_KEY: z
       .base64()
@@ -66,6 +68,18 @@ export const env = createEnv({
     AGENTMAIL_API_KEY: z.string().min(1).optional(),
     EMOJI_PROXY_TOKEN: z.string().min(1).optional(),
   },
+  createFinalSchema: (shape) =>
+    z
+      .object(shape)
+      .refine(
+        (value) =>
+          value.SANDBOX_PROVIDER !== 'daytona' || value.DAYTONA_API_KEY,
+        {
+          message:
+            'DAYTONA_API_KEY is required when SANDBOX_PROVIDER is daytona',
+          path: ['DAYTONA_API_KEY'],
+        }
+      ),
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,
 });

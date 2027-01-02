@@ -1,13 +1,13 @@
 import { createTool } from '@mastra/core/tools';
-import type { E2BSandbox } from '@mastra/e2b';
 import { APICallError, type FilePart, generateText } from 'ai';
 import { z } from 'zod';
 import { image } from '../../config';
 import { readSandboxImage, viewableImageType } from '../../lib/media';
 import { imageModel } from '../../providers';
+import type { ThreadSandbox } from '../../types';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
-import { E2BFilesystem } from '../../workspace/filesystem';
+import { SandboxFilesystem } from '../../workspace/filesystem';
 
 export const generateImageTool = createTool({
   id: 'generate_image',
@@ -67,7 +67,7 @@ export const generateImageTool = createTool({
       throw failed[0]?.reason;
     }
 
-    await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
+    await sandbox.retryOnDead(() => sandbox.vm.files.makeDir(p('downloads')));
 
     const batch =
       context.agent?.toolCallId.replace(/[^\w-]/g, '').slice(-8) ||
@@ -80,7 +80,7 @@ export const generateImageTool = createTool({
           `gorkie-image-${batch}-${index + 1}.${ext}`
         );
         await sandbox.retryOnDead(() =>
-          sandbox.e2b.files.write(path, new Uint8Array(data).buffer)
+          sandbox.vm.files.write(path, new Uint8Array(data).buffer)
         );
         return path;
       })
@@ -107,9 +107,9 @@ async function requestImages({
   abortSignal?: AbortSignal;
   prompt: string;
   referenceImages: string[];
-  sandbox: E2BSandbox;
+  sandbox: ThreadSandbox;
 }): Promise<{ data: Buffer; mediaType: string }[]> {
-  const filesystem = new E2BFilesystem(sandbox);
+  const filesystem = new SandboxFilesystem(sandbox);
   const references = await Promise.all(
     referenceImages.map(async (path) =>
       readSandboxImage({

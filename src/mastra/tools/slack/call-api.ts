@@ -147,7 +147,7 @@ A response too large to return whole is written in full to a file in the thread 
         const sandbox = await requireSandbox(context.requestContext);
         const target = sandboxPath('slack-api', `${method}-${Date.now()}.json`);
         await sandbox.retryOnDead(async () => {
-          await sandbox.e2b.files.write(target, body);
+          await sandbox.vm.files.write(target, body);
         });
         path = target;
       } catch (error) {

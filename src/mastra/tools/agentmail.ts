@@ -98,7 +98,7 @@ async function readAttachments({
   });
   const sizes = await Promise.all(
     files.map(({ filePath }) =>
-      sandbox.retryOnDead(() => sandbox.e2b.files.getInfo(filePath))
+      sandbox.retryOnDead(() => sandbox.vm.files.getInfo(filePath))
     )
   );
   const total = sizes.reduce((sum, { size }) => sum + size, 0);
@@ -113,7 +113,7 @@ async function readAttachments({
         filename,
         content: Buffer.from(
           await sandbox.retryOnDead(() =>
-            sandbox.e2b.files.read(filePath, { format: 'bytes' })
+            sandbox.vm.files.read(filePath, { format: 'bytes' })
           )
         ).toString('base64'),
       }))

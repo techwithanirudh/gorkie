@@ -92,13 +92,17 @@ cp .env.example .env
 # Build the configured E2B sandbox image
 bun run build:template
 
+# Or, with SANDBOX_PROVIDER=daytona, the Daytona one
+bun run build:daytona-image
+
 # Run the bot locally (also serves Mastra Studio at http://localhost:4111)
 bun run dev
 ```
 
 Local development uses Slack Socket Mode, so the bot needs no public HTTP
 tunnel to receive Slack events. It logs `[agent] online` once connected, after
-one `[self-check]` line each for Slack, Postgres, Langfuse and E2B.
+one `[self-check]` line each for Slack, Postgres, Langfuse and the
+sandbox provider.
 
 Do not run two local instances against the same Slack app token. Their Socket
 Mode connections race, and the resulting behavior is hard to diagnose.
@@ -159,6 +163,7 @@ bun run dev             # Mastra Studio and the Slack bot
 bun run build           # Production build
 bun run start           # Run the production build
 bun run build:template  # Build the configured E2B image
+bun run build:daytona-image # Build the configured Daytona image
 bun run typecheck
 bun run check           # Biome/ultracite
 bun run check:spelling

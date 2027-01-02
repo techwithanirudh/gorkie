@@ -1,10 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { E2BSandbox } from '@mastra/e2b';
 import { sandbox as sandboxConfig } from '../../config';
 import { githubAccessToken } from '../../lib/github';
 import { logger } from '../../lib/logger';
-import { commandExitSchema } from '../../types';
+import { commandExitSchema, type SandboxVm } from '../../types';
 import { sandboxPath } from '../../workspace';
+import type { E2BThreadSandbox } from '../../workspace/sandbox';
 
 // GitHub names are case-insensitive, so a checkout and a push that spell the
 // owner differently must still land in the same directory.
@@ -18,10 +18,10 @@ export const git = async ({
 }: {
   command: string;
   cwd?: string;
-  sandbox: E2BSandbox;
+  sandbox: { vm: SandboxVm };
 }): Promise<string> => {
   try {
-    const { stdout } = await sandbox.e2b.commands.run(command, {
+    const { stdout } = await sandbox.vm.commands.run(command, {
       ...(cwd ? { cwd } : {}),
       timeoutMs: sandboxConfig.gitTimeout,
     });
@@ -43,7 +43,7 @@ export const git = async ({
 // still pushing, and each one's window stays open for the other's duration.
 const windows = new Map<string, Promise<unknown>>();
 
-const serialize = async <T>({
+export const serialize = async <T>({
   key,
   work,
 }: {
@@ -73,7 +73,7 @@ const refusals = new Set(['AuthenticationError', 'RateLimitError']);
 
 // A failed drop leaves the token injected for everything in the sandbox, which
 // is keyed on the thread and outlives this turn.
-const closeWindow = async (sandbox: E2BSandbox): Promise<void> => {
+const closeWindow = async (sandbox: E2BThreadSandbox): Promise<void> => {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       // biome-ignore lint/performance/noAwaitInLoops: retries are sequential
@@ -109,7 +109,7 @@ export const withCredential = async <T>({
   userId,
 }: {
   operation: () => Promise<T>;
-  sandbox: E2BSandbox;
+  sandbox: E2BThreadSandbox;
   userId: string;
 }): Promise<T> => {
   const token = await githubAccessToken(userId);

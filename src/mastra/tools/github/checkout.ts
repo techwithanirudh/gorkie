@@ -5,7 +5,8 @@ import { sh } from '../../lib/utils';
 import { branchSchema, type RepoPush, repositorySchema } from '../../types';
 import { input } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { clonePath, git, withCredential } from './git';
+import { clonePath, git } from './git';
+import { githubUrl, withCloneRemote } from './remote';
 
 async function checkoutAccess({
   repository,
@@ -53,11 +54,10 @@ export const checkoutTool = ({
     execute: async ({ repository, branch }, context) => {
       const sandbox = await requireSandbox(context.requestContext);
       const path = clonePath(repository);
-      const remote = `https://github.com/${repository}.git`;
 
       const access = await checkoutAccess({ repository, userId });
 
-      const clone = async () => {
+      const clone = async (remote: string) => {
         await git({
           // Not blobless: later git ops would lazy-fetch blobs outside the
           // credential window, which fails on a private repo.
@@ -66,14 +66,14 @@ export const checkoutTool = ({
         });
         // origin/HEAD is unreliable in a reused or shallow clone, so the
         // default branch is asked of the remote each time.
-        const fetchDefault = `default=$(git ls-remote --symref ${sh(remote)} HEAD | awk '/^ref:/ { sub("refs/heads/", "", $2); print $2 }') && [ -n "$default" ] && git fetch ${sh(remote)} "$default"`;
+        const fetchDefault = `default=$(git ls-remote --symref ${sh(remote)} HEAD | awk '/^ref:/ { sub("refs/heads/", "", $2); print $2 }') && [ -n "$default" ] && git fetch --update-shallow ${sh(remote)} "$default"`;
         // Exit 2 from ls-remote --exit-code means the branch is not on the
         // remote; anything else is a real failure and must not read as "new".
         const command = branch
           ? `b=${sh(branch)}
 if git rev-parse --verify --quiet "refs/heads/$b" >/dev/null; then git checkout "$b" && echo local; exit; fi
 git ls-remote --exit-code ${sh(remote)} "refs/heads/$b" >/dev/null; s=$?
-if [ $s -eq 0 ]; then git fetch ${sh(remote)} "$b" && git checkout -b "$b" FETCH_HEAD && echo fetched
+if [ $s -eq 0 ]; then git fetch --update-shallow ${sh(remote)} "$b" && git checkout -b "$b" FETCH_HEAD && echo fetched
 elif [ $s -eq 2 ]; then ${fetchDefault} && git checkout -b "$b" FETCH_HEAD && echo created
 else exit $s; fi`
           : `${fetchDefault} && { git branch "$default" FETCH_HEAD 2>/dev/null; git checkout "$default" >/dev/null; } && { git merge --ff-only --quiet FETCH_HEAD || echo kept; }`;
@@ -85,8 +85,14 @@ else exit $s; fi`
       };
 
       const { source, sha } = access.private
-        ? await withCredential({ operation: clone, sandbox, userId })
-        : await clone();
+        ? await withCloneRemote({
+            branch,
+            operation: clone,
+            repository,
+            sandbox,
+            userId,
+          })
+        : await clone(githubUrl(repository));
 
       return {
         path,

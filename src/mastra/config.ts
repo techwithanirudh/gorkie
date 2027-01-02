@@ -14,6 +14,17 @@ export const sandbox = {
   // a timeout there retries the whole clone inside the credential window.
   gitTimeout: 5 * 60 * 1000,
   workdir: '/home/user',
+  daytona: {
+    image: 'gorkie-workspace-2.0',
+    // Daytona counts physical cores: 1 is the 2 vCPUs an E2B sandbox has.
+    cores: 1,
+    memoryMib: 1024,
+    diskMaxMib: 20 * 1024,
+    // Daytona bills a stopped sandbox's disk, so an unused one is deleted.
+    idleExpirySeconds: 7 * 24 * 60 * 60,
+    courierTimeoutSeconds: 15 * 60,
+    maxTransferBytes: 1_000_000_000,
+  },
 };
 
 // Cloudflare deletes an account made by `wrangler deploy --temporary` after this

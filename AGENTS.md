@@ -46,7 +46,7 @@ status, and `MastraStateAdapter`. Thread-history backfill is gorkie's own:
 not seen. Channels' backfill is off (`threadContext.maxMessages: 0`), because it
 only runs on the first mention and turning it on would send history twice.
 
-The agent brain runs on the host. Code execution runs in a per-thread **E2B** sandbox (isolated cloud Linux VM). Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
+The agent brain runs on the host. Code execution runs in a per-thread **E2B** or **Daytona** sandbox (isolated cloud Linux VM), picked by `SANDBOX_PROVIDER`. Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
 
 Storage is **Postgres** for agent memory and channel state. Long-term memory uses
 thread-scoped **Observational Memory**.
@@ -56,7 +56,7 @@ read a turn's trace, see section 7 of `MAINTAINING.md`.
 
 ## Boundaries
 
-- Never run user/agent code on the host. E2B sandbox only; nothing else touches our OS.
+- Never run user/agent code on the host. The thread's sandbox only; nothing else touches our OS.
 - Never put secrets (model keys, Slack tokens, DB creds) into the sandbox.
 - Never hand-roll what channels already does (streaming, multi-user prefixes). Control it through `handlers`, `threadContext`, and subscription state.
 - Never read `process.env` outside `src/env.ts`.

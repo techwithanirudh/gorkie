@@ -3,16 +3,21 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { createCodeMode, createCodeModeTool } from '@mastra/core/tools';
 import { E2BCodeModeTransport } from '@mastra/e2b';
 import { z } from 'zod';
+import { env } from '@/env';
 import { toolLabel } from '../../chat/status';
 import { sandbox as sandboxConfig } from '../../config';
 import { mcpTools } from '../../mcp';
 import { codeModePrompt } from '../../prompts/features/code-mode';
 import { workDescriptionSchema } from '../../types/progress';
 import { codeModeToolNames, requireSandbox } from '../../workspace';
+import { DaytonaCodeModeTransport } from '../../workspace/daytona/code-mode';
 import { workspaceTools } from '../../workspace/tools';
 import { codeTools } from '../toolsets';
 
-const transport = new E2BCodeModeTransport();
+const transport =
+  env.SANDBOX_PROVIDER === 'daytona'
+    ? new DaytonaCodeModeTransport()
+    : new E2BCodeModeTransport();
 
 async function getSandboxTools(
   requestContext?: RequestContext

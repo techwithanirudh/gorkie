@@ -1,10 +1,10 @@
 import { readResponseWithSizeLimit } from '@ai-sdk/provider-utils';
 import type { RequestContext } from '@mastra/core/request-context';
-import type { E2BSandbox } from '@mastra/e2b';
 import { slack } from '../../chat/client';
 import { emoji, image } from '../../config';
 import { viewableImageType } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
+import type { ThreadSandbox } from '../../types';
 import { sandboxPath } from '../../workspace';
 import { safeFilename } from './utils';
 
@@ -21,7 +21,7 @@ export async function downloadEmoji({
 }: {
   shortcode: string;
   filename?: string;
-  sandbox: E2BSandbox;
+  sandbox: ThreadSandbox;
   requestContext: RequestContext;
   signal?: AbortSignal;
 }) {
@@ -89,7 +89,7 @@ export async function downloadEmoji({
   });
   const path = sandboxPath('downloads', savedName);
   await sandbox.retryOnDead(async () => {
-    await sandbox.e2b.files.write(path, new Uint8Array(bytes).buffer, {
+    await sandbox.vm.files.write(path, new Uint8Array(bytes).buffer, {
       signal,
     });
   });

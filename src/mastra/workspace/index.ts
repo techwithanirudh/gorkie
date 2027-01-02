@@ -7,11 +7,11 @@ import {
   WORKSPACE_TOOLS,
   Workspace,
 } from '@mastra/core/workspace';
-import { E2BSandbox } from '@mastra/e2b';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
-import { E2BFilesystem } from './filesystem';
-import { createSandbox } from './sandbox';
+import type { ThreadSandbox } from '../types';
+import { SandboxFilesystem } from './filesystem';
+import { createSandbox, isThreadSandbox } from './sandbox';
 import {
   DELETE_FILE,
   EDIT_FILE,
@@ -33,7 +33,7 @@ export function usedSandbox(requestContext: RequestContext): boolean {
 
 export async function requireSandbox(
   requestContext: RequestContext
-): Promise<E2BSandbox> {
+): Promise<ThreadSandbox> {
   if (!channelContext(requestContext).threadId) {
     throw new Error(
       'No Slack thread bound for this run, so a sandbox tool cannot run here.'
@@ -46,9 +46,9 @@ export async function requireSandbox(
 
 export async function getSandbox(
   requestContext: RequestContext
-): Promise<E2BSandbox> {
+): Promise<ThreadSandbox> {
   const sandbox = await workspace.resolveSandbox({ requestContext });
-  if (!(sandbox instanceof E2BSandbox)) {
+  if (!isThreadSandbox(sandbox)) {
     throw new Error('No sandbox available.');
   }
   reached.add(requestContext);
@@ -64,7 +64,7 @@ export async function pauseSandbox(
   const { threadId } = channelContext(requestContext);
   try {
     const sandbox = await getSandbox(requestContext);
-    await sandbox.retryOnDead(() => sandbox.e2b.pause());
+    await sandbox.retryOnDead(() => sandbox.vm.pause());
   } catch (error) {
     logger.debug('[sandbox] failed to pause', { error });
   }
@@ -99,7 +99,7 @@ export const workspace: Workspace = new Workspace({
   },
   filesystem: async ({ requestContext }) => {
     const sandbox = await getSandbox(requestContext);
-    return new E2BFilesystem(sandbox);
+    return new SandboxFilesystem(sandbox);
   },
   sandboxCacheKey: ({ requestContext }) =>
     channelContext(requestContext).threadId ?? '__unscoped__',

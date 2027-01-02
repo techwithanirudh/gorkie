@@ -4,6 +4,7 @@ import { env } from '@/env';
 import { slack } from '../chat/client';
 import { sandbox } from '../config';
 import { db } from '../db/client';
+import { daytona } from '../workspace/daytona/client';
 import { logger } from './logger';
 
 const checks = [
@@ -31,9 +32,16 @@ const checks = [
     },
   },
   {
-    name: 'e2b',
+    name: env.SANDBOX_PROVIDER,
     required: false,
     run: async () => {
+      if (env.SANDBOX_PROVIDER === 'daytona') {
+        const { status } = await daytona().images.get(sandbox.daytona.image);
+        if (status !== 'ready') {
+          throw new Error(`image ${sandbox.daytona.image} is ${status}`);
+        }
+        return;
+      }
       // The alias lookup takes the template name without its build tag.
       const [name = sandbox.template] = sandbox.template.split(':');
       const exists = await Template.exists(name, {

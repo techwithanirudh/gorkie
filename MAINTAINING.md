@@ -48,6 +48,7 @@ bun scripts/smoke.ts --no-build --api --url=http://localhost:4111   # also probe
 bun scripts/smoke.ts --model   # also send one prompt to vmc/gorkie through the gateway
 bun run db:generate        # new drizzle migration after editing db/schema.ts
 bun run build:template     # rebuild the E2B image named in config.ts sandbox.template
+bun run build:daytona-image # rebuild the Daytona image named in config.ts sandbox.daytona.image
 ```
 
 Never start a second instance of the bot against the same Slack app. Two
@@ -57,7 +58,7 @@ already running.
 
 A healthy start logs, in order: `[allowlist] opt-in cache built` when
 `OPT_IN_CHANNEL` is set, four `[self-check] <name>: pass` lines (`slack`,
-`postgres`, `langfuse`, `e2b`), then `[agent] online`. A failure logs
+`postgres`, `langfuse`, and `e2b` or `daytona`), then `[agent] online`. A failure logs
 `[agent] initialization failed` and the process exits with status 1.
 
 ## 1. How a Slack message becomes a turn
@@ -246,6 +247,15 @@ console.log(items.map((s) => [s.sandboxId, s.state, s.startedAt]));"
 
 Use the `sandboxId` it prints with `Sandbox.kill(id)` or the E2B dashboard.
 More than one row for a thread means a resume failed (item 8).
+
+**Daytona.** With `SANDBOX_PROVIDER=daytona` the same `gorkie-` id is the
+sandbox's name, and it is unique. To find one, hash the thread id:
+
+```bash
+bun -e "import { Daytona } from '@daytona/sdk';
+const name = 'gorkie-' + new Bun.CryptoHasher('sha256').update('slack:C0123:1700000000.000100').digest('hex').slice(0, 32);
+console.log((await new Daytona().v2.findByName(name)).map((s) => [s.id, s.state]));"
+```
 
 ## 3. How a turn ends
 
@@ -507,8 +517,9 @@ To investigate "the bot went silent at 14:02 in this thread":
 
 ## 8. The sandbox
 
-**What to know.** User and agent code runs only in E2B, one sandbox per
-thread. Model keys, Slack tokens and database credentials never enter it; the
+**What to know.** User and agent code runs only in a cloud sandbox, one per
+thread. `SANDBOX_PROVIDER` picks E2B (the default) or Daytona; this item
+describes E2B, and "Daytona" below lists what differs. Model keys, Slack tokens and database credentials never enter it; the
 sandbox env holds only git identity and certificate settings
 (`workspace/sandbox.ts`). It has no network rules except during a GitHub
 credential window (item 9), and general outbound traffic is open (see the
@@ -568,6 +579,22 @@ fails, without stopping the bot, if the template name is not found. It checks
 the name without the tag, so it passes when the name exists and the new tag
 does not.
 
+**Daytona.** The code is `workspace/daytona/`, on the SDK's v2 client.
+`@mastra/daytona` is not used because it only speaks v0. What differs:
+
+- A turn ends with a stop, not a pause: a paused sandbox's memory is billed.
+  Files survive and processes do not, so browser pages, servers and swap are
+  gone by the next message. A running job still keeps the sandbox up.
+- A stopped sandbox's disk is billed for what it holds beyond the image, so one
+  unused for 7 days is deleted (`sandbox.daytona.idleExpirySeconds`).
+- GitHub access never reaches the thread's sandbox
+  ([docs/brokered-git.md](./docs/brokered-git.md)).
+- The image is `sandbox.daytona.image`, built by `bun run build:daytona-image`.
+  `[self-check] daytona` fails when it is missing or not ready.
+- Switching provider either way needs a restart, and every thread starts with
+  an empty sandbox there. Files stay with the old provider until it deletes
+  them.
+
 **Two copies of `e2b`.** The root `e2b` is 2.36.1 and `@mastra/e2b` carries
 its own nested 2.63.0. The runtime sandbox (`sandbox.e2b`) is a 2.63.0 object.
 `workspace/jobs.ts` (`Sandbox.list`), `workspace/build-template.ts` and
@@ -624,6 +651,9 @@ stored encrypted in `github_credentials` and refreshed with
 person picks a permission level in App Home (`all`, `write`, or `never`,
 which is allowed only in DMs) and whether threads may use their account
 (`lib/github/access.ts`).
+
+On Daytona a separate courier sandbox does the GitHub side instead of the
+window described here; see [docs/brokered-git.md](./docs/brokered-git.md).
 
 The sandbox never holds a token. `github_push_branch`, and `github_checkout`
 unless the repository is known to be public, open a credential window
