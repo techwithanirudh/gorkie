@@ -59,8 +59,8 @@ export const checkoutTool = ({
 
       const clone = async (remote: string) => {
         await git({
-          // Not blobless: later git ops would lazy-fetch blobs outside the
-          // credential window, which fails on a private repo.
+          // Not blobless: later git ops would lazy-fetch blobs from GitHub, which
+          // the thread's sandbox cannot do for a private repo.
           command: `test -d ${sh(`${path}/.git`)} || git clone --depth 50 ${sh(remote)} ${sh(path)}`,
           sandbox,
         });

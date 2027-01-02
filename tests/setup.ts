@@ -2,8 +2,8 @@
 Object.assign(process.env, {
   AI_GATEWAY_API_KEY: 'test',
   CREDENTIALS_KEY: Buffer.alloc(32).toString('base64'),
+  DAYTONA_API_KEY: 'test',
   DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
-  E2B_API_KEY: 'test',
   EXA_API_KEY: 'test',
   GITHUB_APP_CLIENT_ID: 'test',
   GITHUB_APP_CLIENT_SECRET: 'test',

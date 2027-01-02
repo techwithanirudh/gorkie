@@ -1,7 +1,7 @@
 # gorkie
 
 This project is a customizable AI assistant for Slack, built on Bun,
-TypeScript, Mastra channels, Chat SDK's Slack adapter in Socket Mode, E2B
+TypeScript, Mastra channels, Chat SDK's Slack adapter in Socket Mode, Daytona
 sandboxes, Postgres, and Mastra observability (local DuckDB in development,
 plus Langfuse).
 
@@ -46,7 +46,7 @@ status, and `MastraStateAdapter`. Thread-history backfill is gorkie's own:
 not seen. Channels' backfill is off (`threadContext.maxMessages: 0`), because it
 only runs on the first mention and turning it on would send history twice.
 
-The agent brain runs on the host. Code execution runs in a per-thread **E2B** or **Daytona** sandbox (isolated cloud Linux VM), picked by `SANDBOX_PROVIDER`. Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
+The agent brain runs on the host. Code execution runs in a per-thread **Daytona** sandbox (isolated cloud Linux VM). Model keys, Slack tokens, and DB credentials live on the host and never enter the sandbox.
 
 Storage is **Postgres** for agent memory and channel state. Long-term memory uses
 thread-scoped **Observational Memory**.

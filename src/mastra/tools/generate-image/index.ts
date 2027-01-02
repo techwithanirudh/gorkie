@@ -4,9 +4,9 @@ import { z } from 'zod';
 import { image } from '../../config';
 import { readSandboxImage, viewableImageType } from '../../lib/media';
 import { imageModel } from '../../providers';
-import type { ThreadSandbox } from '../../types';
 import { input, output } from '../../types/tools/index';
 import { sandboxPath as p, requireSandbox } from '../../workspace';
+import type { DaytonaSandbox } from '../../workspace/daytona/sandbox';
 import { SandboxFilesystem } from '../../workspace/filesystem';
 
 export const generateImageTool = createTool({
@@ -107,7 +107,7 @@ async function requestImages({
   abortSignal?: AbortSignal;
   prompt: string;
   referenceImages: string[];
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
 }): Promise<{ data: Buffer; mediaType: string }[]> {
   const filesystem = new SandboxFilesystem(sandbox);
   const references = await Promise.all(

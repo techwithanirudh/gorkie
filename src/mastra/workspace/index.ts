@@ -9,9 +9,9 @@ import {
 } from '@mastra/core/workspace';
 import { channelContext } from '../lib/context';
 import { logger } from '../lib/logger';
-import type { ThreadSandbox } from '../types';
+import { DaytonaSandbox } from './daytona/sandbox';
 import { SandboxFilesystem } from './filesystem';
-import { createSandbox, isThreadSandbox } from './sandbox';
+import { createSandbox } from './sandbox';
 import {
   DELETE_FILE,
   EDIT_FILE,
@@ -33,7 +33,7 @@ export function usedSandbox(requestContext: RequestContext): boolean {
 
 export async function requireSandbox(
   requestContext: RequestContext
-): Promise<ThreadSandbox> {
+): Promise<DaytonaSandbox> {
   if (!channelContext(requestContext).threadId) {
     throw new Error(
       'No Slack thread bound for this run, so a sandbox tool cannot run here.'
@@ -46,9 +46,9 @@ export async function requireSandbox(
 
 export async function getSandbox(
   requestContext: RequestContext
-): Promise<ThreadSandbox> {
+): Promise<DaytonaSandbox> {
   const sandbox = await workspace.resolveSandbox({ requestContext });
-  if (!isThreadSandbox(sandbox)) {
+  if (!(sandbox instanceof DaytonaSandbox)) {
     throw new Error('No sandbox available.');
   }
   reached.add(requestContext);

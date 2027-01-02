@@ -1,5 +1,5 @@
 import { detectMediaType } from '@ai-sdk/provider-utils';
-import type { ThreadSandbox } from '../types';
+import type { DaytonaSandbox } from '../workspace/daytona/sandbox';
 
 const byteUnits = ['B', 'KB', 'MB', 'GB'];
 
@@ -31,7 +31,7 @@ export async function readSandboxImage({
 }: {
   maxBytes: number;
   path: string;
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
 }): Promise<{ data: Buffer; mediaType: string }> {
   const { size } = await sandbox.retryOnDead(() =>
     sandbox.vm.files.getInfo(path)

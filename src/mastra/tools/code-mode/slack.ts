@@ -1,9 +1,7 @@
 import type { ToolsInput } from '@mastra/core/agent';
 import type { RequestContext } from '@mastra/core/request-context';
 import { createCodeMode, createCodeModeTool } from '@mastra/core/tools';
-import { E2BCodeModeTransport } from '@mastra/e2b';
 import { z } from 'zod';
-import { env } from '@/env';
 import { toolLabel } from '../../chat/status';
 import { sandbox as sandboxConfig } from '../../config';
 import { mcpTools } from '../../mcp';
@@ -14,10 +12,7 @@ import { DaytonaCodeModeTransport } from '../../workspace/daytona/code-mode';
 import { workspaceTools } from '../../workspace/tools';
 import { codeTools } from '../toolsets';
 
-const transport =
-  env.SANDBOX_PROVIDER === 'daytona'
-    ? new DaytonaCodeModeTransport()
-    : new E2BCodeModeTransport();
+const transport = new DaytonaCodeModeTransport();
 
 async function getSandboxTools(
   requestContext?: RequestContext

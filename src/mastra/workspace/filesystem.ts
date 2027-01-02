@@ -13,11 +13,10 @@ import {
   MastraFilesystem,
   PermissionError,
   type ProviderStatus,
-  type WorkspaceFilesystem,
 } from '@mastra/core/workspace';
 import { sandbox as config, file as fileLimits } from '../config';
-import type { ThreadSandbox } from '../types';
-import { sandboxDisk } from './sandbox';
+import { DaytonaFilesystem } from './daytona/filesystem';
+import type { DaytonaSandbox } from './daytona/sandbox';
 
 // A sandbox's disk resolves relative paths against "/", confines nothing, and
 // reads a file whole. This keeps the tools inside the work directory and /tmp,
@@ -28,11 +27,11 @@ export class SandboxFilesystem extends MastraFilesystem {
   readonly name = 'SandboxFilesystem';
   readonly provider: string;
   status: ProviderStatus = 'ready';
-  readonly #disk: WorkspaceFilesystem;
+  readonly #disk: DaytonaFilesystem;
 
-  constructor(sandbox: ThreadSandbox) {
+  constructor(sandbox: DaytonaSandbox) {
     super({ name: 'SandboxFilesystem' });
-    this.#disk = sandboxDisk(sandbox);
+    this.#disk = new DaytonaFilesystem(sandbox);
     this.id = this.#disk.id;
     this.provider = this.#disk.provider;
   }

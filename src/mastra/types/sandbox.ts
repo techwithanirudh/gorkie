@@ -1,14 +1,9 @@
 import type { ToolExecutionContext } from '@mastra/core/tools';
-import type {
-  createWorkspaceTools,
-  SandboxProcessManager,
-  WorkspaceSandbox,
-} from '@mastra/core/workspace';
+import type { createWorkspaceTools } from '@mastra/core/workspace';
 import { z } from 'zod';
 import { functionSchema } from './tools';
 
-// What a thread's sandbox can do, whichever provider runs it. The names follow
-// the E2B SDK, whose sandbox fits this as it is.
+// What gorkie does with a machine: a thread's sandbox or the GitHub courier.
 export interface SandboxVm {
   commands: {
     // Rejects with an error matching `commandExitSchema` on a non-zero exit.
@@ -35,7 +30,7 @@ export interface SandboxVm {
     write: (
       path: string,
       data: string | ArrayBuffer | ReadableStream<Uint8Array>,
-      options?: { signal?: AbortSignal; useOctetStream?: boolean }
+      options?: { signal?: AbortSignal }
     ) => Promise<unknown>;
   };
   kill: () => Promise<unknown>;
@@ -43,18 +38,6 @@ export interface SandboxVm {
   setTimeout: (timeoutMs: number) => Promise<unknown>;
 }
 
-export interface ThreadSandbox extends WorkspaceSandbox {
-  destroy: () => Promise<void>;
-  ensureRunning: () => Promise<void>;
-  readonly processes: SandboxProcessManager;
-  // Runs the work again on a live sandbox when this one turns out to be gone.
-  retryOnDead: <T>(work: () => Promise<T>) => Promise<T>;
-  readonly sandboxId: string | undefined;
-  readonly vm: SandboxVm;
-}
-
-// Matched by shape, not `instanceof`: @mastra/e2b throws from its own nested
-// copy of `e2b`, so the root package's CommandExitError class never matches.
 export const commandExitSchema = z.object({
   exitCode: z.number(),
   stderr: z.string(),

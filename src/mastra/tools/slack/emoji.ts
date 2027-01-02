@@ -4,8 +4,8 @@ import { slack } from '../../chat/client';
 import { emoji, image } from '../../config';
 import { viewableImageType } from '../../lib/media';
 import { spendSlackCall } from '../../lib/slack-budget';
-import type { ThreadSandbox } from '../../types';
 import { sandboxPath } from '../../workspace';
+import type { DaytonaSandbox } from '../../workspace/daytona/sandbox';
 import { safeFilename } from './utils';
 
 let cachedList:
@@ -21,7 +21,7 @@ export async function downloadEmoji({
 }: {
   shortcode: string;
   filename?: string;
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
   requestContext: RequestContext;
   signal?: AbortSignal;
 }) {

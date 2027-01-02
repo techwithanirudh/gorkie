@@ -47,8 +47,7 @@ bun run smoke              # typecheck, Biome, check-deps, drizzle check, build
 bun scripts/smoke.ts --no-build --api --url=http://localhost:4111   # also probe a running server
 bun scripts/smoke.ts --model   # also send one prompt to vmc/gorkie through the gateway
 bun run db:generate        # new drizzle migration after editing db/schema.ts
-bun run build:template     # rebuild the E2B image named in config.ts sandbox.template
-bun run build:daytona-image # rebuild the Daytona image named in config.ts sandbox.daytona.image
+bun run build:daytona-image # rebuild the sandbox image named in config.ts sandbox.daytona.image
 ```
 
 Never start a second instance of the bot against the same Slack app. Two
@@ -58,7 +57,7 @@ already running.
 
 A healthy start logs, in order: `[allowlist] opt-in cache built` when
 `OPT_IN_CHANNEL` is set, four `[self-check] <name>: pass` lines (`slack`,
-`postgres`, `langfuse`, and `e2b` or `daytona`), then `[agent] online`. A failure logs
+`postgres`, `langfuse`, and `daytona`), then `[agent] online`. A failure logs
 `[agent] initialization failed` and the process exits with status 1.
 
 ## 1. How a Slack message becomes a turn
@@ -228,28 +227,12 @@ forgotten on restart.
 | `mcp/user-servers/client.ts` `clients` | Per-user MCP connections | Reconnected on next use |
 | `mcp/user-servers/approval.ts` `unlabelledServers` | Servers whose tools carry no read or destructive labels | The Configure modal's warning is missing until that person's next turn |
 | `tools/code-mode/slack.ts` `instances` | Built code-mode tools | Rebuilt on next use |
-| `tools/github/git.ts` `windows`, `lib/github/token.ts` `refreshes` | Credential windows, token refreshes | None, they are per call |
+| `tools/github/git.ts` `queue`, `lib/github/token.ts` `refreshes` | Queued git operations, token refreshes | None, they are per call |
 | `chat/app-home/github/connect.ts` `polling` | Device-flow sign-ins in progress | The person has to start the GitHub sign-in again |
 
-**E2B.** One sandbox per Slack thread. `workspace/sandbox.ts` gives it the
-id `gorkie-` plus the first 32 hex characters of the SHA-256 of the thread id.
-That is a Mastra logical id, stored on the sandbox as metadata
-`mastra-sandbox-id`. It is not the E2B sandbox id, so E2B's CLI and API do not
-accept it. E2B assigns the real id. The sandbox also carries metadata
-`thread-id`, the Slack thread id as is, and that is the way to find it. With
-`E2B_API_KEY` in the environment, from the repo root:
-
-```bash
-bun -e "import { Sandbox } from 'e2b';
-const items = await Sandbox.list({ query: { metadata: { 'thread-id': 'slack:C0123:1700000000.000100' } } }).nextItems();
-console.log(items.map((s) => [s.sandboxId, s.state, s.startedAt]));"
-```
-
-Use the `sandboxId` it prints with `Sandbox.kill(id)` or the E2B dashboard.
-More than one row for a thread means a resume failed (item 8).
-
-**Daytona.** With `SANDBOX_PROVIDER=daytona` the same `gorkie-` id is the
-sandbox's name, and it is unique. To find one, hash the thread id:
+**Daytona.** One sandbox per Slack thread. Its name is `gorkie-` plus the first
+32 hex characters of the SHA-256 of the thread id (`workspace/sandbox.ts`), and
+it is unique. To find one, hash the thread id:
 
 ```bash
 bun -e "import { Daytona } from '@daytona/sdk';
@@ -463,8 +446,8 @@ are redacted. Every gorkie line starts with a prefix naming the subsystem:
 | `[turn-footer]`, `[feedback]` | Footer and thumbs |
 | `[model]` | Provider errors |
 | `[limits]` | Usage accounting |
-| `[sandbox]` | E2B lifecycle and jobs |
-| `[github]` | GitHub access, token refresh, credential window |
+| `[sandbox]` | Sandbox lifecycle and jobs |
+| `[github]` | GitHub access, token refresh, courier |
 | `[mcp]`, `[mcp-status]` | MCP servers. A failure to list all of a person's servers logs `[mcp] failed to list user servers` at `warn` (item 18) |
 | `[schedules]` | Scheduled fire checks |
 | `[shutdown]` | Turn drain on SIGTERM |
@@ -518,28 +501,28 @@ To investigate "the bot went silent at 14:02 in this thread":
 ## 8. The sandbox
 
 **What to know.** User and agent code runs only in a cloud sandbox, one per
-thread. `SANDBOX_PROVIDER` picks E2B (the default) or Daytona; this item
-describes E2B, and "Daytona" below lists what differs. Model keys, Slack tokens and database credentials never enter it; the
+thread. It runs on Daytona (`workspace/daytona/`, on the SDK's v2 client;
+`@mastra/daytona` is not used because it only speaks v0). Model keys, Slack tokens and database credentials never enter it; the
 sandbox env holds only git identity and certificate settings
-(`workspace/sandbox.ts`). It has no network rules except during a GitHub
-credential window (item 9), and general outbound traffic is open (see the
-residual risk in [docs/brokered-git.md](./docs/brokered-git.md)).
+(`workspace/sandbox.ts`). It never gets GitHub access (item 9), and outbound
+traffic is open (see the residual risk in [docs/brokered-git.md](./docs/brokered-git.md)).
 
 Lifecycle:
 
 - **Create or resume** on the first workspace tool call in a thread
-  (`workspace/index.ts` `requireSandbox`). On a reconnect, `onStart` clears all
-  network rules, in case a crash left a GitHub credential rule behind. It runs
-  only when a new `E2BSandbox` object starts: after a pause (which drops the
-  object from the cache) or a process restart, not while a cached object is
-  still marked running.
+  (`workspace/index.ts` `requireSandbox`).
 - **Extend** to 16 minutes (`config.ts` `sandbox.timeout`) after each workspace
   tool result (`processors/sandbox.ts`).
-- **Pause** at the end of a turn, unless a sandbox job or a background task is
+- **Stop** at the end of a turn (`pauseSandbox`), unless a sandbox job or a background task is
   still running. Three paths do this, because Mastra skips output processors
   on abort and error: the `sandbox` output processor, `onAbort`, `onError`.
+  It is a stop and not a pause because a paused sandbox's memory is billed.
+  Files survive and processes do not, so browser pages, servers and swap are
+  gone by the next message.
+- **Delete** after 7 unused days (`sandbox.daytona.idleExpirySeconds`), because
+  a stopped sandbox's disk is billed for what it holds beyond the image.
 - **Kill** only through the `kill_sandbox` tool (`tools/kill-sandbox.ts`),
-  which calls E2B's API so it works on a hung VM. It also clears the workspace
+  which calls Daytona's API so it works on a hung VM. It also clears the workspace
   cache and the thread's job list. Files are lost.
 
 Commands (`workspace/tools.ts`): every `execute_command` is spawned as a
@@ -547,7 +530,7 @@ background process. One still running after 2 minutes
 (`sandbox.autoBackgroundMs`) is handed back with its PID and tracked as a job
 (`workspace/jobs.ts`, at most 3, each up to 15 minutes). `!stop` kills jobs.
 Starting a command normally takes under 2 seconds. If the spawn takes longer
-than 20 seconds (`sandbox.spawnTimeoutMs`) or fails with `deadline_exceeded`,
+than 20 seconds (`sandbox.spawnTimeoutMs`),
 the tool returns an error telling the model the sandbox is unresponsive and
 to call `kill_sandbox`, instead of letting it retry `echo` for many minutes. A
 spawn that lands after the 20 seconds is killed, so no untracked process is
@@ -572,66 +555,28 @@ that account unless someone claims it within `config.ts`
 such a deploy when the link stops working and what the person can do. If
 Cloudflare changes the time, change the config and the copies in the skill.
 
-Rebuilding the image: edit `src/mastra/workspace/build-template.ts`, bump the
-tag in `config.ts` `sandbox.template` (now `gorkie-workspace:2.0`), run
-`bun run build:template`, then deploy. The startup check `[self-check] e2b`
-fails, without stopping the bot, if the template name is not found. It checks
-the name without the tag, so it passes when the name exists and the new tag
-does not.
-
-**Daytona.** The code is `workspace/daytona/`, on the SDK's v2 client.
-`@mastra/daytona` is not used because it only speaks v0. What differs:
-
-- A turn ends with a stop, not a pause: a paused sandbox's memory is billed.
-  Files survive and processes do not, so browser pages, servers and swap are
-  gone by the next message. A running job still keeps the sandbox up.
-- A stopped sandbox's disk is billed for what it holds beyond the image, so one
-  unused for 7 days is deleted (`sandbox.daytona.idleExpirySeconds`).
-- GitHub access never reaches the thread's sandbox
-  ([docs/brokered-git.md](./docs/brokered-git.md)).
-- The image is `sandbox.daytona.image`, built by `bun run build:daytona-image`.
-  `[self-check] daytona` fails when it is missing or not ready.
-- Switching provider either way needs a restart, and every thread starts with
-  an empty sandbox there. Files stay with the old provider until it deletes
-  them.
-
-**Two copies of `e2b`.** The root `e2b` is 2.36.1 and `@mastra/e2b` carries
-its own nested 2.63.0. The runtime sandbox (`sandbox.e2b`) is a 2.63.0 object.
-`workspace/jobs.ts` (`Sandbox.list`), `workspace/build-template.ts` and
-`lib/self-check.ts` import the root 2.36.1. When reading E2B types or docs for
-the running sandbox, read
-`node_modules/@mastra/e2b/node_modules/e2b/dist/index.d.ts`. Because of the
-two copies, `CommandExitError` is matched by shape (`types/sandbox.ts`), not
-with `instanceof`.
-
-### A sandbox that will not resume
-
-`@mastra/e2b` catches a failed connect to the existing sandbox and creates a
-new one (`findExistingSandbox`). So the symptom is not an error. It is "my
-files are gone", or `cwd ... does not exist`, and two sandboxes carry the same
-`mastra-sandbox-id`. Which one the next start picks is the first of an
-unordered list.
-
-1. List the thread's sandboxes by `thread-id` (item 2).
-2. Keep the one with the files, or none, and kill the rest by E2B id.
-3. From Slack, `kill_sandbox` kills only the attached one.
+Rebuilding the image: edit `src/mastra/workspace/daytona/build-image.ts`, give
+`config.ts` `sandbox.daytona.image` a new version, run
+`bun run build:daytona-image`, then deploy. The startup check
+`[self-check] daytona` fails, without stopping the bot, when the image is
+missing or not ready.
 
 A VM that runs but hangs: run `!stop` first, since `killJobs` talks to the VM,
 then `kill_sandbox`, or kill it by id.
 
-### A failed template build
+### A failed image build
 
-- Always bump the tag before `bun run build:template`, so a failed build
-  leaves the old tag serving.
-- If the bot runs with a tag that was never built, the self-check still
-  passes (it checks the name only), and every sandbox start fails with a 404.
-  There is no fallback template. Set the tag back and restart.
+- Always change the image name before `bun run build:daytona-image`, so a failed
+  build leaves the old image serving.
+- There is no fallback image. If the bot runs with one that was never built,
+  every new sandbox fails. Set the name back and restart.
 - Likely causes: an unpinned package moved (`npm install -g agent-browser
   wrangler` and the pip list are not pinned), the NodeSource
   or GitHub CLI apt repository is unreachable, or `agent-browser install
   --with-deps` changed its prompts.
-- `cloakbrowser` stays at 0.6.5, the last release that runs without a license
-  key. From 0.7.0 `ensure_binary()`, which the build and
+- `cloakbrowser` and `playwright` are pinned as a pair. Do not go past
+  `cloakbrowser` 0.6.5, the last release that runs without a license key. From
+  0.7.0 `ensure_binary()`, which the build and
   `workspace/stealth-browser.sh` both call, raises without one.
 - Existing sandboxes keep the image they were created from. Only new threads
   get the new one.
@@ -652,44 +597,16 @@ person picks a permission level in App Home (`all`, `write`, or `never`,
 which is allowed only in DMs) and whether threads may use their account
 (`lib/github/access.ts`).
 
-On Daytona a separate courier sandbox does the GitHub side instead of the
-window described here; see [docs/brokered-git.md](./docs/brokered-git.md).
+The thread's sandbox never gets GitHub access. `github_push_branch`, and
+`github_checkout` unless the repository is known to be public, start a second
+sandbox, the courier, which does the GitHub side and is deleted straight after
+(`workspace/daytona/courier.ts`, `tools/github/remote.ts`). Only one checkout or
+push per thread runs at a time. See
+[docs/brokered-git.md](./docs/brokered-git.md).
 
-The sandbox never holds a token. `github_push_branch`, and `github_checkout`
-unless the repository is known to be public, open a credential window
-(`tools/github/git.ts`): an E2B network rule injects the token on egress to
-`github.com` for one checkout or push, which may run several git commands, then
-the rule is dropped. Only one window per sandbox is open at a time. If dropping fails
-after retries, the sandbox is killed, because the rule would otherwise
-outlive the turn.
-
-When the window fails to close, or a failed open may still have applied, you
-see `[github] failed to drop the credential`, then either success on retry or
-`[github] failed to kill a credentialed sandbox`. In the last case, see "A
-stuck credential window" below.
-
-`updateNetwork` replaces the whole network config: fields left out are
-cleared. Any change to the sandbox's network options must be repeated at all
-three `updateNetwork` calls (two in `tools/github/git.ts`, one in
-`workspace/sandbox.ts` `onStart`), or the first git command or resume
-silently resets it.
-
-### A stuck credential window
-
-- **Symptom.** `[github] failed to kill a credentialed sandbox`, or the host
-  died between opening and dropping the rule.
-- **What limits the damage.** The injected token expires within 8 hours. The
-  sandbox pauses 16 minutes after its last extension. The next start of that
-  thread's sandbox from a new `E2BSandbox` object drops all rules
-  (`onStart`).
-- **What to do.** Kill the sandbox by the E2B id logged as `sandboxId`. If the
-  host died there is no log line, so list the thread's sandboxes by
-  `thread-id` (item 2) and kill the running one. If in doubt, have the
-  person press Disconnect in App Home and then revoke the app at
-  <https://github.com/settings/apps/authorizations>. Disconnect deletes the
-  stored row but does not revoke the token at GitHub.
-- **What does not help.** Restarting the bot alone. `onStart` runs only when
-  that thread uses its sandbox again.
+If a token may have leaked, have the person press Disconnect in App Home and
+then revoke the app at <https://github.com/settings/apps/authorizations>.
+Disconnect deletes the stored row but does not revoke the token at GitHub.
 
 ### Token lifecycle
 
@@ -704,8 +621,7 @@ silently resets it.
   memory (`chat/app-home/github/connect.ts` `polling`); a restart mid sign-in
   shows "Gorkie restarted while waiting".
 - Never log a refresh error whole: an Octokit refresh error carries the
-  client secret and refresh token. The same goes for an error from opening
-  the credential window, which can echo the request body.
+  client secret and refresh token.
 
 **Docs.** [docs/github-app.md](./docs/github-app.md) (creating the app and its
 permissions), [docs/brokered-git.md](./docs/brokered-git.md) (credential
@@ -729,7 +645,7 @@ production keeps its env: see item 11.
 | `HACKCLUB_API_KEY` | Hack Club AI | No fallback model, no image generation |
 | `DATABASE_URL` | Postgres host | The migrations fail before any `[self-check]` line, the bot does not start |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Langfuse project settings, API keys | Traces and scores are dropped. Both are required to start |
-| `E2B_API_KEY` | E2B dashboard | `[self-check] e2b: fail`; every sandbox tool fails |
+| `DAYTONA_API_KEY` | Daytona dashboard | Unset: the bot does not start. Wrong: `[self-check] daytona: fail`, and every sandbox tool fails |
 | `EXA_API_KEY` | Exa dashboard | `search_web` and `fetch_url` fail |
 | `GITHUB_APP_CLIENT_SECRET` | GitHub App settings | Token refresh fails, so connections stop working as tokens expire |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG` | GitHub App settings | App Home sign-in and install links break |
@@ -1542,11 +1458,6 @@ covers the rows marked yes.
 | `tools/slack/utils.ts` `assertReadableChannel` | The adapter's derived `channelVisibility === 'workspace'` (not shared externally, not a DM or private, id starts with `C`). `tools/slack/search-slack.ts` keeps a hand copy of the same rule | No | No |
 | `tools/canvas/html.ts`, `tools/canvas/utils.ts` | Slack's canvas HTML export: `<control><a>@U123</a></control>` mentions, `<lnk>`, `class="line"`, emoji as `<img alt>` from `emoji.slack-edge.com` or `slack-imgs.com` then `:name:`, the `checklist` class, a fixed list of writable tags | Undocumented by Slack | No |
 | `tools/slack/read-conversation-history.ts` | The adapter's backward thread pagination, which reads the whole thread and returns a timestamp cursor | No | No |
-| `tools/github/git.ts`, `workspace/index.ts`, `processors/sandbox.ts` | `E2BSandbox.retryOnDead`, marked `@internal` | No | No |
-| `tools/github/git.ts` | `error.name === 'SandboxNotFoundError'`; `retryOnDead` itself matches the message text, not the class | No | No |
-| `tools/github/git.ts`, `workspace/sandbox.ts` | `updateNetwork` clears every field it is not given | In the nested `e2b` `.d.ts` | No |
-| `workspace/sandbox.ts` | An unset `allowOut` allows all outbound traffic | `.d.ts` | No |
-| `types/sandbox.ts`, `tools/github/git.ts` | `CommandExitError` matched by shape, because two `e2b` copies are installed (item 8) | No | No |
 | `mcp/errors.ts` | Upstream error text: `Failed to connect to MCP server`, ` (HTTP <status>)`, `Error POSTing to endpoint` | No | No |
 | `mcp/user-servers/client.ts` | `MCPClient` caches instances globally by `id`; a rebuild relies on `disconnect()` removing the old one | No | No |
 
@@ -1579,7 +1490,7 @@ says what to look for.
 - [ ] `upload_file` posts several files in the thread as one message, in order.
 - [ ] `post_message` to another channel: approval card, then the message, with a Report button when `LOGS_CHANNEL` is set.
 - [ ] `edit_canvas` on a canvas shared only in this channel needs no approval; one shared elsewhere asks.
-- [ ] GitHub in a DM: check out a private repository, commit, push, open a pull request. Then `git ls-remote https://github.com/<that repo>` through `execute_command` must fail, proving the credential window closed.
+- [ ] GitHub in a DM: check out a private repository, commit, push, open a pull request. Then `git ls-remote https://github.com/<that repo>` through `execute_command` must fail, proving the sandbox has no GitHub access.
 - [ ] Add an MCP server in App Home; its tools work on the next turn.
 
 ## Upgrade checklist
@@ -1592,9 +1503,7 @@ Upgrade Mastra and the Chat SDK packages together, on a branch.
 2. Note any change to a function in the patch table or a row in the internals
    table.
 3. Bump the versions in `package.json` and run `bun install`. Keep every `@mastra/*` package
-   on matching releases, and `chat` with `@chat-adapter/slack`. After bumping
-   `@mastra/e2b`, check whether its nested `e2b` version moved and whether
-   `retryOnDead` and `onStart` still behave as item 9 describes. After
+   on matching releases, and `chat` with `@chat-adapter/slack`. After
    bumping `@github-tools/sdk`, diff `GITHUB_WRITE_TOOLS` (it decides which
    GitHub calls ask for approval) and re-check the SDK workarounds in
    `tools/github/index.ts`.

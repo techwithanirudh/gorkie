@@ -2,8 +2,8 @@ import { RequestContext } from '@mastra/core/request-context';
 import type { ProcessHandle } from '@mastra/core/workspace';
 import { sandbox as config } from '../config';
 import { logger } from '../lib/logger';
-import type { ThreadSandbox } from '../types';
 import type { Job, JobEnd } from '../types/jobs';
+import type { DaytonaSandbox } from './daytona/sandbox';
 import { getSandbox } from './index';
 import { hasRunningSandbox } from './sandbox';
 
@@ -62,7 +62,7 @@ export async function restoreJobs({
   sandbox,
   threadId,
 }: {
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
   threadId: string;
 }): Promise<void> {
   if (restored.has(threadId)) {

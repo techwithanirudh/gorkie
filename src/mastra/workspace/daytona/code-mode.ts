@@ -14,7 +14,7 @@ import { DaytonaSandbox } from './sandbox';
 type RunOptions = Parameters<CodeModeTransport['run']>[0];
 
 // Mastra's own transport for this writes the program to a folder on this
-// machine, and the one for E2B only accepts an E2B sandbox.
+// machine.
 export class DaytonaCodeModeTransport implements CodeModeTransport {
   async run({
     abortSignal,

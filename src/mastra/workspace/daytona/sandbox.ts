@@ -1,7 +1,11 @@
 import type { Sandbox } from '@daytona/sdk/v2';
-import { MastraSandbox, type ProviderStatus } from '@mastra/core/workspace';
+import {
+  MastraSandbox,
+  type ProviderStatus,
+  type SandboxProcessManager,
+} from '@mastra/core/workspace';
 import { sandbox as config } from '../../config';
-import type { SandboxVm, ThreadSandbox } from '../../types';
+import type { SandboxVm } from '../../types';
 import { daytona } from './client';
 import { isSandboxGone } from './errors';
 import { DaytonaProcessManager } from './processes';
@@ -29,13 +33,11 @@ export async function findDaytonaSandbox(
   }
 }
 
-export class DaytonaSandbox
-  extends MastraSandbox<Sandbox>
-  implements ThreadSandbox
-{
+export class DaytonaSandbox extends MastraSandbox<Sandbox> {
   readonly id: string;
   readonly name = 'DaytonaSandbox';
-  declare readonly processes: DaytonaProcessManager;
+  // Typed as Mastra's, whose wrapper around `get` adds the `release` option.
+  declare readonly processes: SandboxProcessManager;
   readonly provider = 'daytona';
   status: ProviderStatus = 'pending';
   readonly #env: Record<string, string>;
@@ -119,6 +121,7 @@ export class DaytonaSandbox
     this.#adopt(undefined);
   }
 
+  // Runs the work again on a live sandbox when this one turns out to be gone.
   async retryOnDead<T>(work: () => Promise<T>): Promise<T> {
     const used = this.#sandbox;
     try {

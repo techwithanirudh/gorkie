@@ -168,7 +168,7 @@ export const getSlackFileTool = createTool({
           },
         })
       ),
-      { signal: context.abortSignal, useOctetStream: true }
+      { signal: context.abortSignal }
     );
     context.abortSignal?.throwIfAborted();
 

@@ -79,16 +79,7 @@ function runWithAutoBackground({
     const started = await Promise.race([
       spawning,
       delay(config.spawnTimeoutMs, null, { ref: false }),
-    ]).catch((error: unknown) => {
-      // By message: @mastra/e2b throws from its own nested copy of `e2b`.
-      if (
-        error instanceof Error &&
-        error.message.includes('deadline_exceeded')
-      ) {
-        throw new Error(unresponsive, { cause: error });
-      }
-      throw error;
-    });
+    ]);
     if (started === null) {
       spawning
         .then(async (late) => {

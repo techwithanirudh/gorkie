@@ -6,9 +6,8 @@ import { daytona } from './client';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-// The same base system, Python and tools as the E2B template. cloakbrowser
-// 0.6.5 imports a playwright module that playwright 1.66 removed, so both are
-// pinned to the pair the live template was built with.
+// cloakbrowser 0.6.5 imports a playwright module that playwright 1.66 removed,
+// so both are pinned to a pair that works together.
 const builder = ImageBuilder.fromRegistry('python:3.11-bookworm')
   .runCommands(
     'useradd --create-home --shell /bin/bash user',

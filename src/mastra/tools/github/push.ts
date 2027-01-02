@@ -83,8 +83,8 @@ export const pushTool = ({
                 { cause: error }
               );
             } else if (message.includes('[rejected]')) {
-              // Fetched here because outside the credential window a private
-              // repo cannot be fetched at all.
+              // Fetched here because the thread's sandbox cannot fetch a private
+              // repo itself.
               await remote.fetchBranch();
               throw new Error(
                 `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase ${sh(`origin/${branch}`)}), resolve any conflicts, and push again.`,

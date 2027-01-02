@@ -3,10 +3,10 @@ import { sandbox as config } from '../../config';
 import { githubAccessToken } from '../../lib/github';
 import { formatBytes } from '../../lib/media';
 import { sh } from '../../lib/utils';
-import type { SandboxVm, ThreadSandbox } from '../../types';
+import type { SandboxVm } from '../../types';
 import { withCourier } from '../../workspace/daytona/courier';
-import { E2BThreadSandbox } from '../../workspace/sandbox';
-import { clonePath, git, serialize, withCredential } from './git';
+import type { DaytonaSandbox } from '../../workspace/daytona/sandbox';
+import { clonePath, git, serialize } from './git';
 
 interface Machine {
   vm: SandboxVm;
@@ -220,37 +220,6 @@ function courierRemote({
   };
 }
 
-function firewallRemote({
-  branch,
-  path,
-  repository,
-  sandbox,
-}: {
-  branch: string;
-  path: string;
-  repository: string;
-  sandbox: Machine;
-}): PushRemote {
-  const url = sh(githubUrl(repository));
-  return {
-    fetchBranch: () =>
-      git({
-        command: `git fetch ${url} ${sh(`+refs/heads/${branch}:refs/remotes/origin/${branch}`)}`,
-        cwd: path,
-        sandbox,
-      }),
-    head: () => git({ command: `git ls-remote --symref ${url} HEAD`, sandbox }),
-    push: () =>
-      git({
-        command: `git push ${url} ${sh(`refs/heads/${branch}:refs/heads/${branch}`)}`,
-        cwd: path,
-        sandbox,
-      }),
-    unshallow: () =>
-      git({ command: 'git fetch --unshallow', cwd: path, sandbox }),
-  };
-}
-
 export async function withPushRemote<T>({
   branch,
   checkout,
@@ -263,17 +232,10 @@ export async function withPushRemote<T>({
   checkout: string;
   operation: (remote: PushRemote) => Promise<T>;
   repository: string;
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
   userId: string;
 }): Promise<T> {
   const target = { branch, path: clonePath(checkout), repository };
-  if (sandbox instanceof E2BThreadSandbox) {
-    return await withCredential({
-      operation: () => operation(firewallRemote({ ...target, sandbox })),
-      sandbox,
-      userId,
-    });
-  }
   const token = await requireToken(userId);
   return await serialize({
     key: sandbox.id,
@@ -296,16 +258,9 @@ export async function withCloneRemote<T>({
   branch?: string;
   operation: (remote: string) => Promise<T>;
   repository: string;
-  sandbox: ThreadSandbox;
+  sandbox: DaytonaSandbox;
   userId: string;
 }): Promise<T> {
-  if (sandbox instanceof E2BThreadSandbox) {
-    return await withCredential({
-      operation: () => operation(githubUrl(repository)),
-      sandbox,
-      userId,
-    });
-  }
   const token = await requireToken(userId);
   return await serialize({
     key: sandbox.id,
