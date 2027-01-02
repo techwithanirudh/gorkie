@@ -8,6 +8,7 @@ export type CommandHandler = (options: {
 
 export type SharedCommand = (options: {
   args: string;
+  channelId: string;
   isDM: boolean;
   prefix: string;
   userId: string;

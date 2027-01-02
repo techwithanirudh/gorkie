@@ -1,12 +1,13 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
+import { isIgnored } from '../../chat/message';
 import { channelContext } from '../../lib/context';
 import { chatChannelId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output, slackMessageSchema } from '../../types/tools/index';
 import {
-  assertReadableChannel,
+  assertReadableMessages,
   channelLabel,
   formatMessage,
   joinChannel,
@@ -57,10 +58,7 @@ export const listThreadsTool = createTool({
     }
 
     const chId = chatChannelId(id);
-    await assertReadableChannel({
-      channelId: chId,
-      currentThreadId: ctx.threadId,
-    });
+    await assertReadableMessages({ channelId: chId, ctx });
     await joinChannel(chId);
 
     // slack.listThreads drops every thread past `limit` on a page and still
@@ -78,7 +76,13 @@ export const listThreadsTool = createTool({
                 id: message.threadId,
                 replyCount: count,
                 lastReplyAt: latestAt,
-                rootMessage: formatMessage(message),
+                rootMessage: isIgnored(message)
+                  ? {
+                      ...formatMessage(message),
+                      attachments: [],
+                      text: '(left out: it starts with ##, ;; or aside ##, so it is not for you)',
+                    }
+                  : formatMessage(message),
               },
             ]
           : [];

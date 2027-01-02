@@ -192,7 +192,8 @@ before renaming or splitting anything, never from vibes.
 1. `bun run fix` (ultracite autofix)
 2. `bun run typecheck`
 3. `bun run check` and `bun run check:spelling`
-4. Ask the user to test their own running Slack instance when needed.
+4. `bun run test`
+5. Ask the user to test their own running Slack instance when needed.
 
 If you can't exercise a change through the running bot (Slack-facing
 behavior, sandbox interaction), say so explicitly instead of claiming it

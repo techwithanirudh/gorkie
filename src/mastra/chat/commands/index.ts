@@ -8,6 +8,7 @@ import { compact } from './compact';
 import { connections } from './connections';
 import { help } from './help';
 import { limits } from './limits';
+import { rfc } from './rfc';
 import { stop } from './stop';
 
 export const threadCommands = new Map<string, CommandHandler>(
@@ -22,6 +23,7 @@ const sharedCommands = new Map<string, SharedCommand>(
     help,
     limits,
     mcps: connections,
+    rfc,
     unban,
   })
 );
@@ -60,6 +62,7 @@ export async function handleCommand({
   }
   const text = await runShared({
     args,
+    channelId: thread.channelId,
     isDM: thread.isDM,
     name: name.toLowerCase(),
     prefix: '!',

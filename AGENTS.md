@@ -85,6 +85,7 @@ After code changes:
 
 1. `bun run typecheck`
 2. `bun run check` (Biome/ultracite) and `bun run check:spelling`
+3. `bun run test`
 
 ## Resources
 

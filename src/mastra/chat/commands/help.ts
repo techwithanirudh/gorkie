@@ -12,6 +12,7 @@ export const commandList = (userId: string) =>
       ['!help', 'show this list'],
       ['!limits', 'see how much of your usage limits you have used'],
       ['!connections', 'your MCP servers, integrations and GitHub'],
+      ['!rfc', "see what this channel's topic and description let me do"],
     ]),
     '',
     '*In a thread only:*',
@@ -32,7 +33,7 @@ export const commandList = (userId: string) =>
       : []),
     '',
     'To ask me something, mention me. Custom instructions, GitHub, MCP servers and scheduled tasks live in the *Home* tab.',
-    'In a thread I follow, start a message with `##` or `--` to talk without pulling me in.',
+    'Start a message with `##`, `;;` or `aside ##` and I ignore it, even if it mentions me. In a thread I follow, `--` works too.',
   ].join('\n');
 
 export const help: SharedCommand = async ({ userId }) =>

@@ -2,12 +2,13 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { summarizer } from '../../agents/summarizer';
 import { slack } from '../../chat/client';
+import { isIgnored } from '../../chat/message';
 import { threadReads } from '../../config';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output } from '../../types/tools/index';
 import {
-  assertReadableChannel,
+  assertReadableMessages,
   channelLabel,
   joinChannel,
   slackDate,
@@ -56,16 +57,25 @@ export const summarizeThreadTool = createTool({
     const target = slackThreadId({ threadId: suppliedThreadId });
 
     const channelId = slack.channelIdFromThreadId(target);
-    await assertReadableChannel({ channelId, currentThreadId: ctx.threadId });
+    const scope = await assertReadableMessages({
+      channelId,
+      ctx,
+      threadId: target,
+    });
     await joinChannel(channelId);
 
     spendSlackCall(context.requestContext);
-    const { messages, nextCursor } = await slack.fetchMessages(target, {
-      limit: threadReads.maxMessages,
-      direction: 'backward',
-    });
+    const { messages: fetched, nextCursor } = await slack.fetchMessages(
+      target,
+      { limit: threadReads.maxMessages, direction: 'backward' }
+    );
+    const messages = fetched.filter(
+      (message) =>
+        message.author.isMe ||
+        !(isIgnored(message) || (scope === 'mentions' && !message.isMention))
+    );
     if (messages.length === 0) {
-      throw new Error('No messages found in the thread.');
+      throw new Error('No messages I can read were found in the thread.');
     }
 
     const lines = messages.map((message, index) => {
@@ -89,14 +99,23 @@ export const summarizeThreadTool = createTool({
     const read = fitting < 0 ? lines : lines.slice(-fitting);
     const transcript = read.join('\n');
     const oldest = messages.at(-read.length);
-    const note =
+    const omitted = fetched.length - messages.length;
+    const leftOut =
+      omitted > 0
+        ? `Left out: ${omitted} messages, ${scope === 'mentions' ? "because the channel's topic or description lets AI agents read only what mentions them" : 'side comments not meant for AI agents'}. Say the thread holds more than this covers.`
+        : '';
+    const tooLong =
       oldest && (nextCursor || read.length < lines.length)
         ? `This thread was too long to read whole. Only its newest ${read.length} messages were used, back to ${slackDate(oldest.id)}, so tell the person that. Older ones: read_conversation_history with this thread and cursor ${oldest.id}.`
-        : undefined;
+        : '';
 
-    const focus = instructions
-      ? `Focus requested by the user: ${instructions}\n\n`
-      : '';
+    const focus = [
+      leftOut,
+      instructions ? `Focus requested by the user: ${instructions}` : '',
+    ]
+      .filter(Boolean)
+      .map((line) => `${line}\n\n`)
+      .join('');
     const { text } = question
       ? await summarizer.generate(
           `${focus}<question>\n${question}\n</question>\n\n<transcript>\n${transcript}\n</transcript>`,
@@ -112,7 +131,7 @@ export const summarizeThreadTool = createTool({
     return {
       messageCount: read.length,
       summary: text,
-      note,
+      note: [tooLong, leftOut].filter(Boolean).join(' ') || undefined,
     };
   },
 });

@@ -1,13 +1,13 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { slack } from '../../chat/client';
-import { isComment } from '../../chat/message';
+import { isComment, isIgnored } from '../../chat/message';
 import { channelContext } from '../../lib/context';
 import { chatChannelId, parseSlackId, rawId } from '../../lib/ids';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { input, output, slackMessageSchema } from '../../types/tools/index';
 import {
-  assertReadableChannel,
+  assertReadableMessages,
   channelLabel,
   formatMessage,
   joinChannel,
@@ -42,7 +42,7 @@ export const readConversationHistoryTool = createTool({
       .boolean()
       .default(false)
       .describe(
-        'Include messages whose first line starts with ##, -- or an em dash. People use those for side remarks they are not asking you to act on, so they are left out unless you ask for them. The result says so when any were dropped.'
+        'Include messages that start with ##, ;;, aside ##, -- or an em dash. People use those for side remarks they are not asking you to act on, so they are left out unless you ask for them. The result says so when any were dropped.'
       ),
   }),
   outputSchema: output({
@@ -90,9 +90,10 @@ export const readConversationHistoryTool = createTool({
     }
 
     const chId = chatChannelId(resolvedChannelId);
-    await assertReadableChannel({
+    const scope = await assertReadableMessages({
       channelId: chId,
-      currentThreadId: ctx.threadId,
+      ctx,
+      threadId: tid,
     });
     await joinChannel(chId);
 
@@ -102,15 +103,24 @@ export const readConversationHistoryTool = createTool({
       ? await slack.fetchMessages(tid, { limit, cursor })
       : await slack.fetchChannelMessages(chId, { limit, cursor });
 
+    const readable =
+      scope === 'mentions'
+        ? result.messages.filter(
+            ({ author, isMention }) => author.isMe || isMention
+          )
+        : result.messages;
     const isDM = rawId(chId).startsWith('D');
-    const kept =
-      includeComments || isDM
-        ? result.messages
-        : result.messages.filter(
-            (message) =>
-              message.isMention || message.author.isMe || !isComment(message)
-          );
-    const omitted = result.messages.length - kept.length;
+    const kept = includeComments
+      ? readable
+      : readable.filter(
+          (message) =>
+            message.author.isMe ||
+            !(
+              isIgnored(message) ||
+              (!(isDM || message.isMention) && isComment(message))
+            )
+        );
+    const omitted = readable.length - kept.length;
 
     const unreadThreads = tid
       ? []
@@ -140,7 +150,10 @@ export const readConversationHistoryTool = createTool({
           ? `Not read: anything before ${slackDate(result.nextCursor)}. Pass nextCursor for the page before this one.`
           : '',
         omitted > 0
-          ? `Left out: ${omitted} side comments starting with ##, -- or an em dash, which nobody addressed to you. Pass includeComments: true if you need them.`
+          ? `Left out: ${omitted} side comments starting with ##, ;;, aside ##, -- or an em dash, which nobody addressed to you. Pass includeComments: true if you need them.`
+          : '',
+        scope === 'mentions'
+          ? "This channel's topic or description keeps AI agents from reading it, so only messages that mention you are here."
           : '',
         unreadReplies > 0 || result.nextCursor
           ? 'Read what the question needs, and tell the person what you did not read.'

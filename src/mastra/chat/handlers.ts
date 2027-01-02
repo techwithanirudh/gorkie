@@ -9,6 +9,7 @@ import { isUserAllowed } from '../lib/allowed-users';
 import { limitRefusal } from '../lib/limits';
 import { logger } from '../lib/logger';
 import { memoryThread, suspendedRun } from '../lib/memory';
+import { admitsMessage, mayFollowThreads } from './agent-rules';
 import { followUpActionPrefix } from './answer';
 import { attachments } from './attachments';
 import { slack } from './client';
@@ -17,7 +18,12 @@ import { wasStoppedByUser } from './commands/stop';
 import { shouldRespond } from './gate';
 import { withHistory } from './history';
 import { chat, getMastra } from './instance';
-import { neutralizeBroadcasts, newerMessage } from './message';
+import {
+  isStopText,
+  neutralizeBroadcasts,
+  newerMessage,
+  rawText,
+} from './message';
 import { banRefusal } from './moderation/cards';
 import { banStatus } from './moderation/gate';
 import { notify } from './notify';
@@ -227,6 +233,9 @@ async function rootMentionsBot({
   thread: Thread;
 }): Promise<boolean> {
   const { channel, threadTs } = slack.decodeThreadId(thread.id);
+  if (!mayFollowThreads(await slack.policy.rules(channel))) {
+    return false;
+  }
   const replies = await slack.webClient.conversations
     .replies({ channel, ts: threadTs, limit: 1 })
     .catch((error: unknown) => {
@@ -416,8 +425,11 @@ export async function onMention(
   }
   await admitTurn({
     afterAdmit: async () => {
-      const { threadTs } = slack.decodeThreadId(message.threadId);
-      if ([...skipped, message].some(({ id }) => id === threadTs)) {
+      const { channel, threadTs } = slack.decodeThreadId(message.threadId);
+      if (
+        [...skipped, message].some(({ id }) => id === threadTs) &&
+        mayFollowThreads(await slack.policy.rules(channel))
+      ) {
         await setThreadState({
           thread,
           patch: { respondOnThreadMessages: true },
@@ -449,12 +461,25 @@ export async function onSubscribedMessage(
   ) {
     return;
   }
-  // Without the saved state there may be a choice this would overwrite.
-  const isFollowingThread =
-    state?.respondOnThreadMessages ??
-    (await rootMentionsBot({ remember: state !== null, thread }));
+  // A mention is answered either way, and in a channel that limits reading the
+  // thread root may not be read to find out.
   const mentioned = [...skipped, message].some(({ isMention }) => isMention);
-  if (!(isFollowingThread || mentioned)) {
+  // A tag that rules out following must not leave a run nobody can stop. Read
+  // from what is known, because !stop never waits for a lookup.
+  const stopping =
+    isStopText(rawText(message)) &&
+    !mayFollowThreads(
+      slack.policy.lastKnown(slack.decodeThreadId(thread.id).channel)
+    );
+  // Without the saved state there may be a choice this would overwrite.
+  if (
+    !(
+      mentioned ||
+      stopping ||
+      (state?.respondOnThreadMessages ??
+        (await rootMentionsBot({ remember: state !== null, thread })))
+    )
+  ) {
     return;
   }
   await admitTurn({
@@ -566,6 +591,18 @@ async function refusedApproval(event: ActionEvent): Promise<boolean> {
 }
 
 export const onAction: ActionChannelHandler = async (event, defaultHandler) => {
+  // Buttons outlive the tag being added, and gorkie may be unable to leave.
+  if (
+    event.thread &&
+    !admitsMessage({
+      mentionsBot: true,
+      rules: await slack.policy.rules(
+        slack.decodeThreadId(event.thread.id).channel
+      ),
+    })
+  ) {
+    return;
+  }
   if (
     await refusedByBan({
       author: event.user,

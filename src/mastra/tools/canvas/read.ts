@@ -29,7 +29,7 @@ export const readCanvasTool = createTool({
     const ctx = channelContext(context.requestContext);
     const { html, title } = await readCanvasHtml({
       canvasId,
-      currentThreadId: ctx.threadId,
+      ctx,
     });
     return { canvasId, title, html };
   },

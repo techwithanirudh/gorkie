@@ -163,6 +163,7 @@ bun run build:daytona-image # Build the configured sandbox image
 bun run typecheck
 bun run check           # Biome/ultracite
 bun run check:spelling
+bun run test            # Unit tests, with a fake Slack
 bun run check-deps      # Patch markers and upstream strings gorkie relies on
 bun run smoke           # Typecheck, lint, check-deps, drizzle check, build
 ```

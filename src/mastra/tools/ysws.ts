@@ -169,6 +169,12 @@ const EMBASSY_EVENT =
 // bot posts every item added, repriced or deleted there (India region prices),
 // so replaying its history oldest first rebuilds the current shop.
 async function embassy(): Promise<YswsItem[]> {
+  const { restrictions } = await slack.policy.rules(EMBASSY_TRACKER_CHANNEL);
+  if (restrictions.has('no-agent-reads')) {
+    throw new Error(
+      'embassy: the tracker channel keeps agents from reading it'
+    );
+  }
   const texts: string[] = [];
   for await (const page of slack.webClient.paginate('conversations.history', {
     channel: EMBASSY_TRACKER_CHANNEL,

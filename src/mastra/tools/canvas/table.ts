@@ -4,6 +4,7 @@ import { slack } from '../../chat/client';
 import { channelContext } from '../../lib/context';
 import { spendSlackCall } from '../../lib/slack-budget';
 import { slackError } from '../../lib/slack-error';
+import type { ChannelContext } from '../../types';
 import {
   type CanvasBlock,
   type CanvasTableBlock,
@@ -112,15 +113,15 @@ function patchTable({
 async function assertTableWritten({
   canvasId,
   expected,
-  currentThreadId,
+  ctx,
   tablesBefore,
 }: {
   canvasId: string;
-  currentThreadId?: string;
+  ctx: ChannelContext;
   expected: CanvasTableBlock;
   tablesBefore: number;
 }): Promise<void> {
-  const { html } = await readCanvasHtml({ canvasId, currentThreadId });
+  const { html } = await readCanvasHtml({ canvasId, ctx });
   const tables = tableBlocks(canvasHtmlToBlocks(html));
   if (tables.length !== tablesBefore) {
     throw new Error(
@@ -187,7 +188,7 @@ export const updateCanvasTableTool = createTool({
     const ctx = channelContext(context.requestContext);
     const { html, title } = await readCanvasHtml({
       canvasId,
-      currentThreadId: ctx.threadId,
+      ctx,
     });
     const parsed = canvasHtmlToBlocks(html);
     // The HTML starts with the title as an h1, and a replace adds the title
@@ -233,7 +234,7 @@ export const updateCanvasTableTool = createTool({
       });
     await assertTableWritten({
       canvasId,
-      currentThreadId: ctx.threadId,
+      ctx,
       expected: next,
       tablesBefore: tables.length,
     });

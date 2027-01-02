@@ -39,6 +39,7 @@ export const onSlashCommand: SlashCommandChannelHandler = async (event) => {
   const name = word.toLowerCase() || 'help';
   const answer = await runShared({
     args,
+    channelId: event.channel.id,
     isDM: event.channel.isDM,
     name,
     prefix: `${event.command} `,

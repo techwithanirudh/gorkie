@@ -22,6 +22,12 @@ export const membersPageSchema = z.looseObject({
   members: z.array(z.string()).optional(),
 });
 
+// What the Slack adapter keeps in a channel's metadata.
+export const channelTextSchema = z.looseObject({
+  purpose: z.string().optional(),
+  topic: z.string().optional(),
+});
+
 export const slackErrorSchema = z.looseObject({
   data: z.looseObject({ error: z.string().optional() }).optional(),
 });
