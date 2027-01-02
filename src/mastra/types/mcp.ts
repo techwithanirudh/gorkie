@@ -21,7 +21,16 @@ export const mcpServerSchema = z.object({
       'Letters, numbers, dashes, and underscores only.'
     ),
   url: z.url(),
-  token: z.string().min(1).max(2000).optional(),
+  token: z
+    .string()
+    .min(1)
+    .max(2000)
+    // Sent as a header, which only carries Latin-1 and no line breaks.
+    .regex(
+      /^[\x20-\x7e\xa0-\xff]+$/,
+      'This token has a character that cannot be sent. Paste it again.'
+    )
+    .optional(),
   permission: toolPermissionSchema.default('write'),
 });
 
