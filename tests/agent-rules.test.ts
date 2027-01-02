@@ -6,7 +6,7 @@ import {
   mayFollowThreads,
   parseAgentRules,
   unknownRules,
-} from './agent-rules';
+} from '../src/mastra/chat/agent-rules';
 
 const hidden = (text: string) =>
   [...text]

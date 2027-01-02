@@ -1,6 +1,5 @@
 import { env } from '@/env';
 export const sandbox = {
-  template: 'gorkie-workspace:2.0',
   executionTimeout: 15 * 60 * 1000,
   autoBackgroundMs: 2 * 60 * 1000,
   // Starting a command takes under 2s on a healthy sandbox. A hung one took
@@ -10,10 +9,21 @@ export const sandbox = {
   codeModeTimeoutMs: 5 * 60 * 1000,
   maxJobs: 3,
   timeout: 16 * 60 * 1000,
-  // A cold clone or a large push runs well past E2B's 60s request default, and
-  // a timeout there retries the whole clone inside the credential window.
+  // A cold clone or a large push runs well past the 60s a command gets by
+  // default.
   gitTimeout: 5 * 60 * 1000,
   workdir: '/home/user',
+  daytona: {
+    image: 'gorkie-workspace-2.0',
+    // Daytona counts physical cores: 1 is 2 vCPUs.
+    cores: 1,
+    memoryMib: 1024,
+    diskMaxMib: 20 * 1024,
+    // Daytona bills a stopped sandbox's disk, so an unused one is deleted.
+    idleExpirySeconds: 7 * 24 * 60 * 60,
+    courierTimeoutSeconds: 15 * 60,
+    maxTransferBytes: 1_000_000_000,
+  },
 };
 
 // Cloudflare deletes an account made by `wrangler deploy --temporary` after this
@@ -215,4 +225,6 @@ export const optIn = {
 
 export const database = {
   connectAttemptTimeoutMs: 2000,
+  // A text this long is saved once per workflow snapshot, however often it repeats.
+  sharedTextMinChars: 4096,
 };

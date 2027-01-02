@@ -2,7 +2,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Agent } from '@mastra/core/agent';
 import type { Mastra } from '@mastra/core/mastra';
 import { agent as agentConfig, shutdown } from '../config';
+import { takeUnfinishedTurns } from '../db/queries/turns';
 import { logger } from '../lib/logger';
+import { isRunSuspended } from '../lib/memory';
 import { tellLostTasks, unfinishedTasks } from './lost-tasks';
 import { isReporting } from './report-task';
 import { closeActivity, runContexts } from './status';
@@ -67,16 +69,13 @@ export async function drainTurns({
     const active = orchestrator.listActiveThreadRuns();
     const parked = await Promise.all(
       active.map((run) =>
-        orchestrator
-          .listSuspendedRuns({ threadId: run.threadId })
-          .then(({ runs }) => runs.some(({ runId }) => runId === run.runId))
-          .catch((error: unknown) => {
-            logger.debug('[shutdown] could not check a run for suspension', {
-              error,
-              threadId: run.threadId,
-            });
-            return false;
-          })
+        isRunSuspended(run.runId).catch((error: unknown) => {
+          logger.debug('[shutdown] could not check a run for suspension', {
+            error,
+            threadId: run.threadId,
+          });
+          return false;
+        })
       )
     );
     return active.filter((_, index) => !parked[index]);
@@ -123,5 +122,10 @@ export async function drainTurns({
     check: async () => hasTurns() || (await running()).length > 0,
     intervalMs: 250,
     until: deadline,
+  });
+  // Everyone still waiting has been told by now, so the next start must not
+  // take these for a crash.
+  await takeUnfinishedTurns(new Date()).catch((error: unknown) => {
+    logger.warn('[shutdown] could not clear the unfinished turns', { error });
   });
 }

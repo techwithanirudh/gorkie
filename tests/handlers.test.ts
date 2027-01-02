@@ -10,15 +10,15 @@ import {
 } from 'bun:test';
 import { RequestContext } from '@mastra/core/request-context';
 import { type ActionEvent, Message, parseMarkdown, type Thread } from 'chat';
-import * as limits from '../lib/limits';
-import { parseAgentRules, unknownRules } from './agent-rules';
-import { followUpActionPrefix } from './answer';
-import { slack } from './client';
-import * as commands from './commands';
-import { onAction, onSubscribedMessage } from './handlers';
-import * as bans from './moderation/gate';
-import * as send from './send';
-import * as threads from './state';
+import { parseAgentRules, unknownRules } from '../src/mastra/chat/agent-rules';
+import { followUpActionPrefix } from '../src/mastra/chat/answer';
+import { slack } from '../src/mastra/chat/client';
+import * as commands from '../src/mastra/chat/commands';
+import { onAction, onSubscribedMessage } from '../src/mastra/chat/handlers';
+import * as bans from '../src/mastra/chat/moderation/gate';
+import * as send from '../src/mastra/chat/send';
+import * as threads from '../src/mastra/chat/state';
+import * as limits from '../src/mastra/lib/limits';
 
 const threadId = 'slack:C0CHANNEL0:1700000000.000001';
 const thread: Thread = Object.assign(Object.create(null), { id: threadId });

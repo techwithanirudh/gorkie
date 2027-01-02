@@ -1,12 +1,11 @@
 import { RequestContext } from '@mastra/core/request-context';
 import type { ProcessHandle } from '@mastra/core/workspace';
-import type { E2BSandbox } from '@mastra/e2b';
-import { Sandbox } from 'e2b';
-import { env } from '@/env';
 import { sandbox as config } from '../config';
 import { logger } from '../lib/logger';
 import type { Job, JobEnd } from '../types/jobs';
+import type { DaytonaSandbox } from './daytona/sandbox';
 import { getSandbox } from './index';
+import { hasRunningSandbox } from './sandbox';
 
 const jobs = new Map<string, Map<string, Job>>();
 const restored = new Set<string>();
@@ -63,7 +62,7 @@ export async function restoreJobs({
   sandbox,
   threadId,
 }: {
-  sandbox: E2BSandbox;
+  sandbox: DaytonaSandbox;
   threadId: string;
 }): Promise<void> {
   if (restored.has(threadId)) {
@@ -117,11 +116,7 @@ async function restoreLiveJobs(threadId: string): Promise<void> {
   if (restored.has(threadId)) {
     return;
   }
-  const live = await Sandbox.list({
-    apiKey: env.E2B_API_KEY,
-    query: { metadata: { 'thread-id': threadId }, state: ['running'] },
-  }).nextItems();
-  if (live.length === 0) {
+  if (!(await hasRunningSandbox(threadId))) {
     return;
   }
   const sandbox = await getSandbox(

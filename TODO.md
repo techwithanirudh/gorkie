@@ -84,8 +84,12 @@ Three surfaces that are shipped, reachable by real people, and never verified en
 
 From the 2026-12-25 cleanup branch:
 
-- [ ] A crash loses the messages that are waiting for their turn. `chat/turn-line.ts`
+- [x] A crash loses the messages that are waiting for their turn. `chat/turn-line.ts`
   keeps them in memory; a clean shutdown tells each sender, a crash tells nobody.
+  Done 2026-12-31: every message gorkie takes is a row in `unfinished_turns`
+  until its turn ends, and the next start tells whoever is left
+  (`chat/lost-tasks.ts`). Not covered: a run resumed by an approval card, and a
+  scheduled run, because neither goes through `chat/handlers.ts`.
 - [ ] An approval card nobody answers never expires. Its turn holds the thread,
   so later messages wait until the card is answered or someone sends `!stop`.
 - [ ] A one-off schedule skipped because its creator is banned, is not opted in or
@@ -130,7 +134,7 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   card was gorkie's only reply. Re-shown to people who had opted in and then
   left #gorkie; that is intended (membership of #gorkie is the opt-in), so
   not changed. Whether gorkie should answer in #ysws-finder at all is open.
-- [ ] The opt-in button fails for everyone: 519 `[onboarding] failed to opt
+- [x] The opt-in button fails for everyone: 519 `[onboarding] failed to opt
   in` from 146 users in 14 days, every one `missing_scope`
   (`channels:write.invites`). `slack-manifest.json` lists the scope but the
   installed app lacks it. `onboarding.ts` lets someone in only after the
@@ -138,6 +142,9 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   so nobody is added and dropped again any more. The production reinstall
   with that scope was denied, so set `OPT_IN_INVITER_TOKEN` and confirm that
   invites work.
+  Done 2026-12-31: invites through `OPT_IN_INVITER_TOKEN` work, with no failure
+  in 7 days. When an invite fails anyway, the acceptance is saved in
+  `user_settings.opted_in_at`, so opting in no longer depends on the scope.
 - [ ] Langfuse ingestion has been suspended (usage threshold) since about
   2026-12-02 12:42 UTC: traces, thumbs scores and `submit_feedback` reports
   since then were dropped while gorkie told users feedback was saved. Local
@@ -159,6 +166,13 @@ From the 2026-12-04 production review (prod database read-only over an SSH tunne
   1.3 GB, and the watchdog killed the thrashing process at 06:31 UTC. Patched
   to keep those fields on the latest step only; a 40-step approval repro went
   from 270 MB of snapshots to 53 MB, now linear in steps.
+  Third cause found 2026-12-31: a suspended run still holds each viewed image
+  about ten times, saved once for `agentic-loop` and again for
+  `executionWorkflow`, up to 204 MB each. `Agent.listSuspendedRuns` loads all of
+  a thread's saves at once, up to 407 MB in one thread. `db/snapshots.ts` now
+  saves each long text once: eight production saves of 10 to 33 MB pack to 2 to
+  10 MB. Left: saves from before this stay large until they are packed or
+  removed, and suspended runs are never cleaned up.
 - [ ] Turns that end with only reasoning: 28 `turn ended without a reply` in
   14 days; in `16f1a425` the last step is 10,042 characters of reasoning with
   `finishReason: stop` and no text. Unproven as the general cause.
@@ -248,19 +262,21 @@ Full-read reviews of tools, GitHub and workspace, App Home and prompts (2026-11-
 - [ ] Add the three strings `mcp/errors.ts` strips from `@mastra/mcp` errors to
   `scripts/check-deps.ts`: `Failed to connect to MCP server `, ` (HTTP ` and
   `Error POSTing to endpoint: `.
-- [ ] Opted-in people get the opt-in card for a few seconds after a restart
-  (suspected). `index.ts:128-135` runs `buildAllowlist()` after Socket Mode
+- [x] Opted-in people get the opt-in card for a few seconds after a restart
+  (confirmed 2026-12-31). `index.ts:128-135` runs `buildAllowlist()` after Socket Mode
   connects, and until the list is read `isUserAllowed` returns `false`
   (`lib/allowed-users.ts:13`). Schedules are not affected, because the workers
   start after it. Trigger: a mention between connect and
   `[allowlist] opt-in cache built`. Fix: build the allowlist before
   `channels.initialize` resolves, or have `isUserAllowed` await a first-build
   promise.
-- [ ] Opt-in to a private `OPT_IN_CHANNEL` cannot complete (confirmed, only
+  Done 2026-12-31: `index.ts` builds the list before `channels.initialize`.
+- [x] Opt-in to a private `OPT_IN_CHANNEL` cannot complete (confirmed, only
   if the channel is private). The manifest has `channels:write.invites` but
   not `groups:write.invites`, so the invite at `chat/onboarding.ts:69` fails
   and the person is told to join it themselves, which a private channel does
   not allow.
+  Done 2026-12-31: a failed invite saves the acceptance instead.
 
 Round 2 cleanup (2026-11-30):
 

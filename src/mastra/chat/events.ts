@@ -1,3 +1,6 @@
+import { env } from '@/env';
+import { addAllowedUser } from '../lib/allowed-users';
+import { rawId } from '../lib/ids';
 import { registerAppHome } from './app-home';
 import { slack } from './client';
 import { onAgentSessionStopped } from './commands/stop';
@@ -26,6 +29,11 @@ export function registerEvents(): void {
   registerModeration();
 
   bot.onAction(optInIds.accept, guarded(acceptOptIn));
+  bot.onMemberJoinedChannel((event) => {
+    if (rawId(event.channelId) === env.OPT_IN_CHANNEL) {
+      addAllowedUser(event.userId);
+    }
+  });
 
   bot.onAction(feedbackIds.action, guarded(onFeedbackClick));
   bot.onModalSubmit(

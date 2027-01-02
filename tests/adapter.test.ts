@@ -10,8 +10,8 @@ import {
   test,
 } from 'bun:test';
 import { SlackAdapter } from '@chat-adapter/slack';
-import { SlackAgentAdapter } from './adapter';
-import { parseAgentRules } from './agent-rules';
+import { SlackAgentAdapter } from '../src/mastra/chat/adapter';
+import { parseAgentRules } from '../src/mastra/chat/agent-rules';
 
 const bot = 'U0BOT00000';
 

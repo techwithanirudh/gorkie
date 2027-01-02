@@ -1,34 +1,25 @@
 import { createHash } from 'node:crypto';
-import { E2BSandbox } from '@mastra/e2b';
-import { env } from '@/env';
-import { agentmail, sandbox as config } from '../config';
+import { agentmail } from '../config';
+import { DaytonaSandbox, findDaytonaSandbox } from './daytona/sandbox';
 
-export function createSandbox(threadId: string): E2BSandbox {
-  const id = `gorkie-${createHash('sha256').update(threadId).digest('hex').slice(0, 32)}`;
+const sandboxEnv = {
+  SSL_CERT_FILE: '/usr/lib/ssl/cert.pem',
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_AUTHOR_NAME: 'gorkie-agent',
+  GIT_AUTHOR_EMAIL: agentmail.inbox,
+  GIT_COMMITTER_NAME: 'gorkie-agent',
+  GIT_COMMITTER_EMAIL: agentmail.inbox,
+};
 
-  const sandbox: E2BSandbox = new E2BSandbox({
-    id,
-    apiKey: env.E2B_API_KEY,
-    template: config.template,
-    network: { rules: {}, allowPublicTraffic: false },
-    env: {
-      SSL_CERT_FILE: '/usr/lib/ssl/cert.pem',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_AUTHOR_NAME: 'gorkie-agent',
-      GIT_AUTHOR_EMAIL: agentmail.inbox,
-      GIT_COMMITTER_NAME: 'gorkie-agent',
-      GIT_COMMITTER_EMAIL: agentmail.inbox,
-    },
-    metadata: { 'thread-id': threadId },
-    timeout: config.timeout,
-    // A crash inside a GitHub credential window leaves its rule on the sandbox,
-    // and create options do not apply when reconnecting. Failing here fails the
-    // start, which is the safe outcome.
-    onStart: async ({ outcome }) => {
-      if (outcome !== 'created') {
-        await sandbox.e2b.updateNetwork({ rules: {} });
-      }
-    },
-  });
-  return sandbox;
+const sandboxName = (threadId: string): string =>
+  `gorkie-${createHash('sha256').update(threadId).digest('hex').slice(0, 32)}`;
+
+export function createSandbox(threadId: string): DaytonaSandbox {
+  return new DaytonaSandbox({ env: sandboxEnv, id: sandboxName(threadId) });
+}
+
+// Looks without touching: a lookup that starts a stopped sandbox would bill it.
+export async function hasRunningSandbox(threadId: string): Promise<boolean> {
+  const sandbox = await findDaytonaSandbox(sandboxName(threadId));
+  return sandbox?.state === 'started';
 }

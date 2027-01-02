@@ -27,7 +27,7 @@ Newest first. The bracketed label is the `TODO.md` section the item came from.
 
   Not true, as it turned out: that a bot can read a public channel without joining. Slack allows that only for user tokens, so a channel that rules out members cannot be read either.
 
-  First tests in the repo: `bun run test`. `scripts/test-env.ts` replaces the environment and answers every Slack call, so a test cannot reach Slack.
+  First tests in the repo: `bun run test`. `tests/setup.ts` replaces the environment and answers every Slack call, so a test cannot reach Slack.
 
 ## 2026-12-25
 

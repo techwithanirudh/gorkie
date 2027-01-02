@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { SlackAdapter } from '@chat-adapter/slack';
-import { ChannelPolicy } from './channel-policy';
+import { ChannelPolicy } from '../src/mastra/chat/channel-policy';
 
 const channel = 'C0CHANNEL0';
 const membersTag = '!--no-agents-as-members--!';

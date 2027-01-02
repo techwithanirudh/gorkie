@@ -1,5 +1,5 @@
 import { detectMediaType } from '@ai-sdk/provider-utils';
-import type { E2BSandbox } from '@mastra/e2b';
+import type { DaytonaSandbox } from '../workspace/daytona/sandbox';
 
 const byteUnits = ['B', 'KB', 'MB', 'GB'];
 
@@ -31,10 +31,10 @@ export async function readSandboxImage({
 }: {
   maxBytes: number;
   path: string;
-  sandbox: E2BSandbox;
+  sandbox: DaytonaSandbox;
 }): Promise<{ data: Buffer; mediaType: string }> {
   const { size } = await sandbox.retryOnDead(() =>
-    sandbox.e2b.files.getInfo(path)
+    sandbox.vm.files.getInfo(path)
   );
   if (size > maxBytes) {
     throw new Error(
@@ -43,7 +43,7 @@ export async function readSandboxImage({
   }
   const data = Buffer.from(
     await sandbox.retryOnDead(() =>
-      sandbox.e2b.files.read(path, { format: 'bytes' })
+      sandbox.vm.files.read(path, { format: 'bytes' })
     )
   );
   const mediaType = viewableImageType(data);

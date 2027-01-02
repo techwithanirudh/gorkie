@@ -70,7 +70,7 @@ export const sandbox = {
     try {
       const sandbox = await getSandbox(requestContext);
       await sandbox.retryOnDead(() =>
-        sandbox.e2b.setTimeout(sandboxConfig.timeout)
+        sandbox.vm.setTimeout(sandboxConfig.timeout)
       );
     } catch (error) {
       logger.debug('[sandbox] failed to extend lifetime', { error });

@@ -6,6 +6,7 @@ export function functionSchema<T>() {
 
 export type MastraStopCondition = (options: {
   steps: Array<{
+    finishReason?: string;
     toolCalls?: Array<{ toolCallId?: string }>;
     toolResults?: Array<{
       output?: unknown;

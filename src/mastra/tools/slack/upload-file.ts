@@ -35,7 +35,7 @@ async function sendToSlack({
     throw new Error('Slack did not return an upload URL.');
   }
   const source = await sandbox.retryOnDead(() =>
-    sandbox.e2b.files.read(path, { format: 'stream', signal })
+    sandbox.vm.files.read(path, { format: 'stream', signal })
   );
   let uploaded = 0;
   const body = source.pipeThrough(
@@ -58,7 +58,7 @@ async function sendToSlack({
   if (!sent.ok) {
     throw new Error(`Upload to Slack failed with ${sent.status}.`);
   }
-  // A stream E2B reclaims server-side ends cleanly rather than erroring, and
+  // A stream the sandbox provider reclaims ends cleanly rather than erroring, and
   // Slack accepts a body shorter than the promised length, so a truncated
   // file would otherwise publish looking intact.
   if (uploaded !== size) {
@@ -134,7 +134,7 @@ export const uploadFileTool = createTool({
     for (const { path, filename } of files) {
       // biome-ignore lint/performance/noAwaitInLoops: when the sandbox has timed out, retryOnDead restarts it for one call and fails the others beside it
       const { size } = await sandbox
-        .retryOnDead(() => sandbox.e2b.files.getInfo(path))
+        .retryOnDead(() => sandbox.vm.files.getInfo(path))
         .catch((error: unknown) => {
           throw notPosted({ error, path });
         });
