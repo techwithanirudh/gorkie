@@ -114,6 +114,27 @@ describe('joining and leaving', () => {
     ).toBe(true);
   });
 
+  test('leaves when a read that does not know about membership won', async () => {
+    const { info, leave, policy } = fakeSlack({
+      isMember: true,
+      topic: membersTag,
+    });
+    const answer = await info();
+    const slow = Promise.withResolvers<typeof answer>();
+    info.mockImplementationOnce(() => slow.promise);
+    const early = policy.refresh(channel);
+    await Bun.sleep(1);
+    await policy.learn({
+      channelId: channel,
+      details: { isDM: false, topic: membersTag },
+      readAt: performance.now(),
+    });
+    expect(leave).not.toHaveBeenCalled();
+    slow.resolve(answer);
+    await early;
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
   test('a failed leave is survived', async () => {
     const { leave, policy } = fakeSlack({ isMember: true, topic: membersTag });
     leave.mockImplementation(() => Promise.reject(new Error('missing_scope')));

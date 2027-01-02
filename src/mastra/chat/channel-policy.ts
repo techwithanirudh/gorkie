@@ -93,16 +93,19 @@ export class ChannelPolicy {
     if (readAt < (this.changedAt.get(id) ?? 0)) {
       return await this.rules(id);
     }
-    const entry = this.entries.get(id);
-    if (entry && entry.readAt > readAt) {
-      return entry.rules;
+    let entry = this.entries.get(id);
+    if (!entry || entry.readAt <= readAt) {
+      entry = { readAt, rules: parseAgentRules(details) };
+      this.entries.set(id, entry);
     }
-    const rules = parseAgentRules(details);
-    this.entries.set(id, { readAt, rules });
-    if (details.isMember && rules.restrictions.has('no-agents-as-members')) {
+    // Even when a newer read won, because not every read knows about membership.
+    if (
+      details.isMember &&
+      entry.rules.restrictions.has('no-agents-as-members')
+    ) {
       await this.leave(id);
     }
-    return rules;
+    return entry.rules;
   }
 
   async join(channelId: string): Promise<void> {

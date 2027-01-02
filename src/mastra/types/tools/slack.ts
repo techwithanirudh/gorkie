@@ -29,12 +29,14 @@ const contextMessageSchema = z
   .looseObject({
     channel_id: z.string().optional(),
     text: z.string().optional(),
+    user_id: z.string().optional(),
   })
   .transform((message) => ({
     text: message.text ?? '',
     channelId: message.channel_id
       ? chatChannelId(message.channel_id)
       : undefined,
+    userId: message.user_id,
   }));
 
 export const searchResponseSchema = z.looseObject({

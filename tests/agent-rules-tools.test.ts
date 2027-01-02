@@ -239,7 +239,7 @@ describe('no-agent-reads', () => {
     await expect(open()).rejects.toThrow('keeps AI agents from reading');
   });
 
-  test('search leaves the channel out and drops side comments', async () => {
+  test('search leaves the channel out and drops side comments, not own answers', async () => {
     await tag({ channel: elsewhere, topic });
     slackApi.set('auth.test', () => ({
       response_metadata: { scopes: ['search:read.public'] },
@@ -259,6 +259,16 @@ describe('no-agent-reads', () => {
           found(elsewhere, 'tagged message'),
           found(here, 'open message'),
           found(here, 'aside ## hidden message'),
+          { ...found(elsewhere, '## own tagged answer'), author_user_id: bot },
+          {
+            author_user_id: bot,
+            channel_id: here,
+            content: '## own answer',
+            context_messages: {
+              after: [{ text: '## their aside', user_id: 'U0PERSON00' }],
+              before: [{ text: '## own context', user_id: bot }],
+            },
+          },
         ],
       },
     }));
@@ -268,12 +278,16 @@ describe('no-agent-reads', () => {
     });
     expect(result).toContain('open message');
     expect(result).toContain('open context');
+    expect(result).toContain('## own answer');
+    expect(result).toContain('## own context');
     expect(result).toContain('Some matches were left out');
     for (const text of [
       'tagged message',
       'tagged context',
       'hidden message',
       'hidden context',
+      'own tagged answer',
+      'their aside',
     ]) {
       expect(result).not.toContain(text);
     }

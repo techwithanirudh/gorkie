@@ -210,6 +210,18 @@ async function runSearch({
   });
 }
 
+// gorkie's own answers can open with a heading.
+function isSideComment({
+  text,
+  userId,
+}: {
+  text: string;
+  userId?: string;
+}): boolean {
+  const isOwn = userId !== undefined && userId === slack.botUserId;
+  return !isOwn && isIgnoredText(text);
+}
+
 async function readableResults({
   response,
   threadId,
@@ -304,10 +316,10 @@ async function readableResults({
   );
 
   const isWithheld = messages.some(
-    ({ channelId, text }) =>
-      channelId &&
-      listed.has(channelId) &&
-      (!readable.has(channelId) || isIgnoredText(text))
+    (message) =>
+      message.channelId &&
+      listed.has(message.channelId) &&
+      (!readable.has(message.channelId) || isSideComment(message))
   );
 
   return {
@@ -316,18 +328,14 @@ async function readableResults({
       : undefined,
     messages: messages.flatMap((message) => {
       const { channelId } = message;
-      if (
-        !(channelId && readable.has(channelId)) ||
-        isIgnoredText(message.text)
-      ) {
+      if (!(channelId && readable.has(channelId)) || isSideComment(message)) {
         return [];
       }
       const contextText = (items: typeof message.before) =>
         items
           .filter(
             (item) =>
-              readable.has(item.channelId ?? channelId) &&
-              !isIgnoredText(item.text)
+              readable.has(item.channelId ?? channelId) && !isSideComment(item)
           )
           .map((item) => item.text.slice(0, 400));
       return [
