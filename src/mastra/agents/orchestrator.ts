@@ -39,7 +39,7 @@ import { progress } from '../processors/progress';
 import { pauseIdleSandbox, sandbox } from '../processors/sandbox';
 import { chargeSteps, tokenUsage } from '../processors/token-usage';
 import { moveToolImages } from '../processors/tool-media';
-import { turnFooter } from '../processors/turn-footer';
+import { triedAgain, turnFooter } from '../processors/turn-footer';
 import { wrapUp } from '../processors/wrap-up';
 import { yswsVerify } from '../processors/ysws-verify';
 import { instructions } from '../prompts';
@@ -123,7 +123,7 @@ const orchestrator = new ThreadAgent({
           : undefined,
     },
     maxSteps: config.maxSteps,
-    stopWhen: [toolCall('skip'), toolCall('wait')],
+    stopWhen: [toolCall('skip'), toolCall('wait'), triedAgain],
     autoResumeSuspendedTools: true,
     onAbort: async ({ steps }) => {
       // Mastra skips output processors on most aborts, token-usage included.
@@ -199,6 +199,7 @@ const orchestrator = new ThreadAgent({
       trimMode: 'contiguous',
     }),
     new ProviderHistoryCompat({ additionalRules: [moveToolImages] }),
+    turnFooter,
   ],
   outputProcessors: [delegatedTools, progress, sandbox, tokenUsage, turnFooter],
   tools: async ({ requestContext }) => {
