@@ -13,7 +13,7 @@ own.
 The bot is a long-lived Bun process. [Mastra][mastra]'s built-in
 [channels][channels] feature handles Slack events, wiring the [Vercel Chat
 SDK][chat-sdk] Slack adapter in Socket Mode while the agent runs on Mastra's
-native runtime. Each Slack thread gets its own [E2B][e2b] sandbox, so gorkie
+native runtime. Each Slack thread gets its own [Daytona][daytona] sandbox, so gorkie
 runs commands and inspects files without touching the host machine.
 
 ## Features
@@ -27,7 +27,7 @@ runs commands and inspects files without touching the host machine.
   `/gorkie help` still answer.
 - Optional opt-in allowlist (`OPT_IN_CHANNEL`): gate access to members of one
   channel, with an in-Slack opt-in card for everyone else.
-- Per-thread [E2B][e2b] sandbox sessions: isolated cloud VMs, never the host.
+- Per-thread [Daytona][daytona] sandbox sessions: isolated cloud VMs, never the host.
   Full filesystem access (`read_file`/`write_file`/`edit_file`/`list_files`/
   `delete_file`/`file_stat`) plus shell command execution
   (`execute_command`) with background process support (`get_process_output`,
@@ -64,7 +64,7 @@ the bot.
 - [Vercel Chat SDK][chat-sdk] with `@chat-adapter/slack` (via Mastra channels)
 - Model routing through the [Vercel AI Gateway][ai-gateway] `vmc/gorkie` config,
   falling back to the [Hack Club][hackclub] proxy when the gateway fails
-- [E2B][e2b] sandbox sessions
+- [Daytona][daytona] sandbox sessions
 - [Exa][exa] for web search and page fetching
 - [PostgreSQL][postgres] via `@mastra/pg`
 - Mastra Observability, exported to [Langfuse][langfuse] (plus a local
@@ -75,7 +75,7 @@ the bot.
 Create a new [Slack app](https://api.slack.com/apps) from a manifest using
 [`slack-manifest.json`](./slack-manifest.json), which turns on Socket Mode,
 the App Home, scopes, and event subscriptions. You also need [Bun][bun], a
-[PostgreSQL][postgres] database, an [E2B][e2b] API key, an [Exa][exa] API key,
+[PostgreSQL][postgres] database, a [Daytona][daytona] API key, an [Exa][exa] API key,
 and model keys for both [Vercel AI Gateway][ai-gateway] and [Hack Club][hackclub].
 
 ```bash
@@ -89,8 +89,8 @@ bun install
 # Copy and fill in the environment
 cp .env.example .env
 
-# Build the configured E2B sandbox image
-bun run build:template
+# Build the configured sandbox image
+bun run build:daytona-image
 
 # Run the bot locally (also serves Mastra Studio at http://localhost:4111)
 bun run dev
@@ -98,7 +98,8 @@ bun run dev
 
 Local development uses Slack Socket Mode, so the bot needs no public HTTP
 tunnel to receive Slack events. It logs `[agent] online` once connected, after
-one `[self-check]` line each for Slack, Postgres, Langfuse and E2B.
+one `[self-check]` line each for Slack, Postgres, Langfuse and the
+sandbox provider.
 
 Do not run two local instances against the same Slack app token. Their Socket
 Mode connections race, and the resulting behavior is hard to diagnose.
@@ -142,7 +143,7 @@ src/
     prompts/            System prompt sections
     tools/              Tool registry: Slack, canvas, GitHub, schedules, web, code mode
     types/              Shared types and Zod schemas
-    workspace/          E2B sandbox workspace (per-thread, isolated), jobs, template build
+    workspace/          Daytona sandbox workspace (per-thread, isolated), jobs, image build
 drizzle/                Migrations for gorkie's tables, applied at startup
 patches/                Local patch to @mastra/core (see MAINTAINING.md)
 scripts/                postbuild, check-deps and smoke scripts
@@ -158,7 +159,7 @@ Socket Mode connection.
 bun run dev             # Mastra Studio and the Slack bot
 bun run build           # Production build
 bun run start           # Run the production build
-bun run build:template  # Build the configured E2B image
+bun run build:daytona-image # Build the configured sandbox image
 bun run typecheck
 bun run check           # Biome/ultracite
 bun run check:spelling
@@ -173,7 +174,7 @@ bun run smoke           # Typecheck, lint, check-deps, drizzle check, build
 [mastra]: https://mastra.ai
 [channels]: https://mastra.ai/docs/channels/overview
 [chat-sdk]: https://github.com/vercel/chat-sdk
-[e2b]: https://e2b.dev
+[daytona]: https://www.daytona.io
 [exa]: https://exa.ai
 [hackclub]: https://ai.hackclub.com
 [ai-gateway]: https://vercel.com/docs/ai-gateway

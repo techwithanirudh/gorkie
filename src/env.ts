@@ -48,7 +48,7 @@ export const env = createEnv({
     LANGFUSE_PUBLIC_KEY: z.string().min(1),
     LANGFUSE_SECRET_KEY: z.string().min(1),
 
-    E2B_API_KEY: z.string().min(1),
+    DAYTONA_API_KEY: z.string().min(1),
 
     CREDENTIALS_KEY: z
       .base64()

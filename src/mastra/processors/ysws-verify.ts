@@ -6,6 +6,7 @@ import type {
 import { agent, yswsCheck as config, wrapUp } from '../config';
 import { toolCall } from '../lib/tools';
 import {
+  yswsAnswerPrompt,
   yswsCheckedPrompt,
   yswsVerifiedPrompt,
   yswsVerifyPrompt,
@@ -19,14 +20,22 @@ import { subagentToolNames } from '../types/progress';
 // end a turn quietly, post elsewhere or start background work stay hidden.
 // Before the check every step must call a tool, and after stepsBeforeCheck
 // tool steps that tool is ysws_check. After it, the model may make
-// stepsAfterCheck more tool calls and then has to write.
+// stepsAfterCheck more tool calls and then has to write. It is told when that
+// point comes: with its tools gone and no word why, it returned nothing at all.
 const CHECK = 'ysws_check';
 const hidden = new Set(['skip', 'wait', 'post_message', ...subagentToolNames]);
 
 type Stage =
   | { kind: 'none' }
   | { kind: 'unchecked'; steps: number }
-  | { kind: 'checked'; steps: number };
+  | { kind: 'checked' }
+  | { kind: 'answer' };
+
+const stagePrompts = {
+  unchecked: yswsVerifyPrompt,
+  checked: yswsCheckedPrompt,
+  answer: yswsAnswerPrompt,
+};
 
 // Only this run's steps count: a later run, such as one woken by a task
 // started before the lookup, is a new run and may end quietly.
@@ -42,9 +51,12 @@ function stage({ steps }: Pick<ProcessInputStepArgs, 'steps'>): Stage {
   }
   // Rejected input is a failed call, so the check still has to run.
   const checked = steps.findIndex((step) => toolCall(CHECK)({ steps: [step] }));
-  return checked === -1
-    ? { kind: 'unchecked', steps: calls.length - looked }
-    : { kind: 'checked', steps: calls.length - 1 - checked };
+  if (checked === -1) {
+    return { kind: 'unchecked', steps: calls.length - looked };
+  }
+  return calls.length - 1 - checked < config.stepsAfterCheck
+    ? { kind: 'checked' }
+    : { kind: 'answer' };
 }
 
 function visible(tools: ProcessInputStepArgs['tools']) {
@@ -77,9 +89,7 @@ export const yswsVerify = {
     }
     return {
       toolChoice:
-        current.steps < config.stepsAfterCheck
-          ? ('auto' as const)
-          : ('none' as const),
+        current.kind === 'checked' ? ('auto' as const) : ('none' as const),
       activeTools: visible(tools),
     };
   },
@@ -89,7 +99,7 @@ export const yswsVerify = {
       return {
         mode: 'snapshot' as const,
         cacheKey: kind,
-        contents: kind === 'unchecked' ? yswsVerifyPrompt : yswsCheckedPrompt,
+        contents: stagePrompts[kind],
       };
     }
     if (tracking?.currentCacheKey && tracking.currentCacheKey !== 'clear') {

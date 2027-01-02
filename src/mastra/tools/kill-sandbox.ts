@@ -30,11 +30,11 @@ export const killSandboxTool = createTool({
     }
     const sandbox = await getSandbox(requestContext);
     logger.warn('[sandbox] killing on request', { threadId, reason });
-    // Both calls go to E2B's API rather than into the VM, so they work when
+    // Both calls go to the provider's API rather than into the VM, so they work when
     // the VM itself has stopped answering. An attached `destroy()` would list
     // processes inside the VM first and hang.
     if (sandbox.sandboxId) {
-      await sandbox.e2b.kill();
+      await sandbox.vm.kill();
     } else {
       await sandbox.destroy();
     }

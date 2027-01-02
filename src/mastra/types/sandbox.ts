@@ -3,8 +3,41 @@ import type { createWorkspaceTools } from '@mastra/core/workspace';
 import { z } from 'zod';
 import { functionSchema } from './tools';
 
-// Matched by shape, not `instanceof`: @mastra/e2b throws from its own nested
-// copy of `e2b`, so the root package's CommandExitError class never matches.
+// What gorkie does with a machine: a thread's sandbox or the GitHub courier.
+export interface SandboxVm {
+  commands: {
+    // Rejects with an error matching `commandExitSchema` on a non-zero exit.
+    run: (
+      command: string,
+      options?: { cwd?: string; timeoutMs?: number }
+    ) => Promise<{ stderr: string; stdout: string }>;
+  };
+  files: {
+    getInfo: (path: string) => Promise<{ size: number }>;
+    makeDir: (path: string) => Promise<unknown>;
+    read: {
+      (
+        path: string,
+        options: { format: 'bytes'; signal?: AbortSignal }
+      ): Promise<Uint8Array>;
+      (
+        path: string,
+        options: { format: 'stream'; signal?: AbortSignal }
+      ): Promise<ReadableStream<Uint8Array>>;
+    };
+    remove: (path: string) => Promise<void>;
+    rename: (from: string, to: string) => Promise<unknown>;
+    write: (
+      path: string,
+      data: string | ArrayBuffer | ReadableStream<Uint8Array>,
+      options?: { signal?: AbortSignal }
+    ) => Promise<unknown>;
+  };
+  kill: () => Promise<unknown>;
+  pause: () => Promise<unknown>;
+  setTimeout: (timeoutMs: number) => Promise<unknown>;
+}
+
 export const commandExitSchema = z.object({
   exitCode: z.number(),
   stderr: z.string(),

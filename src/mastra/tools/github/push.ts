@@ -3,7 +3,8 @@ import { sh } from '../../lib/utils';
 import { branchSchema, repositorySchema } from '../../types';
 import { input } from '../../types/tools/index';
 import { requireSandbox } from '../../workspace';
-import { clonePath, git, withCredential } from './git';
+import { clonePath, git } from './git';
+import { withPushRemote } from './remote';
 
 export const pushTool = ({
   approval,
@@ -37,8 +38,6 @@ export const pushTool = ({
     execute: async ({ repository, branch, checkout }, context) => {
       const sandbox = await requireSandbox(context.requestContext);
       const path = clonePath(checkout ?? repository);
-      const remote = `https://github.com/${repository}.git`;
-
       const missing = await git({
         command: `if [ ! -d ${sh(`${path}/.git`)} ]; then echo checkout; elif ! git -C ${sh(path)} rev-parse --verify --quiet ${sh(`refs/heads/${branch}`)} >/dev/null; then echo branch; fi`,
         sandbox,
@@ -54,25 +53,18 @@ export const pushTool = ({
         );
       }
 
-      const push = () =>
-        git({
-          command: `git push ${sh(remote)} ${sh(`refs/heads/${branch}:refs/heads/${branch}`)}`,
-          cwd: path,
-          sandbox,
-        });
-      return await withCredential({
-        operation: async () => {
-          const head = await git({
-            command: `git ls-remote --symref ${sh(remote)} HEAD`,
-            sandbox,
-          });
+      return await withPushRemote({
+        branch,
+        checkout: checkout ?? repository,
+        operation: async (remote) => {
+          const head = await remote.head();
           if (head.startsWith(`ref: refs/heads/${branch}\t`)) {
             throw new Error(
               `${branch} is the default branch of ${repository}, and direct pushes to it are not allowed. Push a feature branch and open a pull request.`
             );
           }
           try {
-            await push();
+            await remote.push();
           } catch (error) {
             const message = error instanceof Error ? error.message : `${error}`;
             // The output also holds the branch and repository names, so these
@@ -80,12 +72,8 @@ export const pushTool = ({
             // github_checkout clones with --depth 50, and git refuses a push
             // whose history bottoms out at that boundary.
             if (/shallow update not allowed/i.test(message)) {
-              await git({
-                command: 'git fetch --unshallow',
-                cwd: path,
-                sandbox,
-              });
-              await push();
+              await remote.unshallow();
+              await remote.push();
             } else if (/refusing to allow .*workflow/i.test(message)) {
               const file = /`?(\.github\/workflows\/[^`\s]+)`?/.exec(
                 message
@@ -95,13 +83,9 @@ export const pushTool = ({
                 { cause: error }
               );
             } else if (message.includes('[rejected]')) {
-              // Fetched here because outside the credential window a private
-              // repo cannot be fetched at all.
-              await git({
-                command: `git fetch ${sh(remote)} ${sh(`+refs/heads/${branch}:refs/remotes/origin/${branch}`)}`,
-                cwd: path,
-                sandbox,
-              });
+              // Fetched here because the thread's sandbox cannot fetch a private
+              // repo itself.
+              await remote.fetchBranch();
               throw new Error(
                 `${message}\n\n${branch} on GitHub has commits this local branch lacks. They are now fetched to origin/${branch}: rebase onto it (git rebase ${sh(`origin/${branch}`)}), resolve any conflicts, and push again.`,
                 { cause: error }
@@ -124,6 +108,7 @@ export const pushTool = ({
             }),
           };
         },
+        repository,
         sandbox,
         userId,
       });

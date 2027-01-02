@@ -15,6 +15,7 @@ import { channelContext } from './lib/context';
 import { rawId } from './lib/ids';
 import { limitRefusal } from './lib/limits';
 import { logger } from './lib/logger';
+import { isRunSuspended } from './lib/memory';
 import { scheduleCreator } from './tools/scheduled-tasks/queries';
 
 const askAgain = 'Ask me again if you still want it.';
@@ -66,8 +67,7 @@ export async function tellParkedFire({
   }
   const agent = mastra.getAgentById(agentConfig.id);
   const activeRunId = agent.getActiveThreadRunId({ resourceId, threadId });
-  const { runs } = await agent.listSuspendedRuns({ threadId });
-  if (runs.some(({ runId }) => runId === activeRunId)) {
+  if (activeRunId && (await isRunSuspended(activeRunId))) {
     await tellHeldUp({
       problem:
         'it has to wait until the approval card in this thread is answered.',

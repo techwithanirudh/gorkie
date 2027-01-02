@@ -1,9 +1,8 @@
 import { env } from '@/env';
 import { slack } from '../chat/client';
-import { chat } from '../chat/instance';
 import { optIn } from '../config';
+import { savedOptIns } from '../db/queries/settings';
 import { membersPageSchema } from '../types';
-import { rawId } from './ids';
 import { logger } from './logger';
 
 let allowedUsers = new Set<string>();
@@ -30,7 +29,7 @@ export function addAllowedUser(userId: string): void {
 
 async function refreshAllowlist(channel: string): Promise<void> {
   joined.clear();
-  const members = new Set<string>();
+  const members = new Set(await savedOptIns());
   for await (const page of slack.webClient.paginate('conversations.members', {
     channel,
     limit: 200,
@@ -49,12 +48,6 @@ export async function buildAllowlist(): Promise<void> {
   if (!channel) {
     return;
   }
-
-  chat().onMemberJoinedChannel((event) => {
-    if (rawId(event.channelId) === channel) {
-      addAllowedUser(event.userId);
-    }
-  });
 
   try {
     await refreshAllowlist(channel);

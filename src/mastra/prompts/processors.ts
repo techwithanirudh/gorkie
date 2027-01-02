@@ -13,6 +13,9 @@ export const turnNearLimitPrompt =
 export const turnLimitPrompt =
   'This turn is out of time. Do not call any more tools. Write your final answer as text now from what you already have: what is done, any PR, branch or file links, and what is left undone.';
 
+export const emptyAnswerPrompt =
+  'Your last response in this turn was empty, so the person has seen nothing. Write your answer to their message now, as plain reply text, from what you already found or did in this turn. You have no tools for this one response. If something is unfinished or unchecked, say so. Do not mention this reminder.';
+
 export const wrapUpClearPrompt =
   'Any earlier note about running out of time was for a previous run. This run has its full time.';
 
@@ -33,6 +36,9 @@ export const yswsVerifyPrompt =
 
 export const yswsCheckedPrompt =
   '<ysws_verify>\nysws_check has returned. Write your answer now as reply text, from its result: fix what it marked wrong, use the newest value where it found a conflict, drop or flag what it could not verify. Do not call skip or wait; the person is waiting for this answer.\n</ysws_verify>';
+
+export const yswsAnswerPrompt =
+  '<ysws_verify>\nYour tool calls after ysws_check are used up, so this step has no tools. Write your answer now as reply text from what you already have. If you did not finish looking, give what you found and say which parts are unchecked.\n</ysws_verify>';
 
 export const yswsVerifiedPrompt =
   '<ysws_verify>\nAny earlier YSWS note was for a previous run and no longer applies.\n</ysws_verify>';

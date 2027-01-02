@@ -12,7 +12,7 @@ import { researchAgent as research } from './agents/research';
 import { summarizer } from './agents/summarizer';
 import { registerEvents } from './chat/events';
 import { setChat, setMastra } from './chat/instance';
-import { tellCrashedTasks } from './chat/lost-tasks';
+import { tellCrashedWork } from './chat/lost-tasks';
 import { drainTurns } from './chat/turn-drain';
 import { backgroundTasks as backgroundTaskConfig, shutdown } from './config';
 import { postgresStore, runMigrations } from './db';
@@ -121,6 +121,9 @@ mastra.shutdown = async ({ drainTimeout = shutdown.drainTimeoutMs } = {}) => {
 try {
   await runMigrations();
   setMastra(mastra);
+  // Before Slack connects, or everyone who writes in the first seconds after a
+  // restart is asked to opt in again.
+  await buildAllowlist();
   const channels = orchestrator.getChannels();
   if (!channels) {
     throw new Error('The orchestrator has no Slack channels configured.');
@@ -132,8 +135,7 @@ try {
   setChat(channels.sdk);
   await selfCheck();
   registerEvents();
-  await buildAllowlist();
-  await tellCrashedTasks({ mastra, startedAt });
+  await tellCrashedWork({ mastra, startedAt });
   logger.info('[agent] online');
 } catch (err) {
   logger.error('[agent] initialization failed', { err });

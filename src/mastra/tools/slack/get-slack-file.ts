@@ -75,7 +75,7 @@ export const getSlackFileTool = createTool({
       fallback: 'slack-file',
     });
     const path = p('downloads', name);
-    await sandbox.retryOnDead(() => sandbox.e2b.files.makeDir(p('downloads')));
+    await sandbox.retryOnDead(() => sandbox.vm.files.makeDir(p('downloads')));
     // Keyed by file id, so a partial download never resumes into another file
     // saved under the same name.
     const partPath = p('downloads', `${fileId}.part`);
@@ -89,10 +89,10 @@ export const getSlackFileTool = createTool({
     });
     const commitDownload = async () => {
       await sandbox.retryOnDead(async () => {
-        await sandbox.e2b.files.remove(path).catch(() => undefined);
-        await sandbox.e2b.files.rename(partPath, path);
-        await sandbox.e2b.files.remove(nextPath).catch(() => undefined);
-        await sandbox.e2b.files.remove(mergePath).catch(() => undefined);
+        await sandbox.vm.files.remove(path).catch(() => undefined);
+        await sandbox.vm.files.rename(partPath, path);
+        await sandbox.vm.files.remove(nextPath).catch(() => undefined);
+        await sandbox.vm.files.remove(mergePath).catch(() => undefined);
       });
     };
     assertSlackFileHost(url);
@@ -102,7 +102,7 @@ export const getSlackFileTool = createTool({
     // a different one of the same size.
     if (!filename && expectedSize !== undefined) {
       const existing = await sandbox
-        .retryOnDead(() => sandbox.e2b.files.getInfo(path))
+        .retryOnDead(() => sandbox.vm.files.getInfo(path))
         .catch(() => undefined);
       if (existing?.size === expectedSize) {
         return formatResult(expectedSize);
@@ -111,13 +111,13 @@ export const getSlackFileTool = createTool({
 
     if (expectedSize === 0) {
       await sandbox.retryOnDead(() =>
-        sandbox.e2b.commands.run(`rm -f ${sh(path)} && : > ${sh(path)}`)
+        sandbox.vm.commands.run(`rm -f ${sh(path)} && : > ${sh(path)}`)
       );
       return formatResult(expectedSize);
     }
 
     const existingPart = await sandbox
-      .retryOnDead(() => sandbox.e2b.files.getInfo(partPath))
+      .retryOnDead(() => sandbox.vm.files.getInfo(partPath))
       .catch(() => undefined);
     const resumeAt = existingPart?.size ?? 0;
     if (expectedSize !== undefined && resumeAt === expectedSize) {
@@ -157,7 +157,7 @@ export const getSlackFileTool = createTool({
     // would re-pipe an already-locked stream (and double-count the size). A
     // dead sandbox mid-download surfaces as an error; the next call resumes
     // from the `.part` file instead.
-    await sandbox.e2b.files.write(
+    await sandbox.vm.files.write(
       resumed ? nextPath : partPath,
       response.body.pipeThrough(
         new TransformStream<Uint8Array, Uint8Array>({
@@ -168,14 +168,14 @@ export const getSlackFileTool = createTool({
           },
         })
       ),
-      { signal: context.abortSignal, useOctetStream: true }
+      { signal: context.abortSignal }
     );
     context.abortSignal?.throwIfAborted();
 
     if (resumed) {
       await sandbox
         .retryOnDead(() =>
-          sandbox.e2b.commands.run(
+          sandbox.vm.commands.run(
             `cat ${sh(partPath)} ${sh(nextPath)} > ${sh(mergePath)} && mv ${sh(mergePath)} ${sh(partPath)} && rm -f ${sh(nextPath)}`
           )
         )
@@ -192,7 +192,7 @@ export const getSlackFileTool = createTool({
     }
 
     const finalPart = await sandbox.retryOnDead(() =>
-      sandbox.e2b.files.getInfo(partPath)
+      sandbox.vm.files.getInfo(partPath)
     );
     if (expectedSize !== undefined && finalPart.size !== expectedSize) {
       throw new Error(
